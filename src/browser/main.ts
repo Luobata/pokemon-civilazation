@@ -32,6 +32,7 @@ import { renderResearchPanel } from './research-panel.ts';
 import { renderLeaderPanel, renderLeaderSetup, selectedLeaderId } from './leader-panel.ts';
 import { loadPokemonSprites } from './sprites.ts';
 import { closeScreen, installScreens, onScreenChange, openScreen, revealPanel } from './screens.ts';
+import { clientTurnEnded, initialClientMode, installClient, saveFileViaShell, syncClient } from './shell/client.ts';
 import { renderDiplomacyPanel, hasPendingPeace } from './diplomacy-panel.ts';
 import { renderOutcome } from './outcome-panel.ts';
 import { renderNeutralPanel } from './neutral-panel.ts';
@@ -57,7 +58,7 @@ import { onMapArtChange } from './render/painted/map-art.ts';
 import { locateTrack } from './render/animation.ts';
 import { describeTile, tileSummary } from './tile-info.ts';
 import { renderTilePanel } from './tile-panel.ts';
-import { HEX_RADIUS, fitCamera } from './camera.ts';
+import { HEX_RADIUS, fitCamera, hexToWorld, zoomAt } from './camera.ts';
 import type { Camera, Point } from './camera.ts';
 import { combatCard, renderCombatCard } from './combat-preview.ts';
 import { arrivalText, GoToOrders, isSettler, planArrivalRound, planGoTo, planStops, stopText } from './waypoints.ts';
@@ -204,7 +205,8 @@ const minimap = createMinimap(document.querySelector<HTMLElement>('.stage')!, FA
 const reviewedUnits = new ReviewedUnits();
 let countdownRound = -1;
 let turnState: TurnStep | null = null;
-let goalsCollapsed = false;
+// Phones start with the opening goals folded into a chip: the map is small enough already.
+let goalsCollapsed = initialClientMode.phone;
 let legendMarkup = '';
 
 // ---------- Go-to waypoints & city site pins ----------
@@ -424,6 +426,7 @@ function controls() {
       : element.id === 'new-game' || newGameSetting || storage ? busy() || transition : busy() || ended || transition;
   }
   document.querySelector('#context-drawer')!.classList.toggle('has-selection', ui.selected !== null || ui.selectedCity !== null || ui.neutralCity !== null || ui.inspectedTile !== null || ui.districtPlacement !== null);
+  syncClient();
   const reminders = turnReminders(view, CONTENT, skippedUnits(view)).filter(item => !(item.target.startsWith('unit:') && goToOrders.has(Number(item.target.slice(5)))));
   renderTurnButton(view, reminders, ended, pendingPeace);
   if (!busy()) presentation.syncIdleCityMemory(view);
@@ -527,6 +530,7 @@ function issue(action: Command['action'], successNotice?: string) {
       runGoTo(attacked);
       remindArrived();
       startQueuedResearch();
+      clientTurnEnded();
     }
     applyCommandStateEffects(ui, action, currentView());
     if (action.type === 'FoundCity') ui.notice = `城市 ${ui.selectedCity} 已建立。现在可以建造建筑或训练新的单位。`;
@@ -963,6 +967,7 @@ document.querySelector('#load-game')!.addEventListener('click', () => storageAct
   const text = localStorage.getItem(saveKey); if (!text) throw new Error('此浏览器暂无存档'); load(text);
 }));
 document.querySelector('#export-save')!.addEventListener('click', () => {
+  if (saveFileViaShell('pokemon-save.json', driver.save())) return;
   const url = URL.createObjectURL(new Blob([driver.save()], { type: 'application/json' }));
   const link = document.createElement('a'); link.href = url; link.download = 'pokemon-save.json'; link.click(); URL.revokeObjectURL(url);
 });
@@ -1035,6 +1040,50 @@ for (const faction of FACTION_LEGEND) {
 renderLeaderSetup();
 newGame();
 loadPokemonSprites(requestFrame);
+installClient({
+  selectionKey: () => ui.selected !== null || ui.selectedCity !== null || ui.neutralCity !== null || ui.inspectedTile !== null
+    ? `${ui.selected}|${ui.selectedCity}|${ui.neutralCity?.id ?? ''}|${ui.inspectedTile}` : '',
+  actionKey: () => ui.actionMode !== null || ui.pendingTarget || ui.districtPlacement || ui.goToMode
+    ? `${ui.actionMode}|${ui.pendingTarget?.id ?? ''}|${ui.districtPlacement?.kind ?? ''}|${ui.goToMode}` : '',
+  escape: escapeAction,
+  zoomBy: factor => { zoomAt(camera, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, factor); ui.deferredFocus = null; requestFrame(); },
+  revealSelection: rightInset => {
+    const view = currentView();
+    const position = (ui.selected !== null ? view.units.find(unit => unit.id === ui.selected)?.position : undefined)
+      ?? (ui.selectedCity !== null ? view.economy.cities.find(city => city.id === ui.selectedCity)?.position : undefined)
+      ?? (ui.inspectedTile !== null ? indexToHex(ui.inspectedTile, view.map) : undefined);
+    if (!position) return;
+    const x = hexToWorld(position).x * camera.zoom + camera.x, visible = canvas.clientWidth - rightInset;
+    if (x > visible - 60 || x < 60) { camera.x += visible / 2 - x; ui.deferredFocus = null; requestFrame(); }
+  },
+  fit,
+  save: () => (session && !currentView().outcome ? driver.save() : null),
+  load: text => storageAction(() => load(text)),
+  newGame,
+  round: () => (session ? currentView().round : 0),
+  camera: () => ({ x: camera.x, y: camera.y, zoom: camera.zoom }),
+  probe: {
+    units: () => {
+      const view = currentView();
+      return view.units.filter(unit => unit.ownerId === view.playerId)
+        .map(unit => ({ id: unit.id, kind: unit.kind, defId: unit.kind === 'pokemon' ? unit.speciesId : unit.role, index: hexToIndex(unit.position, view.map) ?? -1, actionLeft: unit.actionLeft }));
+    },
+    cities: () => {
+      const view = currentView();
+      return view.economy.cities.map(city => ({ id: city.id, index: hexToIndex(city.position, view.map) ?? -1 }));
+    },
+    reachable: unitId => Object.keys(reachablePaths(currentView(), unitId)).map(Number),
+    cityDistance: index => {
+      const view = currentView(), hex = indexToHex(index, view.map);
+      const known = view.cities.map(city => city.position);
+      return known.length ? Math.min(...known.map(position => hexDistance(position, hex, view.map))) : 99;
+    },
+    tilePoint: index => {
+      const view = currentView(), hex = indexToHex(index, view.map), world = hexToWorld(hex), rect = canvas.getBoundingClientRect();
+      return { x: rect.left + world.x * camera.zoom + camera.x, y: rect.top + (world.y - renderer.lift(hex)) * camera.zoom + camera.y };
+    },
+  },
+});
 
 // Clear the fallback only after synchronous page initialization succeeds.
 document.querySelector<HTMLElement>('#startup-notice')!.hidden = true;

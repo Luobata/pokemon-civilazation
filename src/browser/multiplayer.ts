@@ -28,6 +28,7 @@ import {
   buildEvolveAction, focusCameraOnHex, stepKeyboardHex,
 } from './shell/game-shell.ts';
 import { installMapPointerControls } from './shell/input.ts';
+import { installPageClient } from './shell/client.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
 const theme = requestedTheme(location.search, storedTheme());
@@ -522,6 +523,8 @@ function connectFromHash(): void {
 window.addEventListener('hashchange', connectFromHash);
 connectFromHash();
 window.setInterval(() => void refresh(), 2000);
+
+installPageClient({ apiInput: document.querySelector<HTMLInputElement>('#api-base-url') });
 
 // Clear the fallback only after synchronous page initialization succeeds.
 document.querySelector<HTMLElement>('#startup-notice')!.hidden = true;

@@ -27,14 +27,36 @@ export type MapPointerOptions = {
   onContextMenu?: (event: MouseEvent, point: Point, index: number | null) => void;
 };
 
-/** Installs pointer pan/click, wheel zoom, hover, and optional contextmenu handlers on a map canvas. */
+/** Installs pointer pan/click, wheel zoom, two-finger pinch zoom, hover, and optional contextmenu handlers on a map canvas. */
 export function installMapPointerControls(options: MapPointerOptions): void {
   const { canvas, camera, getView, pickIndex } = options;
   let drag: { start: Point; last: Point; moved: boolean } | null = null;
+  // Touch pinch: two active touch pointers zoom around their midpoint and pan with it. A pinch never ends in a click.
+  const touches = new Map<number, Point>();
+  let pinch: { distance: number; mid: Point } | null = null;
+  const pinchFrame = () => {
+    const [a, b] = [...touches.values()];
+    return { distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+  const releaseTouch = (event: PointerEvent) => {
+    touches.delete(event.pointerId);
+    if (touches.size < 2) pinch = null;
+  };
 
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
     const point = localCanvasPoint(canvas, event);
+    if (event.pointerType === 'touch') {
+      touches.set(event.pointerId, point);
+      if (touches.size === 2) {
+        pinch = pinchFrame();
+        if (drag && !drag.moved) options.onDragStart?.();
+        drag = null;
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+      if (touches.size > 2) return;
+    }
     drag = { start: point, last: point, moved: false };
     canvas.setPointerCapture(event.pointerId);
   });
@@ -45,6 +67,20 @@ export function installMapPointerControls(options: MapPointerOptions): void {
 
   canvas.addEventListener('pointermove', event => {
     const point = localCanvasPoint(canvas, event);
+    if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
+      touches.set(event.pointerId, point);
+      if (pinch && touches.size >= 2) {
+        const next = pinchFrame();
+        camera.x += next.mid.x - pinch.mid.x;
+        camera.y += next.mid.y - pinch.mid.y;
+        options.onPan();
+        zoomAt(camera, next.mid, next.distance / pinch.distance);
+        options.onZoom();
+        pinch = next;
+        return;
+      }
+      if (touches.size > 1) return;
+    }
     const view = getView();
     const dragging = Boolean(drag?.moved);
     if (options.onHover) {
@@ -52,7 +88,8 @@ export function installMapPointerControls(options: MapPointerOptions): void {
       options.onHover(event, point, index, dragging);
     }
     if (!drag) return;
-    if (Math.hypot(point.x - drag.start.x, point.y - drag.start.y) > 4) {
+    // A finger wobbles more than a mouse: touch needs a slightly larger move before a tap turns into a pan.
+    if (Math.hypot(point.x - drag.start.x, point.y - drag.start.y) > (event.pointerType === 'touch' ? 8 : 4)) {
       if (!drag.moved) options.onDragStart?.();
       drag.moved = true;
     }
@@ -64,9 +101,12 @@ export function installMapPointerControls(options: MapPointerOptions): void {
     drag.last = point;
   });
 
-  canvas.addEventListener('pointercancel', () => { drag = null; });
+  canvas.addEventListener('pointercancel', event => { releaseTouch(event); drag = null; });
 
   canvas.addEventListener('pointerup', event => {
+    const wasPinching = event.pointerType === 'touch' && (pinch !== null || touches.size > 1);
+    releaseTouch(event);
+    if (wasPinching) { drag = null; return; }
     const click = drag && !drag.moved;
     drag = null;
     options.onLeave?.();
@@ -85,6 +125,8 @@ export function installMapPointerControls(options: MapPointerOptions): void {
   if (options.onContextMenu) {
     canvas.addEventListener('contextmenu', event => {
       event.preventDefault();
+      // A touch long press fires contextmenu while the finger is still down: its pointerup must not also count as a tap.
+      drag = null;
       if (options.isBusy?.()) return;
       const view = getView();
       if (!view) return;

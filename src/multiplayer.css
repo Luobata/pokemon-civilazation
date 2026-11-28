@@ -30,3 +30,17 @@
   .multiplayer-panels{gap:10px;margin-top:10px}
   .multiplayer-panels > section{overflow-x:auto}
 }
+
+/* Phone / Android client (html.layout-phone, src/browser/shell/client.ts installPageClient): a back bar to the
+   single-player game, landscape two-column layout with a scrolling side panel, and tap-sized controls. */
+.client-page-bar{display:none}
+html.layout-phone .client-page-bar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:14px;min-height:44px;padding:0 calc(12px + env(safe-area-inset-right,0px)) 0 calc(12px + env(safe-area-inset-left,0px));border-bottom:1px solid #2e4440;background:#14231b;color:#a9bbb2;font-size:13px}
+html.layout-phone .client-page-back{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid #68b799;border-radius:999px;color:#f7f1de;font-weight:700;text-decoration:none}
+html.layout-phone body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+@media (orientation:landscape){
+  html.layout-phone .multiplayer-shell{grid-template-columns:minmax(260px,36vw) minmax(0,1fr);gap:8px;padding:8px calc(8px + env(safe-area-inset-right,0px)) 8px calc(8px + env(safe-area-inset-left,0px));min-height:calc(100dvh - 44px)}
+  html.layout-phone .multiplayer-aside{max-height:calc(100dvh - 60px);overflow-y:auto;overscroll-behavior:contain}
+  html.layout-phone #map{height:calc(100dvh - 120px);min-height:240px}
+}
+html.layout-phone .multiplayer-shell :is(button,select,input){min-height:42px}
+html.layout-phone .multiplayer-shell h1{font-size:18px}

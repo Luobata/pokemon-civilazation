@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original 宝可梦文明 launcher art (CC0, drawn for this project): a hex map tile with a walled city,
+     a banner and a sprout. Same geometry as apps/android/icon/icon.svg. 108dp adaptive canvas, art in the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- hex tile -->
+    <path android:fillColor="#3D7564" android:strokeColor="#E6B85C" android:strokeWidth="3"
+        android:strokeLineJoin="round" android:pathData="M54,22 L82,38 L82,70 L54,86 L26,70 L26,38 Z" />
+    <!-- meadow band -->
+    <path android:fillColor="#5B9A72" android:pathData="M27.5,61 C40,56 62,57 80.5,60 L80.5,69.1 L54,84.3 L27.5,69.1 Z" />
+    <!-- river -->
+    <path android:fillColor="#7FB8C9" android:pathData="M40,78 C46,72 58,74 64,69 L67,70.5 C61,76 50,75 45,80.8 Z" />
+    <group android:translateY="2">
+    <!-- side walls with battlements -->
+    <path android:fillColor="#F1EAD8" android:pathData="M36,50 h3 v2 h2 v-2 h3 v2 h2 v-2 h0 V66 H36 Z" />
+    <path android:fillColor="#F1EAD8" android:pathData="M62,50 h3 v2 h2 v-2 h3 v2 h2 v-2 V66 H62 Z" />
+    <!-- keep -->
+    <path android:fillColor="#F1EAD8" android:pathData="M45,43 H63 V66 H45 Z" />
+    <!-- roof -->
+    <path android:fillColor="#D3655C" android:pathData="M42.5,44 L54,33 L65.5,44 Z" />
+    <!-- door and window -->
+    <path android:fillColor="#183137" android:pathData="M50.5,66 V60 A3.5,3.5 0 0 1 57.5,60 V66 Z" />
+    <path android:fillColor="#183137" android:pathData="M52,48 h4 v5 h-4 Z" />
+    <!-- banner -->
+    <path android:strokeColor="#183137" android:strokeWidth="1.6" android:pathData="M54,34 V26.5" />
+    <path android:fillColor="#E6B85C" android:pathData="M54.8,26.5 L62.5,29 L54.8,31.5 Z" />
+    </group>
+    <!-- sprout -->
+    <path android:fillColor="#E6B85C" android:pathData="M72,66 C72,61 75,58.5 79,58.5 C79,62.5 76,65 72,66 Z" />
+    <path android:fillColor="#9FCB6B" android:pathData="M72,66 C72,62 69.5,60 66,60 C66,63.5 68.5,65.8 72,66 Z" />
+</vector>

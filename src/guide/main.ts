@@ -2,6 +2,13 @@ import { LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
 import { SECTIONS } from './sections.ts';
 
 const main = document.querySelector<HTMLElement>('#guide-main')!;
+
+// `?embed=1`: the guide is shown inside the game (phone / Android client 训练家手册 screen). Links back to the game
+// would load the whole game inside the frame, so they are hidden; the screen's own × returns to the map.
+if (new URLSearchParams(location.search).get('embed') === '1') {
+  document.documentElement.classList.add('guide-embed');
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('.guide-back, .guide-brand')) link.removeAttribute('href');
+}
 const nav = document.querySelector<HTMLElement>('#guide-nav')!;
 const search = document.querySelector<HTMLInputElement>('#guide-search')!;
 

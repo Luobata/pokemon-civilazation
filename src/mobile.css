@@ -1,0 +1,218 @@
+/*
+ * Phone / Android client layout (docs/tech/android-client.md). Loaded last; every rule is scoped under
+ * `html.layout-phone`, which src/browser/shell/client.ts sets only on phones, in the Android shell App or with
+ * `?layout=phone`. Desktop pages never match these selectors.
+ *
+ * Landscape first: a one-row HUD, a full-bleed map, the context drawer as a slide-over panel with a tab handle,
+ * floating map buttons, and full-screen in-game pages. Touch targets are at least 40–44px; nothing relies on hover.
+ */
+html.layout-phone {
+  --phone-hud-h: 44px;
+  --phone-drawer-w: min(400px, 46vw);
+  --phone-touch: 44px;
+  --phone-safe-l: env(safe-area-inset-left, 0px);
+  --phone-safe-r: env(safe-area-inset-right, 0px);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+html.layout-phone body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html.layout-phone :is(button, [role="button"], summary, label, a) { touch-action: manipulation; }
+html.layout-phone .play-shell, html.layout-phone .stage { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+html.layout-phone .play-shell :is(input, textarea, select) { -webkit-user-select: auto; user-select: auto; }
+
+/* ---------- Shell grid: HUD row + full-bleed stage (also overrides the <=860px scrolling layout). ---------- */
+html.layout-phone .play-shell { display: grid; grid-template-rows: var(--phone-hud-h) minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
+
+/* ---------- One-row HUD ---------- */
+html.layout-phone .play-shell .topbar {
+  position: relative; top: auto; z-index: 8; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
+  height: var(--phone-hud-h); min-height: 0; padding: 0 calc(6px + var(--phone-safe-r)) 0 calc(8px + var(--phone-safe-l)); overflow: hidden;
+}
+html.layout-phone .play-shell .brand { display: none; }
+html.layout-phone .hud-stats { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; }
+html.layout-phone .play-shell .round-block { flex: none; min-width: 0; padding-right: 8px; }
+html.layout-phone .play-shell .round-block small, html.layout-phone .play-shell .resource small { display: none; }
+html.layout-phone .play-shell .round-block strong { font-size: 1.15rem; }
+html.layout-phone .play-shell .hud-resources { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+html.layout-phone .play-shell .resource { min-width: 0; padding-left: 22px; }
+html.layout-phone .play-shell .resource strong { font-size: 13px; }
+html.layout-phone .play-shell .resource .delta { font-size: 11px; }
+html.layout-phone .play-shell .resource-icon { top: 0; width: 18px; height: 18px; padding: 0; }
+html.layout-phone.theme-painted .play-shell .resource { padding-left: 28px; }
+html.layout-phone.theme-painted .play-shell .resource-icon { top: -3px; width: 24px; height: 24px; padding: 4px; }
+html.layout-phone .play-shell .resource.hud-balls { min-height: 32px; padding: 2px 10px; }
+html.layout-phone .play-shell .hud-essences { display: none; }
+
+/* Launcher: icon-only, scrolls sideways if a small phone cannot fit every entry. */
+html.layout-phone .launcher {
+  order: 0; display: flex; flex: 1 1 auto; justify-content: flex-end; gap: 0; width: auto; min-width: 0; margin-left: auto;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+}
+html.layout-phone .launcher::-webkit-scrollbar { display: none; }
+html.layout-phone .launcher button { flex: none; display: grid; place-items: center; min-width: 40px; min-height: 40px; padding: 2px; }
+html.layout-phone .launcher button span { display: none; }
+html.layout-phone .launcher button svg { width: 22px; height: 22px; }
+html.layout-phone.theme-painted .launcher button svg { width: 30px; height: 30px; padding: 5px; }
+html.layout-phone .launcher button[data-open-screen="menu"] { position: sticky; right: 0; background: inherit; }
+
+/* ---------- Stage: the map fills the screen; overlays float on top. ---------- */
+html.layout-phone .stage {
+  --drawer-w: 0px; --turn-block-w: 260px;
+  position: relative; display: block; min-height: 0; padding: 0; overflow: hidden;
+}
+html.layout-phone.drawer-open .stage { --drawer-w: var(--phone-drawer-w); }
+html.layout-phone .stage .map-card { position: absolute; inset: 0; height: auto; min-height: 0; border: 0; border-radius: 0; }
+html.layout-phone .stage .map-frame { height: 100%; }
+html.layout-phone .stage #map { height: 100%; min-height: 0; }
+html.layout-phone .stage .map-toolbar { display: none; }
+html.layout-phone .stage .map-frame figcaption { display: none; }
+html.layout-phone #map-tooltip { display: none !important; }
+
+/* Floating map buttons (centre / zoom), bottom-left above the safe area. */
+html.layout-phone .phone-map-tools {
+  position: absolute; left: calc(8px + var(--phone-safe-l)); bottom: 10px; z-index: 4;
+  display: grid; gap: 6px;
+}
+html.layout-phone .phone-map-tools button {
+  display: grid; place-items: center; width: var(--phone-touch); height: var(--phone-touch); min-height: 0; padding: 0;
+  border-radius: 50%; background: rgb(20 37 42 / 88%); box-shadow: var(--shadow-sm); font-size: 22px; line-height: 1;
+}
+html.layout-phone .phone-map-tools svg { width: 22px; height: 22px; }
+html.layout-phone.theme-painted .phone-map-tools button { border-color: var(--brass-lo); background: rgb(36 25 16 / 90%); color: var(--brass-hi); }
+.phone-map-tools, .drawer-tab, .rotate-hint { display: none; }
+html.layout-phone .phone-map-tools { display: grid; }
+
+/* ---------- Context drawer: slide-over panel with a tab handle ---------- */
+html.layout-phone .context-drawer {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 6;
+  width: var(--phone-drawer-w); max-height: none; margin: 0; padding: 8px calc(8px + var(--phone-safe-r)) 12px 8px;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  border-left: 1px solid var(--border); box-shadow: -10px 0 26px rgb(0 0 0 / 45%);
+  transform: translateX(105%); transition: transform 180ms ease-out; visibility: hidden;
+}
+html.layout-phone.drawer-open .context-drawer { transform: none; visibility: visible; }
+@media (prefers-reduced-motion: reduce) { html.layout-phone .context-drawer { transition: none; } }
+html.layout-phone .drawer-tab {
+  position: absolute; top: 50%; right: var(--drawer-w); z-index: 7; transform: translateY(-50%);
+  display: grid; justify-items: center; gap: 2px; width: 34px; min-height: 88px; padding: 6px 0;
+  border-right: 0; border-radius: 12px 0 0 12px; background: rgb(20 37 42 / 94%); box-shadow: -4px 0 12px rgb(0 0 0 / 35%);
+  color: var(--gold); font-size: 12px; line-height: 1.1;
+}
+html.layout-phone .drawer-tab span { font-size: 20px; line-height: 1; }
+html.layout-phone .drawer-tab b { writing-mode: vertical-rl; letter-spacing: .15em; font-weight: 700; }
+html.layout-phone.theme-painted .drawer-tab { border-color: var(--brass-lo); background: linear-gradient(90deg, #2A1D13, #3A291B); color: var(--brass-hi); }
+html.layout-phone .context-drawer :is(button, select) { min-height: 40px; }
+html.layout-phone .context-drawer .subpanel { font-size: 13px; }
+
+/* ---------- Notices, toasts, opening goals, action bar, end turn ---------- */
+html.layout-phone .hud-notices {
+  position: absolute; top: 6px; left: calc(64px + var(--phone-safe-l)); bottom: auto; z-index: 3; width: auto;
+  max-width: calc(100% - var(--drawer-w) - 160px); margin: 0; transform: none;
+}
+html.layout-phone .hud-notices #selection { overflow: hidden; padding: 4px 10px; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+html.layout-phone .hud-notices #action-notice { padding: 4px 10px; font-size: 12px; }
+html.layout-phone .hud-notices #action-notice:empty { display: none; }
+html.layout-phone .toast-host { position: absolute; top: 44px; right: calc(var(--drawer-w) + 44px); bottom: auto; z-index: 6; max-width: min(340px, 60vw); }
+
+html.layout-phone .opening-goals { top: 6px; left: calc(8px + var(--phone-safe-l)); width: min(300px, 46vw); max-height: calc(100% - 70px); overflow-y: auto; padding: 4px 8px; }
+html.layout-phone .opening-goals .goals-toggle { min-height: 32px; align-items: center; }
+html.layout-phone .opening-goals:has(.goals-toggle[aria-expanded="false"]) { width: auto; }
+html.layout-phone .opening-goals:not([hidden]) ~ .hud-notices { left: calc(150px + var(--phone-safe-l)); }
+
+html.layout-phone .unit-action-bar {
+  top: auto; right: calc(var(--drawer-w) + 44px + var(--phone-safe-r)); bottom: calc(var(--turn-block-h, 82px) + 14px); left: auto; transform: none;
+  flex-wrap: nowrap; justify-content: flex-end; max-width: calc(100% - var(--drawer-w) - 110px); padding: 4px;
+  overflow-x: auto; scrollbar-width: none;
+}
+html.layout-phone .unit-action-bar:has(.unit-action-menu) { overflow: visible; }
+html.layout-phone .unit-action-name { display: none; }
+html.layout-phone .unit-action { min-width: 48px; min-height: 48px; padding: 4px 5px 3px; }
+html.layout-phone .unit-action kbd { display: none; }
+html.layout-phone .unit-action-slot:hover .unit-action-tip { display: none; }
+html.layout-phone .unit-action-menu button { min-height: 42px; font-size: 13px; }
+
+html.layout-phone .stage .turn-block {
+  position: absolute; right: calc(var(--drawer-w) + 44px + var(--phone-safe-r)); bottom: 8px; z-index: 5;
+  display: grid; justify-items: end; gap: 4px; width: auto; max-width: calc(100% - var(--drawer-w) - 110px);
+}
+html.layout-phone .stage #turn-reminders {
+  display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 4px; max-width: 100%;
+  overflow-x: auto; scrollbar-width: none;
+}
+html.layout-phone .stage #turn-reminders button { flex: none; min-height: 32px; padding: 3px 10px; font-size: 12px; }
+html.layout-phone .stage .turn-row { gap: 6px; }
+html.layout-phone .stage #end-turn { min-width: 150px; min-height: 46px; padding: 4px 16px; font-size: .9rem; }
+html.layout-phone .stage .unit-cycle { min-width: 40px; min-height: 40px; }
+/* The desktop hint says Shift+click; touch gets the long-press version (client.ts sets data-phone-text). */
+html.layout-phone #turn-hint:not([hidden]) { display: block; margin: 0; padding: 1px 8px; border-radius: 999px; background: rgb(20 37 42 / 80%); font-size: 0; }
+html.layout-phone #turn-hint:not([hidden])::after { content: attr(data-phone-text); color: var(--ink-secondary); font-size: 11px; }
+
+/* The desktop map legend lives in the 图例 screen on phones (moved there by client.ts). */
+html.layout-phone .stage > .map-legend { display: none; }
+html.layout-phone #screen-legend .map-legend { position: static; max-width: none; margin: 0; font-size: 13px; }
+html.layout-phone #screen-legend .map-legend summary { display: none; }
+
+/* ---------- Full-screen in-game pages ---------- */
+html.layout-phone .screen-host { padding: 0; }
+html.layout-phone .screen, html.layout-phone :is(.screen-victory, .screen-era, .screen-leader, .screen-diplomacy, .screen-log) {
+  width: 100%; height: 100%; max-height: none; border-radius: 0; border: 0;
+}
+html.layout-phone .screen-head { min-height: 46px; padding: 4px calc(8px + var(--phone-safe-r)) 4px calc(14px + var(--phone-safe-l)); }
+html.layout-phone .screen-head h2 { font-size: 1rem; }
+html.layout-phone .screen-close { min-width: var(--phone-touch); min-height: var(--phone-touch); font-size: 24px; }
+html.layout-phone .screen-body { padding: 10px calc(12px + var(--phone-safe-r)) 16px calc(12px + var(--phone-safe-l)); -webkit-overflow-scrolling: touch; }
+html.layout-phone .screen-body :is(button, select) { min-height: 40px; }
+html.layout-phone .screen-body input[type="checkbox"], html.layout-phone .screen-body input[type="radio"] { width: 20px; height: 20px; }
+html.layout-phone #keyboard-help { display: none; }
+html.layout-phone .menu-links { display: none; }
+html.layout-phone dialog { max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; }
+html.layout-phone dialog .dialog-actions button { min-height: var(--phone-touch); }
+
+/* Menu hub */
+.client-hub { display: none; }
+html.layout-phone .client-hub { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+html.layout-phone .client-hub button {
+  display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 72px; padding: 8px 4px;
+  font-size: 13px; font-weight: 700;
+}
+html.layout-phone .client-hub svg { width: 26px; height: 26px; color: var(--gold); }
+html.layout-phone.theme-painted .client-hub svg { color: var(--brass-hi); }
+
+/* Guide (iframe of guide.html?embed=1) fills the screen body. */
+html.layout-phone #screen-guide .screen-body { padding: 0; overflow: hidden; }
+html.layout-phone .client-frame-wrap { height: 100%; min-height: calc(100dvh - 46px); }
+html.layout-phone .client-frame { display: block; width: 100%; height: 100%; min-height: calc(100dvh - 46px); border: 0; background: #F4EBD5; }
+
+/* Settings / multiplayer screens */
+html.layout-phone .client-toggle-row { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 4px 14px 12px; }
+html.layout-phone .client-toggle-row label { display: flex; align-items: center; gap: 8px; min-height: var(--phone-touch); font-size: 14px; }
+html.layout-phone .client-about { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 4px 14px; color: var(--ink-secondary); }
+html.layout-phone #client-version { cursor: default; }
+html.layout-phone .client-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 14px 10px; }
+html.layout-phone .client-actions button { min-height: var(--phone-touch); padding: 6px 16px; }
+html.layout-phone .client-mp { padding-bottom: 6px; }
+html.layout-phone .client-mp > p, html.layout-phone .client-steps { margin: 6px 14px; color: var(--ink-secondary); font-size: 13px; line-height: 1.6; }
+html.layout-phone .client-mp-join { display: grid; gap: 4px; margin: 4px 14px; font-size: 13px; }
+html.layout-phone .client-mp-join input { min-height: var(--phone-touch); font-size: 14px; }
+html.layout-phone #client-settings-moved { display: grid; gap: 10px; }
+html.layout-phone #client-settings-moved fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin: 0; padding: 6px 14px 10px; }
+html.layout-phone #client-settings-moved label { display: inline-flex; align-items: center; gap: 8px; min-height: var(--phone-touch); font-size: 14px; }
+html.layout-phone #client-settings-moved input[type="range"] { width: min(220px, 28vw); height: 28px; }
+html.layout-phone #client-settings-moved input[type="checkbox"], html.layout-phone #client-settings-moved input[type="radio"] { width: 22px; height: 22px; margin: 0; }
+
+/* Resume bar (autosave) */
+.resume-bar { display: none; }
+html.layout-phone .resume-bar, html.client-shell .resume-bar {
+  position: fixed; left: 50%; bottom: 12px; z-index: 30; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px); padding: 8px 10px 8px 16px;
+  border: 1px solid var(--gold); border-radius: 999px; background: rgb(16 30 33 / 97%); box-shadow: var(--shadow-md);
+  color: var(--ink); font-size: 14px;
+}
+html.layout-phone .resume-bar button { min-height: 40px; padding: 4px 14px; border-radius: 999px; }
+
+/* Portrait browser: ask to rotate (the shell App is locked to landscape and never shows this). */
+html.layout-phone.orient-portrait .rotate-hint {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-content: center; gap: 10px; padding: 24px;
+  background: rgb(8 16 18 / 96%); color: var(--ink); text-align: center; font-size: 15px;
+}
+html.layout-phone.orient-portrait .rotate-hint strong { color: var(--gold); font-size: 20px; }

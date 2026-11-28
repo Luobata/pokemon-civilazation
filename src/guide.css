@@ -97,3 +97,13 @@ td.name { color: var(--ink); white-space: nowrap; }
 
 /* Gens 6–9 sprites are tightly cropped, non-square, anti-aliased art: keep the aspect ratio and Emerald-like padding. */
 img[src*="/sprites/gen6/"], img[src*="/sprites/gen7/"], img[src*="/sprites/gen8/"], img[src*="/sprites/gen9/"] { object-fit: contain; padding: 12%; box-sizing: border-box; image-rendering: auto; }
+
+/* Embedded in the game (phone / Android client 训练家手册 screen, `?embed=1`): always two columns, a narrower sidebar,
+   tap-sized table of contents; no links back to the game (the screen's × closes it). */
+html.guide-embed .guide-shell { grid-template-columns: clamp(170px, 24vw, 240px) minmax(0, 1fr); }
+html.guide-embed .guide-sidebar { position: sticky; top: 0; height: 100vh; padding: 12px 10px; border-right: 1px solid var(--border); border-bottom: 0; }
+html.guide-embed .guide-back { display: none; }
+html.guide-embed .guide-brand { pointer-events: none; }
+html.guide-embed #guide-search { min-height: 40px; font-size: 15px; }
+html.guide-embed #guide-nav a { display: flex; align-items: center; min-height: 40px; padding: 4px 8px; }
+html.guide-embed .guide-main { -webkit-text-size-adjust: 100%; }

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <!-- Original 宝可梦文明 launcher art (CC0). Mirrors res/drawable/ic_launcher_foreground.xml; used for the 512px PNG. -->
+  <defs><clipPath id="r"><rect width="108" height="108" rx="24"/></clipPath></defs>
+  <g clip-path="url(#r)">
+    <rect width="108" height="108" fill="#183137"/>
+    <g transform="translate(54 54) scale(1.3) translate(-54 -54)">
+      <path fill="#3D7564" stroke="#E6B85C" stroke-width="3" stroke-linejoin="round" d="M54,22 L82,38 L82,70 L54,86 L26,70 L26,38 Z"/>
+      <path fill="#5B9A72" d="M27.5,61 C40,56 62,57 80.5,60 L80.5,69.1 L54,84.3 L27.5,69.1 Z"/>
+      <path fill="#7FB8C9" d="M40,78 C46,72 58,74 64,69 L67,70.5 C61,76 50,75 45,80.8 Z"/>
+      <g transform="translate(0 2)">
+      <path fill="#F1EAD8" d="M36,50 h3 v2 h2 v-2 h3 v2 h2 v-2 h0 V66 H36 Z"/>
+      <path fill="#F1EAD8" d="M62,50 h3 v2 h2 v-2 h3 v2 h2 v-2 V66 H62 Z"/>
+      <path fill="#F1EAD8" d="M45,43 H63 V66 H45 Z"/>
+      <path fill="#D3655C" d="M42.5,44 L54,33 L65.5,44 Z"/>
+      <path fill="#183137" d="M50.5,66 V60 A3.5,3.5 0 0 1 57.5,60 V66 Z"/>
+      <path fill="#183137" d="M52,48 h4 v5 h-4 Z"/>
+      <path stroke="#183137" stroke-width="1.6" d="M54,34 V26.5"/>
+      <path fill="#E6B85C" d="M54.8,26.5 L62.5,29 L54.8,31.5 Z"/>
+      </g>
+      <path fill="#E6B85C" d="M72,66 C72,61 75,58.5 79,58.5 C79,62.5 76,65 72,66 Z"/>
+      <path fill="#9FCB6B" d="M72,66 C72,62 69.5,60 66,60 C66,63.5 68.5,65.8 72,66 Z"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Game palette (index.html brand mark): ink #183137, green #3D7564, gold #E6B85C, paper #F1EAD8, red #D3655C. -->
+    <color name="pc_background">#FF183137</color>
+    <color name="pc_letterbox">#FF17282D</color>
+    <color name="pc_text">#FFF1EAD8</color>
+    <color name="pc_accent">#FF3D7564</color>
+    <color name="pc_gold">#FFE6B85C</color>
+    <color name="pc_banner">#E6D3655C</color>
+    <color name="ic_launcher_background">#FF183137</color>
+
+    <style name="Theme.PokeCiv" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/pc_background</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:colorAccent">@color/pc_accent</item>
+    </style>
+
+    <style name="Theme.PokeCiv.Settings" parent="@android:style/Theme.DeviceDefault.Settings">
+        <item name="android:colorAccent">@color/pc_accent</item>
+    </style>
+
+    <style name="Theme.PokeCiv.Dialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert" />
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">宝可梦文明</string>
+    <string name="settings_title">宝可梦文明 · 客户端设置</string>
+    <string name="exit_title">退出游戏？</string>
+    <string name="exit_message">对局会自动保存在本机，下次打开点「继续上局」即可接着玩。</string>
+    <string name="exit_confirm">退出</string>
+    <string name="exit_cancel">继续游戏</string>
+    <string name="exit_to_game">回到游戏</string>
+    <string name="loading">正在连接游戏服务器…</string>
+    <string name="error_title">连不上游戏服务器</string>
+    <string name="error_retry">重试</string>
+    <string name="error_settings">设置地址</string>
+    <string name="offline_banner">网络已断开，恢复后自动重连</string>
+    <string name="settings_url">服务器地址（游戏首页）</string>
+    <string name="settings_landscape">跟随系统方向（默认锁定横屏）</string>
+    <string name="settings_gesture">边缘防误触：屏幕左右边缘中部不触发侧滑返回</string>
+    <string name="settings_gesture_note">系统限制每侧最多屏蔽 200dp 高；其余位置侧滑返回会先关闭游戏里的面板，或询问「退出游戏？」。</string>
+    <string name="settings_save">保存并重新加载</string>
+    <string name="settings_reset">恢复默认地址</string>
+    <string name="settings_clear">清除网页缓存（保留存档）</string>
+    <string name="settings_entry_note">打开本页：游戏中两指同时按住屏幕 2 秒，或在「连不上游戏服务器」页点「设置地址」，或游戏菜单里的「客户端设置」。</string>
+    <string name="settings_bad_url">地址需以 http:// 或 https:// 开头</string>
+    <string name="settings_cache_cleared">已清除网页缓存，存档保留</string>
+</resources>

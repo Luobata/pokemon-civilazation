@@ -21,3 +21,5 @@
 @import './battle-viewer.css';
 @import './ui-25d.css';
 @import './painted.css';
+/* Phone / Android client layout: every rule is scoped under html.layout-phone (src/browser/shell/client.ts). */
+@import './mobile.css';
