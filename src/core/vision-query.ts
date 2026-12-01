@@ -4,11 +4,12 @@ import { contentFor, unitDefinition } from '../content/units.ts';
 import type { Content, UnitIdentity } from '../content/units.ts';
 import { workRadius } from './city-query.ts';
 import { hexDistance, hexToIndex } from './hex.ts';
+import type { Hex } from './hex.ts';
 import { isMapUnit } from './model.ts';
 import type { GameState, KnowledgeState } from './model.ts';
 import { playerPolicyEffects } from './policies.ts';
 import { leaderVisionBonus } from './state-queries.ts';
-import { featureVision } from './terrain.ts';
+import { featureVision, isHill, isPeak } from './terrain.ts';
 import type { FeatureMap } from './terrain.ts';
 import { worldVisionSources } from './world-model.ts';
 
@@ -30,6 +31,63 @@ export function unitVisionRadius(map: FeatureMap, unit: UnitIdentity, index: num
   return unitDefinition(unit, content).vision + (map.tiles[index] === 'mountain' ? 1 : 0) + featureVision(map, index);
 }
 
+/** Sight blockers under a rule: `wall` blocks every line through it (peaks, volcanoes); `forest` blocks unless the viewer is high. */
+type Blocker = 'none' | 'forest' | 'wall';
+function blockerAt(map: FeatureMap, index: number, rule: 'peaks' | 'forest'): Blocker {
+  const biome = map.tiles[index];
+  if (biome === 'volcano' || isPeak(map, index)) return 'wall';
+  return rule === 'forest' && biome === 'forest' ? 'forest' : 'none';
+}
+/** A viewer standing high (a mountain tile or a hill) sees over forests (fullscreen-map.md phase 5); peaks and volcanoes still block. */
+export function standsHigh(map: FeatureMap, index: number): boolean {
+  return map.tiles[index] === 'mountain' || isHill(map, index);
+}
+const sightCache = new WeakMap<readonly unknown[], { features: unknown; lines: Map<string, readonly number[]> }>();
+const EPSILON: readonly (readonly [number, number, number])[] = [[1e-6, 2e-6, -3e-6], [-1e-6, -2e-6, 3e-6]];
+/**
+ * Tiles seen from `centre` within `radius` under a blocking rule (docs/design/fullscreen-map.md phase 5). A tile is seen when a hex
+ * line from the centre to it crosses no blocking tile in between (the target itself is always seen: a peak or a forest edge is
+ * visible, what lies behind it is not); lines are traced twice with opposite tiny nudges and either clear line counts, so equal
+ * viewers see each other symmetrically and a line along a tile edge is not blocked by the tile it grazes. Adjacent tiles are always
+ * seen. Blockers are read from `map` itself, so on a PlayerView's map an unexplored tile never blocks (an optimistic prediction that
+ * reads nothing hidden). Results are cached per map (biomes and features do not change during a game). Ascending indexes.
+ */
+export function sightFrom(map: FeatureMap, centre: Hex, radius: number, rule: 'peaks' | 'forest'): readonly number[] {
+  const origin = hexToIndex(centre, map);
+  if (origin === null) return [];
+  let cache = sightCache.get(map.tiles);
+  if (!cache || cache.features !== map.features) sightCache.set(map.tiles, cache = { features: map.features, lines: new Map() });
+  const high = rule === 'forest' && standsHigh(map, origin), key = `${rule}|${origin}|${radius}|${high ? 1 : 0}`;
+  const cached = cache.lines.get(key);
+  if (cached) return cached;
+  const blocked = (index: number | null) => {
+    if (index === null) return false;
+    const kind = blockerAt(map, index, rule);
+    return kind === 'wall' || (kind === 'forest' && !high);
+  };
+  const seen = new Set<number>();
+  for (let dq = -radius; dq <= radius; dq++) for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
+    const target = hexToIndex({ q: centre.q + dq, r: centre.r + dr }, map);
+    if (target === null) continue;
+    const distance = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
+    if (distance <= 1) { seen.add(target); continue; }
+    const clear = EPSILON.some(([eq, er, es]) => {
+      for (let step = 1; step < distance; step++) {
+        const t = step / distance, q = (dq + eq) * t + eq * (1 - t), r = (dr + er) * t + er * (1 - t), s = (-dq - dr + es) * t + es * (1 - t);
+        let rq = Math.round(q), rr = Math.round(r);
+        const rs = Math.round(s), xq = Math.abs(rq - q), xr = Math.abs(rr - r), xs = Math.abs(rs - s);
+        if (xq > xr && xq > xs) rq = -rr - rs; else if (xr > xs) rr = -rq - rs;
+        if (blocked(hexToIndex({ q: centre.q + rq, r: centre.r + rr }, map))) return false;
+      }
+      return true;
+    });
+    if (clear) seen.add(target);
+  }
+  const result = [...seen].sort((a, b) => a - b);
+  cache.lines.set(key, result);
+  return result;
+}
+
 export function visibleTiles(state: GameState, playerId: number, content: Content = contentFor(state.setup)): Set<number> {
   const map = state.map, width = map.width, height = map.height, wrap = Boolean(map.wrap);
   const sources: { position: { q: number; r: number }; radius: number }[] = [];
@@ -49,6 +107,12 @@ export function visibleTiles(state: GameState, playerId: number, content: Conten
     sources.push({ position: unit.position, radius: unitVisionRadius(map, unit, index, content) });
   }
   const visible = new Set<number>();
+  const rule = state.setup.visionOcclusion;
+  if (rule === 'peaks' || rule === 'forest') {
+    // Phase 5 per-game rule: every source (cities, world sources, sanctuaries, units) sees along unblocked lines only.
+    for (let s = 0; s < sources.length; s++) for (const index of sightFrom(map, sources[s].position, sources[s].radius, rule)) visible.add(index);
+    return new Set([...visible].sort((a, b) => a - b));
+  }
   for (let s = 0; s < sources.length; s++) {
     const { position, radius } = sources[s];
     if (width > radius * 2) {

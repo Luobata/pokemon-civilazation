@@ -40,6 +40,11 @@ export type SeatMetrics = {
   peakSpecies?: Record<string, number>;
   registered?: number;
   documented?: number;
+  /** fullscreen-map.md phase 5 (records with `vision`): share of the map explored at rounds 20 / 40, first contact round, Pokémon lost. */
+  explored20?: number | null;
+  explored40?: number | null;
+  firstContact?: number | null;
+  unitLosses?: number;
 };
 /** v25: the game's regional Pokédex and how much of it was used (any seat trained, captured or evolved into it = registered). */
 export type RosterMetrics = { dex: string[]; pokedexTarget: number; emptySlots: number; fallbackSlots: number; unused: number; appealTotal: number; appealSpecies: number };
@@ -136,6 +141,8 @@ export function gameMetrics(record: BalanceGameRecord): GameMetrics {
         firstCityLost: minimum(civEvents.filter(event => event.captured && event.defenderId === seat).map(event => event.round)),
         peakRoles: { ...(activity?.peakCombatUnitsByRole ?? Object.fromEntries(COMBAT_ROLES.map(role => [role, 0])) as Record<CombatRole, number>) },
         ...(roster ? { starter: roster.starters[index], peakSpecies: { ...roster.peakSpecies[index] }, registered: roster.registered[index].length, documented: roster.documented[index] } : {}),
+        ...(record.vision ? { explored20: record.vision.explored['20']?.[index] ?? null, explored40: record.vision.explored['40']?.[index] ?? null,
+          firstContact: record.vision.firstContact[index], unitLosses: record.vision.unitLosses[index] } : {}),
       };
     }),
     ...(record.world24 ? { rivals: record.world24.rivalOutcomes.map(row => [...row]) } : {}),
@@ -291,6 +298,10 @@ export function starterWinSpread(games: GameMetrics[]): number | null {
 export const MEASURES: Measure[] = [
   { id: 'firstTechMedian', label: '第一项科技（每个文明，中位）', unit: 'round', value: civMedian(seat => seat.firstTech), note: '全部文明；从未研究出科技记为 ∞' },
   { id: 'secondCityMedian', label: '第二座城（每个文明，中位）', unit: 'round', value: civMedian(seat => seat.secondCity), note: '全部文明；从未达到记为 ∞' },
+  { id: 'explored20Median', label: '第 20 轮探索覆盖率（每个文明，中位）', unit: 'number', value: reachedMedian(seat => seat.explored20 ?? null), note: '已探索格 / 全图格' },
+  { id: 'explored40Median', label: '第 40 轮探索覆盖率（每个文明，中位）', unit: 'number', value: reachedMedian(seat => seat.explored40 ?? null), note: '已探索格 / 全图格' },
+  { id: 'firstContactMedian', label: '首次接触（每个文明，中位）', unit: 'round', value: civMedian(seat => seat.firstContact ?? null), note: '记忆里第一次有其他文明的城市或单位；从未记为 ∞' },
+  { id: 'unitLossesMedian', label: '宝可梦损失（每个文明，中位）', unit: 'number', value: reachedMedian(seat => seat.unitLosses ?? null), note: '被击倒进入休养、移除或被俘的次数' },
   { id: 'thirdCityMedian', label: '第三座城（每个文明，中位）', unit: 'round', value: civMedian(seat => seat.thirdCity), note: '全部文明；从未达到（含被消灭）记为 ∞' },
   { id: 'thirdCityReachedMedian', label: '第三座城（只算达到的文明，中位）', unit: 'round', value: reachedMedian(seat => seat.thirdCity), note: '旧口径，仅供对照' },
   { id: 'fourthCityMedian', label: '第四座城（每个文明，中位）', unit: 'round', value: civMedian(seat => seat.fourthCity) },

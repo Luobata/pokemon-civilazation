@@ -44,6 +44,8 @@ export type BalanceConfig = {
   mix: 'same' | 'mixed';
   /** v25: `rotation` = a regional Pokédex per seed × leader rotation (`dexSeed`), `map`/absent = the map seed's. */
   dexMode?: 'map' | 'rotation';
+  /** fullscreen-map.md phase 5: the per-game sight-blocking rule (GameSetup.visionOcclusion); absent = off. */
+  visionOcclusion?: 'peaks' | 'forest';
 };
 export type BalanceFlags = { preset: string; config: BalanceConfig; workers: number; patch: string | null; out: string };
 /** `gate` is the §5 balance gate: 8 seeds × 9 leader rotations × 3 personalities = 216 games on the default new-game setup. */
@@ -55,9 +57,9 @@ export const PRESETS: Record<string, BalanceConfig> = {
 };
 /** Shared with others: half the machine, never more than 32. */
 export const defaultWorkers = (cores = availableParallelism()) => Math.max(1, Math.min(32, Math.floor(cores / 2)));
-const RUN_FLAGS = ['--preset', '--gameplay', '--size', '--rounds', '--eras', '--seeds', '--players', '--mix', '--dex-mode', '--workers', '--patch', '--out'] as const;
+const RUN_FLAGS = ['--preset', '--gameplay', '--size', '--rounds', '--eras', '--seeds', '--players', '--mix', '--dex-mode', '--vision-occlusion', '--workers', '--patch', '--out'] as const;
 export const RUN_USAGE = 'Usage: node tools/balance-run.ts [--preset gate|full-spot|mixed|sweep] [--gameplay 1..] [--size 40x26] [--rounds 100|200|300] '
-  + '[--eras simple|full] [--seeds 31-38|31,33] [--players 2|3|4] [--mix same|mixed] [--dex-mode map|rotation] [--workers N] [--patch p.json] --out <new-directory>';
+  + '[--eras simple|full] [--seeds 31-38|31,33] [--players 2|3|4] [--mix same|mixed] [--dex-mode map|rotation] [--vision-occlusion off|peaks|forest] [--workers N] [--patch p.json] --out <new-directory>';
 
 function range(from: number, to: number): number[] {
   return Array.from({ length: to - from + 1 }, (_, index) => from + index);
@@ -134,6 +136,11 @@ export function resolveConfig(flags: Record<string, string>): { preset: string; 
     if (config.gameplay < 25) throw new Error('--dex-mode needs --gameplay 25 or later (the regional Pokédex)');
     config.dexMode = flags['--dex-mode'];
   }
+  if (flags['--vision-occlusion'] !== undefined) {
+    const rule = flags['--vision-occlusion'];
+    if (rule !== 'off' && rule !== 'peaks' && rule !== 'forest') throw new Error('--vision-occlusion: off, peaks or forest');
+    if (rule === 'off') delete config.visionOcclusion; else config.visionOcclusion = rule;
+  }
   return { preset, config };
 }
 export function parseWorkers(text: string | undefined, cores = availableParallelism()): number {
@@ -174,7 +181,8 @@ export function balanceCases(config: BalanceConfig): BalanceCase[] {
       setup: { seed, expansionVersion: 1, eraProgression, gameplayVersion: config.gameplay, width: config.width, height: config.height, roundLimit: config.rounds,
         players: seats.map(seat => ({ id: seat, controller: 'ai' as const, personality: bySeat[seat], leaderId: leaderBySeat[seat] })),
         // v25 `--dex-mode rotation` (roster-v25 §4.3): each leader rotation of a map gets its own regional Pokédex (8 seeds × 9 = 72).
-        ...(config.dexMode === 'rotation' ? { dexSeed: stableSeed(seed, rotation, 'gate-dex') } : {}) },
+        ...(config.dexMode === 'rotation' ? { dexSeed: stableSeed(seed, rotation, 'gate-dex') } : {}),
+        ...(config.visionOcclusion ? { visionOcclusion: config.visionOcclusion } : {}) },
       group, personalityBySeat: Object.fromEntries(seats.map(seat => [seat, bySeat[seat]])) as Record<number, AiPersonality>,
     });
   }
@@ -218,8 +226,14 @@ export type Pace27Record = { projects: Record<string, number>[]; sinks: Record<s
   production: { band: string; civRounds: number; total: number; wasted: number; idleCities: number; cities: number }[];
   raids: { round: number; defeated: boolean; civs: number[]; catches: number; catchRolls: number; dynamax: number }[];
   seasons: { season: number; round: number; entrants: number; alive: number }[]; firstWarRound: number | null };
+/**
+ * Exploration and contact (fullscreen-map.md phase 5), per seat in seat order: share of the map's tiles explored at the end of
+ * rounds 20 / 40, the round the seat first knew of another civilization (a city or unit of it in its memory), and its Pokémon
+ * knocked off the map (to recovery, removed or captured) over the game.
+ */
+export type VisionRecord = { explored: Record<string, number[]>; firstContact: (number | null)[]; unitLosses: number[] };
 export type BalanceGameRecord = { schemaVersion: 1; case: BalanceCase; result: LeaderGameResult; samples: RoundSample[]; curves: CurvePoint[]; world24?: World24Record;
-  roster25?: Roster25Record; world26?: World26Record; pace27?: Pace27Record };
+  roster25?: Roster25Record; world26?: World26Record; pace27?: Pace27Record; vision?: VisionRecord };
 const PRODUCTION_BANDS: readonly [string, number, number][] = [['40-59', 40, 59], ['60-89', 60, 89], ['90-119', 90, 119], ['120-149', 120, 149], ['150+', 150, Infinity]];
 /** The v27 record's step observer (read-only; null before v27). */
 export function createPace27Observer(content: Content) {
@@ -327,7 +341,25 @@ export function createObserver(content: Content) {
     }
     for (const [id, list] of Object.entries(circuit.badges)) if (list.length && !firstBadge.has(Number(id))) firstBadge.set(Number(id), state.round);
   };
+  // Exploration and contact bookkeeping (read-only): civ Pokémon on the map after the previous state, losses and first contact per seat.
+  const onMap = new Map<number, number>(), losses = new Map<number, number>(), contact = new Map<number, number>(), explored: Record<string, number[]> = {};
+  let visionState: GameState | null = null;
+  const trackVision = (state: GameState) => {
+    visionState = state;
+    for (const [id, owner] of onMap) { const unit = state.units[id]; if (!unit || !isMapUnit(unit) || unit.ownerId !== owner) losses.set(owner, (losses.get(owner) ?? 0) + 1); }
+    onMap.clear();
+    for (const unit of Object.values(state.units)) if (isMapUnit(unit) && unit.ownerId !== null && unit.kind === 'pokemon') onMap.set(unit.id, unit.ownerId);
+    for (const id of state.turnOrder) {
+      if (contact.has(id)) continue;
+      const known = state.knowledge[id];
+      if (Object.values(known.lastKnownCities).some(city => city.ownerId !== null && city.ownerId !== id)
+        || Object.values(known.lastKnownUnits).some(unit => unit.ownerId !== null && unit.ownerId !== id)) contact.set(id, state.round);
+    }
+  };
   const sample = (round: number, state: GameState, final: boolean) => {
+    if ((round === 20 || round === 40) && !explored[round]) {
+      explored[round] = Object.values(state.players).map(player => Math.round(10000 * state.knowledge[player.id].exploredTileIds.length / state.map.tiles.length) / 10000);
+    }
     if (dex && samples.at(-1)?.r !== round) trackRoster(state);
     if (samples.at(-1)?.r === round) samples.pop();
     const players = Object.values(state.players), scores = players.map(player => scorePlayer(state, player.id, content));
@@ -377,7 +409,13 @@ export function createObserver(content: Content) {
         league: history.map(season => ({ season: season.season, round: season.round, champion: season.championEntrantId,
           entrantIds: season.entrants.map(entrant => entrant.entrantId), entrants: season.entrants.map(entrant => entrant.name ?? entrant.entrantId) })) };
     },
+    vision(): VisionRecord | undefined {
+      if (!visionState) return undefined;
+      const seats = Object.keys((visionState as GameState).players).map(Number).sort((a, b) => a - b);
+      return { explored, firstContact: seats.map(seat => contact.get(seat) ?? null), unitLosses: seats.map(seat => losses.get(seat) ?? 0) };
+    },
     onState(state: GameState) {
+      trackVision(state);
       if (dex) latest = state;
       if (v26) track26(state);
       if (v24) track(state);
@@ -404,10 +442,10 @@ export function playJob(job: BalanceJob): { status: LeaderGameResult['status'] }
   const overrides = overridesFor(job), observer = createObserver(overrides.content ?? contentFor(job.case.setup));
   const pace = createPace27Observer(overrides.content ?? contentFor(job.case.setup));
   const result = simulateLeaderCase(job.case, observer.onState, overrides, pace ? pace.onStep : undefined);
-  const world24 = observer.world24(), roster25 = observer.roster25(), world26 = observer.world26();
+  const world24 = observer.world24(), roster25 = observer.roster25(), world26 = observer.world26(), vision = observer.vision();
   const pace27 = pace?.record(Array.from({ length: job.case.setup.players.length }, (_, seat) => seat));
   const record: BalanceGameRecord = { schemaVersion: 1, case: job.case, result, samples: observer.samples, curves: observer.curves, ...(world24 ? { world24 } : {}),
-    ...(roster25 ? { roster25 } : {}), ...(world26 ? { world26 } : {}), ...(pace27 ? { pace27 } : {}) };
+    ...(roster25 ? { roster25 } : {}), ...(world26 ? { world26 } : {}), ...(pace27 ? { pace27 } : {}), ...(vision ? { vision } : {}) };
   writeFileSync(job.file, JSON.stringify(record) + '\n');
   return { status: result.status };
 }

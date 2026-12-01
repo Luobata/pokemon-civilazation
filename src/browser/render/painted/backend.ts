@@ -333,6 +333,20 @@ function drawInteraction(d: Ctx) {
     for (const index of indexes) if (d.onscreen(centers[index])) { addHex(g, centers[index].x, centers[index].y, radius * .97, squash); any = true; }
     if (any) { g.fillStyle = color; g.fill(); }
   };
+  // Phase 5: with a sight-blocking rule, the part of the sight disc hidden behind peaks, volcanoes or forests is shaded (hatched).
+  if (scene.sightShadow.length) {
+    g.save();
+    g.beginPath(); for (const index of scene.sightShadow) if (d.onscreen(centers[index])) addHex(g, centers[index].x, centers[index].y, radius * .98, squash);
+    g.fillStyle = 'rgba(28,18,10,.34)'; g.fill(); g.clip();
+    g.beginPath();
+    for (const index of scene.sightShadow) {
+      const p = centers[index];
+      if (!d.onscreen(p)) continue;
+      for (let k = -2; k <= 2; k++) { const o = k * radius * .38; g.moveTo(p.x - radius + o, p.y + radius * squash); g.lineTo(p.x + radius + o, p.y - radius * squash); }
+    }
+    g.strokeStyle = 'rgba(255,236,200,.16)'; g.lineWidth = Math.max(1, radius * .035); g.stroke();
+    g.restore();
+  }
   // Phase 4: what the selected unit sees — a thin dashed ivory outline under the move and attack outlines, a little outside the hex
   // edges, so it still shows next to a move outline that follows the same edges.
   strokeAll(g, edgeSegments(d, scene.sightEdges, -.11), [{ color: 'rgba(20,12,6,.5)', width: Math.max(2.6, radius * .075) },

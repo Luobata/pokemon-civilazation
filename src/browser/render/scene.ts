@@ -30,7 +30,7 @@ import { ESSENCES } from '../../content/essences.ts';
 import { RIVAL_COUNTERS } from '../../content/rivals.ts';
 import { viewRivalSighting } from '../../core/rivals.ts';
 import { rivalTrail } from '../rival-tracker.ts';
-import { rememberedCities, rememberedUnits, sightRadius, sightTiles } from '../fog-memory.ts';
+import { discTiles, rememberedCities, rememberedUnits, sightRadius, sightTiles } from '../fog-memory.ts';
 
 export type DebugOverlay = 'none' | 'tiles' | 'vision' | 'wild' | 'ai';
 /** Optional presentation layers; they never add information beyond the PlayerView. */
@@ -121,6 +121,8 @@ export type MapScene = {
   rememberedCities: (SceneCity & { round: number })[];
   /** Outline of what the selected own unit sees (its sight radius, the same rule as the authority's visibility). */
   sightEdges: SceneEdge[];
+  /** Phase 5 (a sight-blocking rule on): tiles within that unit's sight radius it cannot see, blocked by peaks, volcanoes or forests. */
+  sightShadow: number[];
   selectedUnit: number | null;
   inspected: number | null;
   cursor: number | null;
@@ -289,7 +291,10 @@ export function buildScene(input: MapRenderInput): MapScene {
   const attackArea = range && selectedUnit ? view.map.tiles.flatMap((biome, index) => biome && index !== ownTile
     && hexDistance(indexToHex(index, view.map), selectedUnit.position, view.map) <= range ? [index] : []) : [];
   const attackEdges = attackArea.length ? contour(new Set([...attackArea, ownTile!])) : [];
-  const sightEdges = selectedUnit && selectedUnit.ownerId === view.playerId ? contour(new Set(sightTiles(view, selectedUnit.position, sightRadius(view, selectedUnit)))) : [];
+  const sightOwn = selectedUnit && selectedUnit.ownerId === view.playerId ? selectedUnit : null;
+  const sightSet = sightOwn ? new Set(sightTiles(view, sightOwn.position, sightRadius(view, sightOwn))) : null;
+  const sightEdges = sightSet ? contour(sightSet) : [];
+  const sightShadow = sightOwn && sightSet && view.visionOcclusion ? discTiles(view, sightOwn.position, sightRadius(view, sightOwn)).filter(index => !sightSet.has(index)) : [];
   const ghosts: MapScene['ghosts'] = [], ghostTiles = new Set<number>();
   for (const item of rememberedUnits(view)) {
     if (ghostTiles.has(item.index)) continue;
@@ -328,7 +333,7 @@ export function buildScene(input: MapRenderInput): MapScene {
     }), weather, night: era?.night ?? false, units,
     reachable, moveEdges, attackEdges, attackArea, targets, placement, goTo: input.goTo ?? null,
     fog: tiles.filter(tile => tile.biome && !tile.visible).map(tile => tile.index),
-    ghosts, rememberedCities: remembered, sightEdges,
+    ghosts, rememberedCities: remembered, sightEdges, sightShadow,
     selectedUnit: selectedUnit ? indexOf(selectedUnit.position) : null,
     inspected: input.inspectedTile ?? null,
     // The keyboard cursor duplicates the inspected tile after a click; draw only one of them.

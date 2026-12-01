@@ -25,6 +25,9 @@ export type Diplomacy = { a: number; b: number; status: 'peace' | 'war'; changed
 export type DiplomacyAction = { type: 'DeclareWar'; targetPlayerId: number } | { type: 'MakePeace'; targetPlayerId: number }
   | { type: 'RespondPeace'; targetPlayerId: number; accept: boolean };
 export type DiplomacyEvent = { type: 'DiplomacyChanged'; relation: Diplomacy };
+/** Per-game sight-blocking rule; `off` (or absent) is the plain-radius sight every older game used. */
+export type VisionOcclusion = 'off' | 'peaks' | 'forest';
+export const VISION_OCCLUSIONS: readonly VisionOcclusion[] = ['off', 'peaks', 'forest'];
 export type GameSetup = GridSize & {
   seed: number;
   expansionVersion?: 1;
@@ -34,6 +37,11 @@ export type GameSetup = GridSize & {
   roundLimit?: 100 | 200 | 300;
   /** Gameplay v25 only (docs/design/roster-v25.md §2.2): seed of the regional Pokédex draw; absent = the map `seed`. */
   dexSeed?: number;
+  /**
+   * Per-game vision rule (docs/design/fullscreen-map.md phase 5): `peaks` — peak features and volcano tiles block sight; `forest` —
+   * also forests block sight past them (unless the viewer stands high: a mountain tile or a hill). Absent (= `off`): plain radius.
+   */
+  visionOcclusion?: VisionOcclusion;
   players: (({ id: number; controller: 'human'; starterId: StarterId }
     | { id: number; controller: 'ai'; personality?: AiPersonality }) & { leaderId?: LeaderId })[];
 };
@@ -118,6 +126,8 @@ export type GameState = {
 export type PlayerView = {
   eraProgression?: EraProgression;
   gameplayVersion?: GameplayVersion;
+  /** The game's sight-blocking rule when it is not `off` (GameSetup.visionOcclusion): clients and AI predict sight with it. */
+  visionOcclusion?: Exclude<VisionOcclusion, 'off'>;
   expansion?: ExpansionView;
   playerId: number; seed: number; round: number; activePlayerId: number; commandSeq: number;
   /** `features` (v24): terrain features of explored tiles only. */

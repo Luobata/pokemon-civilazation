@@ -14,6 +14,7 @@ import { planLeaderAction } from '../core/leader-systems.ts';
 import type { Command, MapUnit, PlayerView, ProductionItem } from '../core/model.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
 import { workRadius } from '../core/city.ts';
+import { sightFrom } from '../core/vision-query.ts';
 import { GAME_CONTENT, unitDefinition, contentForView } from '../content/units.ts';
 import type { BallId, BuildingId, TechId } from '../content/economy.ts';
 import { knownCities, RULE_QUERIES } from './query.ts';
@@ -344,8 +345,15 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   const canTryCapture = player.research.unlockedIds.includes('domestication') && player.ballInventory.pokeBall + player.ballInventory.greatBall > 0;
   const catchableWild = canTryCapture ? wild.filter(target => canCaptureByPersonality(view, target, query)) : [];
   const mapWidth = view.map.width, mapHeight = view.map.height, mapWrap = Boolean(view.map.wrap);
+  const occlusion = view.visionOcclusion;
   const countExploreGain = (center: MapUnit['position'], radius: number): number => {
     let gain = 0;
+    // fullscreen-map.md phase 5: with a sight-blocking rule, count only the unexplored tiles the unit would actually see from there
+    // (blockers read from the view's own map: unexplored tiles never block, so nothing hidden is used).
+    if (occlusion) {
+      for (const tile of sightFrom(view.map, center, radius, occlusion)) if (!explored.has(tile) && !polarRow(tile)) gain++;
+      return gain;
+    }
     if (mapWidth > radius * 2) {
       const rMin = Math.max(0, center.r - radius), rMax = Math.min(mapHeight - 1, center.r + radius);
       for (let r = rMin; r <= rMax; r++) {

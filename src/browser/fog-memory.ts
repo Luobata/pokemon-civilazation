@@ -7,7 +7,7 @@ import type { UnitIdentity } from '../content/units.ts';
 import { hexToIndex, indexToHex } from '../core/hex.ts';
 import type { Hex } from '../core/hex.ts';
 import type { PlayerView } from '../core/model.ts';
-import { unitIdentity, unitVisionRadius } from '../core/vision-query.ts';
+import { sightFrom, unitIdentity, unitVisionRadius } from '../core/vision-query.ts';
 
 /** Another civilization's unit out of sight, as last seen. */
 export type RememberedUnit = { unitId: number; ownerId: number; unit: UnitIdentity; index: number; round: number };
@@ -48,8 +48,16 @@ export function sightRadius(view: PlayerView, unit: UnitIdentity & { position: H
   const index = hexToIndex(at, view.map);
   return index === null ? 0 : unitVisionRadius(view.map, unit, index, contentForView(view));
 }
-/** Tile indexes within `radius` of `centre` (columns folded on a wrapping map, clipped at the poles), ascending. */
+/**
+ * Tile indexes seen from `centre` within `radius` (columns folded on a wrapping map, clipped at the poles), ascending. Under a
+ * sight-blocking rule (PlayerView.visionOcclusion, fullscreen-map.md phase 5) the authority's own tracing on the viewer's map:
+ * unexplored tiles never block, so the prediction is optimistic and reads nothing hidden.
+ */
 export function sightTiles(view: PlayerView, centre: Hex, radius: number): number[] {
+  return view.visionOcclusion ? [...sightFrom(view.map, centre, radius, view.visionOcclusion)] : discTiles(view, centre, radius);
+}
+/** Every tile within `radius` of `centre`, ignoring blockers (the plain sight disc), ascending. */
+export function discTiles(view: PlayerView, centre: Hex, radius: number): number[] {
   const out = new Set<number>();
   for (let dq = -radius; dq <= radius; dq++) for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
     const index = hexToIndex({ q: centre.q + dq, r: centre.r + dr }, view.map);

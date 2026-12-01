@@ -6,7 +6,7 @@ import { acceptance, bootstrapInterval, delta, estimate, gameMetrics, gini, judg
 import type { GameMetrics, OutcomeKind, SeatMetrics } from '../../tools/balance-metrics.ts';
 import { formatDelta, parseReportArgs, renderBalanceReport } from '../../tools/balance-report.ts';
 import type { BalanceData } from '../../tools/balance-report.ts';
-import { balanceCases, PRESETS } from '../../tools/balance-run.ts';
+import { balanceCases, PRESETS, resolveConfig } from '../../tools/balance-run.ts';
 import type { BalanceGameRecord, BalanceManifest } from '../../tools/balance-run.ts';
 import { parseParam, parseSweepArgs, patchFor, stockValue, sweepCells } from '../../tools/balance-sweep.ts';
 import type { LeaderGameResult } from '../../tools/leader-balance.ts';
@@ -153,4 +153,22 @@ test('sweep: parameters, stock detection and validation against the version cont
   expect(parsed.params).toHaveLength(2);
   expect(() => parseSweepArgs(['--out', '/tmp/s'], 64)).toThrow();
   expect(() => parseSweepArgs(['--param', 'a.b=1', '--param', 'a.b=2', '--out', '/tmp/s'], 64)).toThrow('each path once');
+});
+
+test('sweep: the sight-blocking rule is a setup dimension (off = stock), usable without --param; balance-run passes it into every setup', () => {
+  const parsed = parseSweepArgs(['--vision-occlusion', 'off,peaks,forest', '--out', '/tmp/s'], 64);
+  expect(parsed.occlusions).toEqual(['off', 'peaks', 'forest']);
+  expect(parsed.params).toEqual([]);
+  const cells = sweepCells(parsed.config, parsed.params, parsed.occlusions);
+  expect(cells.map(cell => [cell.name, cell.occlusion, cell.patch, cell.config.visionOcclusion])).toEqual([
+    ['stock', 'off', null, undefined], ['visionOcclusion=peaks', 'peaks', null, 'peaks'], ['visionOcclusion=forest', 'forest', null, 'forest']]);
+  expect(balanceCases(cells[0].config).every(item => item.setup.visionOcclusion === undefined)).toBe(true);
+  expect(balanceCases(cells[2].config).every(item => item.setup.visionOcclusion === 'forest')).toBe(true);
+  expect(balanceCases(cells[2].config)).toHaveLength(54);
+  // Crossed with a content parameter.
+  expect(sweepCells(parsed.config, [parseParam('balance.city.defense=50,60')], ['off', 'forest']).map(cell => cell.name))
+    .toEqual(['stock', 'balance.city.defense=60', 'visionOcclusion=forest', 'visionOcclusion=forest+balance.city.defense=60']);
+  expect(() => parseSweepArgs(['--vision-occlusion', 'fog', '--out', '/tmp/s'], 64)).toThrow('--vision-occlusion');
+  expect(resolveConfig({ '--vision-occlusion': 'peaks' }).config.visionOcclusion).toBe('peaks');
+  expect(resolveConfig({ '--vision-occlusion': 'off' }).config.visionOcclusion).toBeUndefined();
 });

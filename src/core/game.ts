@@ -1,5 +1,5 @@
 import { clonePlain } from './clone.ts';
-import { isMapUnit } from './model.ts';
+import { isMapUnit, VISION_OCCLUSIONS } from './model.ts';
 import { gameVersions } from './versions.ts';
 import { isEraProgression, isGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
 import { initializeExpansion } from './expansion.ts';
@@ -35,6 +35,9 @@ export function createGame(rawSetup: GameSetup, content?: Content): GameState {
   }
   if (rawSetup.dexSeed !== undefined && (!Number.isSafeInteger(rawSetup.dexSeed) || rawSetup.dexSeed < 0)) {
     throw new Error('dexSeed must be a non-negative integer.');
+  }
+  if (rawSetup.visionOcclusion !== undefined && !VISION_OCCLUSIONS.includes(rawSetup.visionOcclusion)) {
+    throw new Error('visionOcclusion must be off, peaks or forest.');
   }
   const setup: GameSetup = {
     ...clonePlain(rawSetup),

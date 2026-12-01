@@ -420,7 +420,7 @@ function controls() {
     : `<li>${ui.activityLog.length ? '本段时间没有重要事件' : '暂无动态'}</li>`;
   if (disabled) for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#economy button, #economy input, #economy select')) element.disabled = true;
   for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#controls button, #controls input, #controls select, #dev-drawer button, #dev-drawer input, #skip')) {
-    const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression');
+    const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression, #vision-occlusion');
     const transition = pendingPeace && !ended && (newGameSetting || ['new-game', 'load-game', 'import-save', 'replay', 'resume'].includes(element.id));
     const storage = ['load-game', 'export-save', 'import-save'].includes(element.id);
     element.disabled = element.id === 'skip' ? !busy()
@@ -769,8 +769,11 @@ function pendingSetup(): GameSetup {
   const pinned = new URLSearchParams(location.search).get('size') as keyof typeof mapSizes | null;
   const size = (pinned && mapSizes[pinned]) || mapSizes[sizeOption] || mapSizes['40x26'];
   const eraProgression = document.querySelector<HTMLSelectElement>('#era-progression')!.value as EraProgression;
+  // fullscreen-map.md phase 5: the sight-blocking rule is a per-game option; `off` is left out, so such a setup is the classic one.
+  const occlusion = document.querySelector<HTMLSelectElement>('#vision-occlusion')!.value;
   return { expansionVersion: 1, eraProgression, gameplayVersion: requestedGameplayVersion(), seed, ...size,
-    roundLimit: Number(document.querySelector<HTMLSelectElement>('#round-limit')!.value) as GameSetup['roundLimit'], players };
+    roundLimit: Number(document.querySelector<HTMLSelectElement>('#round-limit')!.value) as GameSetup['roundLimit'],
+    ...(occlusion === 'peaks' || occlusion === 'forest' ? { visionOcclusion: occlusion } : {}), players };
 }
 function renderDexSummary() {
   const root = document.querySelector<HTMLElement>('#regional-dex-summary');

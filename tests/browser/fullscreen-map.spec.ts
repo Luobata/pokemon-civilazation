@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { aiGameAt } from './fixtures/ui-25d.ts';
 import { isNight } from '../../src/content/era-abilities.ts';
+import { openScreen, startNewGame } from './ui.ts';
 
 // docs/design/fullscreen-map.md phase 2: the desktop map's camera and navigation — the opening frames the explored land, Home
 // returns there and F shows the whole map, Shift + arrows and (full screen only) the screen edge pan, the wheel stops before a
@@ -366,5 +367,43 @@ test('fullscreen map: the fog remembers other civilizations\' units and cities w
   const mapBox = (await page.locator('#map').boundingBox())!;
   await page.mouse.move(mapBox.x + target.x, mapBox.y + target.y);
   await expect(page.locator('#map-tooltip')).toContainText(`走到这里可新揭开 ${plan.count} 格`);
+  expect(errors).toEqual([]);
+});
+
+test('fullscreen map: the 视线遮挡 new-game option (off by default) reaches the game, and the sight ring follows the blocking rule', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/?theme=painted&seed=31&size=30x20');
+  await openScreen(page, 'menu');
+  await expect(page.locator('#vision-occlusion')).toHaveValue('off');
+  const rule = () => page.evaluate(async () => (await import('/src/browser/main.ts' as string)).session.getView().visionOcclusion ?? null);
+  const setupRule = () => page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.getState().setup.visionOcclusion ?? null);
+  expect(await rule()).toBeNull();
+  expect(await setupRule()).toBeNull();
+  for (const value of ['peaks', 'forest'] as const) {
+    await openScreen(page, 'menu');
+    await page.locator('#vision-occlusion').selectOption(value);
+    await startNewGame(page);
+    expect(await rule()).toBe(value);
+    expect(await setupRule()).toBe(value);
+    // Every own unit's ring is the authority's tracing on the viewer's map, inside what the viewer sees; the scene outlines it.
+    const check = await page.evaluate(async () => {
+      const { session } = await import('/src/browser/main.ts' as string), { sightTiles, sightRadius } = await import('/src/browser/fog-memory.ts' as string);
+      const { sightFrom } = await import('/src/core/vision-query.ts' as string), { buildScene } = await import('/src/browser/render/scene.ts' as string);
+      const view = session.getView(), visible = new Set(view.visibleTileIds);
+      return view.units.filter((unit: { ownerId: number }) => unit.ownerId === view.playerId).map((unit: { id: number; position: { q: number; r: number } }) => {
+        const ring = sightTiles(view, unit.position, sightRadius(view, unit)) as number[], traced = sightFrom(view.map, unit.position, sightRadius(view, unit), view.visionOcclusion) as number[];
+        const edges = buildScene({ view, selected: unit.id }).sightEdges as { index: number }[];
+        return { same: JSON.stringify(ring) === JSON.stringify(traced), inside: ring.every(index => visible.has(index)), outlined: edges.length > 0 && edges.every(edge => ring.includes(edge.index)) };
+      });
+    });
+    expect(check.length).toBeGreaterThan(0);
+    expect(check.every((item: { same: boolean; inside: boolean; outlined: boolean }) => item.same && item.inside && item.outlined)).toBe(true);
+  }
+  // Back to off: the classic setup has no rule at all.
+  await openScreen(page, 'menu');
+  await page.locator('#vision-occlusion').selectOption('off');
+  await startNewGame(page);
+  expect(await setupRule()).toBeNull();
   expect(errors).toEqual([]);
 });
