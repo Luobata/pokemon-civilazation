@@ -49,7 +49,7 @@ export const SPEC_RULES: SpecRule[] = [
     why: 'game page wiring: every spec loads it' },
   { files: ['src/browser/render/**', 'src/browser/canvas.ts', 'src/browser/camera.ts', 'src/browser/terrain.ts', 'src/browser/map-icons.ts',
     'src/browser/sprites.ts', 'src/browser/building-art.ts', 'src/browser/site-pins.ts', 'src/browser/city-sites.ts', 'src/browser/tile-coords.ts',
-    'src/browser/ambient-transitions.ts'], specs: MAP, why: 'map rendering' },
+    'src/browser/ambient-transitions.ts', 'src/browser/fog-memory.ts'], specs: [...MAP, 'tile-info.spec.ts'], why: 'map rendering' },
   { files: ['src/browser/theme.ts'], specs: [...MAP, ...VISUAL], why: 'theme switch (pixel / painted)' },
   { files: ['src/browser/audio/**', 'src/browser/music-director.ts'], specs: ['audio.spec.ts', 'combat-presentation.spec.ts'], why: 'audio' },
   { files: ['src/browser/battle-*.ts', 'src/browser/lineup-picker.ts', 'src/browser/matchup-grid.ts', 'src/browser/evolution-panel.ts',

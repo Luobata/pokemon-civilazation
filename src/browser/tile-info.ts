@@ -33,10 +33,12 @@ import { rivalUnitNote, v24TileEntities } from './gym-panel.ts';
 import { rivalTrailEntities } from './rival-tracker.ts';
 import type { Command } from '../core/model.ts';
 import { civName as civLabel } from './civ-names.ts';
+import { rememberedCities, rememberedUnits } from './fog-memory.ts';
 
 /** own = yours; ally/peace/enemy = another civilization by relation; wild = wild Pokémon; neutral = no owner. */
 export type Tone = 'own' | 'peace' | 'enemy' | 'neutral' | 'wild' | 'info';
-export type TileEntity = { kind: 'city' | 'unit' | 'resource' | 'luxury' | 'nest' | 'overlord' | 'sanctuary' | 'legend' | 'improvement' | 'district' | 'construction' | 'landmark' | 'gym' | 'rival';
+/** `memory`: a city or another civilization's unit out of sight, as the viewer last saw it (never a live hidden position). */
+export type TileEntity = { kind: 'city' | 'unit' | 'resource' | 'luxury' | 'nest' | 'overlord' | 'sanctuary' | 'legend' | 'improvement' | 'district' | 'construction' | 'landmark' | 'gym' | 'rival' | 'memory';
   tone: Tone; title: string; subtitle: string; lines: string[]; hint?: string; unitId?: number; cityId?: number;
   /** v24: an order the inspector offers (null command = shown disabled with `reason`). */
   action?: { label: string; command: Command['action'] | null; reason?: string } };
@@ -116,6 +118,19 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
       entities.push({ kind: 'city', tone, cityId: city.id, title: `城市 ${city.id}${capital ? ' · 首都' : ''}`, subtitle: `${civName(view, city.ownerId)} · ${RELATION_TEXT[tone]}`,
         lines: [`HP ${combat?.hp ?? '未知'}${combat ? ` · 反击攻击力 ${combat.counterAttack}` : ''}`, ...(capital ? ['首都被占领，该文明即出局。'] : [])],
         hint: tone === 'enemy' ? '交战中：可以用宝可梦攻击这座城市。' : '和平：需先在外交页面宣战才能攻击。' });
+    }
+  }
+  // Phase 4 (docs/design/fullscreen-map.md): out of sight, the city and the other civilizations' units as last seen.
+  if (!visible) {
+    const remembered = rememberedCities(view).find(item => item.index === index);
+    if (remembered) entities.push({ kind: 'memory', tone: relationTone(view, remembered.ownerId), cityId: remembered.cityId,
+      title: `${remembered.ownerId === null ? '中立营地' : '城市'} ${remembered.cityId}${remembered.capital ? ' · 首都' : ''}`,
+      subtitle: `${remembered.ownerId === null ? '中立' : remembered.ownerId === view.playerId ? '你的城市' : civName(view, remembered.ownerId)} · 第 ${remembered.round} 轮所见`,
+      lines: ['在迷雾里：显示的是那一轮看到的样子，现在的主人和状态要走近才知道。'] });
+    for (const ghost of rememberedUnits(view).filter(item => item.index === index)) {
+      const name = ghost.unit.kind === 'pokemon' ? SPECIES_NAMES[ghost.unit.speciesId] : ROLE_POKEMON[ghost.unit.role].unitName;
+      entities.push({ kind: 'memory', tone: relationTone(view, ghost.ownerId), title: `${name}（残影）`, subtitle: `${civName(view, ghost.ownerId)} · 第 ${ghost.round} 轮在这里见过`,
+        lines: ['它当时在这一格，现在可能已经离开；这一格重新进入视野时残影会更新或消失。'] });
     }
   }
   const rampaging = new Set(view.expansion?.world.rampagingUnitIds ?? []);

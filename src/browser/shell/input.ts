@@ -151,6 +151,8 @@ export function createMapTooltip(options: {
   getSelected: () => number | null;
   isGoToMode: () => boolean;
   goToSuffix: (view: PlayerView, unitId: number, index: number) => string;
+  /** Hovering with an own unit selected (not in go-to mode): e.g. how many unexplored tiles moving there reveals; '' for none. */
+  moveSuffix?: (view: PlayerView, unitId: number, index: number) => string;
 }): MapTooltipController {
   const { canvas, tooltip } = options;
   let tooltipKey: string | null = null;
@@ -163,10 +165,10 @@ export function createMapTooltip(options: {
       if (event.pointerType !== 'mouse' || dragging || !view || index === null) { hide(); return; }
       const selected = options.getSelected();
       const goToMode = options.isGoToMode();
-      const key = `${index}:${selected}:${goToMode}`;
+      const key = `${index}:${selected}:${goToMode}:${view.commandSeq}`;
       if (key !== tooltipKey) {
         const preview = previewSummary(targetPreviews(view, selected, index));
-        const suffix = goToMode && selected !== null ? options.goToSuffix(view, selected, index) : '';
+        const suffix = selected === null ? '' : goToMode ? options.goToSuffix(view, selected, index) : options.moveSuffix?.(view, selected, index) ?? '';
         tooltip.textContent = tileSummary(describeTile(view, index)) + (preview ? ` · ${preview}` : '') + suffix;
         tooltipKey = key;
       }

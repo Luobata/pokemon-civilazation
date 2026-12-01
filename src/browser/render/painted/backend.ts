@@ -183,6 +183,38 @@ function drawCities(d: Ctx) {
     g.drawImage(town, p.x - TOWN.ox * radius, p.y - TOWN.oy * radius, town.width * k, town.height * k);
   }
 }
+/** Phase 4: cities out of sight, as last seen — the town drawn faint on the chart (its banner says when it was seen). */
+function drawRememberedCities(d: Ctx) {
+  const { context: g, centers, radius, scene, squash } = d, R = bucket(radius * d.dpr), k = radius / R;
+  if (!scene.rememberedCities.length) return;
+  g.save(); g.globalAlpha = .5;
+  for (const city of scene.rememberedCities) {
+    const p = centers[city.index];
+    if (!d.onscreen(p)) continue;
+    const { town } = townSprite({ color: ownerColor(city.ownerId), population: 3, capital: city.capital, wonders: 0 }, R, squash);
+    g.drawImage(town, p.x - TOWN.ox * radius, p.y - TOWN.oy * radius, town.width * k, town.height * k);
+  }
+  g.restore();
+}
+/** Phase 4: other civilizations' units out of sight where last seen — a faded flag with the round under it. */
+function drawGhosts(d: Ctx) {
+  const { context: g, centers, radius, scene } = d;
+  if (!scene.ghosts.length) return;
+  const size = Math.max(10, Math.min(13, radius * .3));
+  for (const ghost of scene.ghosts) {
+    const p = centers[ghost.index];
+    if (!d.onscreen(p)) continue;
+    g.save(); g.globalAlpha = .45;
+    medallion(d, ghost.unit, p, {}, .85);
+    g.restore();
+    const label = `第${ghost.round}轮`, y = p.y + radius * .5;
+    g.save();
+    g.font = `700 ${size}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.lineWidth = Math.max(2.5, size * .3); g.strokeStyle = 'rgba(24,14,6,.75)'; g.strokeText(label, p.x, y);
+    g.fillStyle = '#F2E2BC'; g.fillText(label, p.x, y);
+    g.restore();
+  }
+}
 function drawTownLights(d: Ctx, level: number) {
   const { context: g, centers, radius, scene, squash } = d, R = bucket(radius * d.dpr), k = radius / R;
   g.save(); g.globalAlpha = level; g.globalCompositeOperation = 'lighter';
@@ -301,6 +333,10 @@ function drawInteraction(d: Ctx) {
     for (const index of indexes) if (d.onscreen(centers[index])) { addHex(g, centers[index].x, centers[index].y, radius * .97, squash); any = true; }
     if (any) { g.fillStyle = color; g.fill(); }
   };
+  // Phase 4: what the selected unit sees — a thin dashed ivory outline under the move and attack outlines, a little outside the hex
+  // edges, so it still shows next to a move outline that follows the same edges.
+  strokeAll(g, edgeSegments(d, scene.sightEdges, -.11), [{ color: 'rgba(20,12,6,.5)', width: Math.max(2.6, radius * .075) },
+    { color: 'rgba(255,244,214,.85)', width: Math.max(1.2, radius * .04), dash: [radius * .2, radius * .14] }]);
   fill(scene.attackArea, 'rgba(229,85,74,.1)');
   fill(scene.reachable, 'rgba(160,236,255,.16)');
   strokeAll(g, edgeSegments(d, scene.attackEdges, .04), [{ color: 'rgba(30,8,6,.75)', width: Math.max(4, radius * .14) }, { color: '#FF7A66', width: Math.max(2, radius * .07), dash: [radius * .28, radius * .16] }]);
@@ -386,7 +422,14 @@ function drawPlates(d: Ctx) {
     g.restore();
   }
 }
-function drawBanners(d: Ctx) { for (const city of d.scene.cities) if (d.onscreen(d.centers[city.index])) cityBanner(d, city, d.centers[city.index]); }
+function drawBanners(d: Ctx) {
+  for (const city of d.scene.cities) if (d.onscreen(d.centers[city.index])) cityBanner(d, city, d.centers[city.index]);
+  // Phase 4: a remembered city's banner carries the round it was last seen, a little faded.
+  if (!d.scene.rememberedCities.length) return;
+  d.context.save(); d.context.globalAlpha = .82;
+  for (const city of d.scene.rememberedCities) if (d.onscreen(d.centers[city.index])) cityBanner(d, { ...city, name: `${city.name} · 第${city.round}轮所见` }, d.centers[city.index]);
+  d.context.restore();
+}
 /**
  * Night (docs/design/fullscreen-map.md phase 3): a light blue wash over everything (lighter than before), a darker one over the
  * remembered chart (drawn with the fog layer) and a warm lantern glow just inside the edge of sight — so at night the land in sight
@@ -522,10 +565,12 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       context.imageSmoothingEnabled = true;
       for (const item of all) drawTradeRoutes(item);
       for (const item of all) drawCities(item);
+      for (const item of all) drawRememberedCities(item);
       if (!far) for (const item of all) drawYields(item);
       for (const item of all) drawWeather(item, frame);
       const night = drawNight(all, frame);
       if (night > 0) for (const item of all) drawTownLights(item, night);
+      for (const item of all) drawGhosts(item);
       for (const item of all) drawUnits(item, frame, camera);
       // City banners over the flags (city names stay readable); they sit low enough to cover only the rim of a flag above.
       for (const item of all) drawBanners(item);

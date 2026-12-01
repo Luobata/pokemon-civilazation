@@ -57,6 +57,7 @@ import { applyTheme, requestedTheme, saveTheme, storedTheme } from './theme.ts';
 import { onMapArtChange } from './render/painted/map-art.ts';
 import { locateTrack } from './render/animation.ts';
 import { describeTile, tileSummary } from './tile-info.ts';
+import { revealCount } from './fog-memory.ts';
 import { renderTilePanel } from './tile-panel.ts';
 import { HEX_RADIUS, fitCamera, fitKnownCamera, hexToWorld, minZoom, tileToScreen, zoomAt } from './camera.ts';
 import type { Camera, Point } from './camera.ts';
@@ -875,6 +876,12 @@ const tooltip = createMapTooltip({
   goToSuffix: (view, unitId, index) => {
     const route = cachedPlan(view, unitId, index);
     return route ? ` · 前往：约${arrivalText(view, planArrivalRound(view, unitId, route))}` : ' · 无法前往';
+  },
+  // Move preview (docs/design/fullscreen-map.md phase 4): what the unit would newly see from a tile it can reach this turn.
+  moveSuffix: (view, unitId, index) => {
+    if (!reachablePaths(view, unitId)[index]) return '';
+    const revealed = revealCount(view, unitId, index);
+    return revealed ? ` · 走到这里可新揭开 ${revealed} 格` : '';
   },
 });
 

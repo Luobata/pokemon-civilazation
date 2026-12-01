@@ -292,3 +292,79 @@ test('fullscreen map: at night the painted land in sight reads brighter than the
   expect(Math.min(...lum.counts)).toBeGreaterThan(30);
   expect(lum.seen - lum.memory).toBeGreaterThan(12);
 });
+
+test('fullscreen map: the fog remembers other civilizations\' units and cities with the round they were seen; hovering a reachable tile tells what moving there reveals', async ({ page }) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    const texts: string[] = [];
+    Object.assign(window, { __texts: texts });
+    const original = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text: string, x: number, y: number, maxWidth?: number) { texts.push(String(text)); return original.call(this, text, x, y, maxWidth); };
+  });
+  await page.goto('/?theme=painted&seed=1');
+  await page.locator('#animate').uncheck();
+  await page.locator('#import-save').setInputFiles({ name: 'memory.json', mimeType: 'application/json', buffer: Buffer.from(aiGameAt(5, 45).save) });
+  await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 240_000 });
+  const memory = await page.evaluate(async () => {
+    const { session } = await import('/src/browser/main.ts' as string), { rememberedUnits, rememberedCities } = await import('/src/browser/fog-memory.ts' as string);
+    const view = session.getView();
+    return { units: rememberedUnits(view) as { index: number; round: number; ownerId: number }[], cities: rememberedCities(view) as { index: number; round: number }[],
+      visible: view.visibleTileIds as number[], known: Object.keys(view.knowledge.lastKnownUnits).length };
+  });
+  expect(memory.units.length).toBeGreaterThan(0);
+  expect(memory.cities.length).toBeGreaterThan(0);
+  // Only out of sight, only other civilizations, all from the view's own memory.
+  expect(memory.units.every(unit => !memory.visible.includes(unit.index) && unit.ownerId !== 0)).toBe(true);
+  // Looking at a remembered unit: its round label is drawn, and the inspector names it as a ghost seen in that round.
+  const ghost = memory.units[0];
+  const point = await page.evaluate(async index => {
+    const { camera, session } = await import('/src/browser/main.ts' as string), { hexToWorld, toScreen } = await import('/src/browser/camera.ts' as string), { indexToHex } = await import('/src/core/hex.ts' as string);
+    const canvas = document.querySelector<HTMLCanvasElement>('#map')!, world = hexToWorld(indexToHex(index, session.getView().map));
+    camera.zoom = 1.6; camera.x = canvas.clientWidth / 2 - world.x * 1.6; camera.y = canvas.clientHeight / 2 - world.y * 1.6;
+    (window as unknown as { __texts: string[] }).__texts.length = 0;
+    document.querySelector('#show-yields')!.dispatchEvent(new Event('change'));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return toScreen(world, camera) as { x: number; y: number };
+  }, ghost.index);
+  const texts = await page.evaluate(() => (window as unknown as { __texts: string[] }).__texts);
+  expect(texts).toContain(`第${ghost.round}轮`);
+  const box = (await page.locator('#map').boundingBox())!;
+  await page.mouse.click(box.x + point.x, box.y + point.y);
+  await expect(page.locator('#tile-info')).toContainText('残影');
+  await expect(page.locator('#tile-info')).toContainText(`第 ${ghost.round} 轮在这里见过`);
+  await expect(page.locator('#tile-info .tile-note')).toContainText('第 N 轮所见');
+  // A remembered city's banner carries its round.
+  const city = memory.cities[0];
+  await page.evaluate(async index => {
+    const { camera, session } = await import('/src/browser/main.ts' as string), { hexToWorld } = await import('/src/browser/camera.ts' as string), { indexToHex } = await import('/src/core/hex.ts' as string);
+    const canvas = document.querySelector<HTMLCanvasElement>('#map')!, world = hexToWorld(indexToHex(index, session.getView().map));
+    camera.x = canvas.clientWidth / 2 - world.x * camera.zoom; camera.y = canvas.clientHeight / 2 - world.y * camera.zoom;
+    (window as unknown as { __texts: string[] }).__texts.length = 0;
+    document.querySelector('#show-yields')!.dispatchEvent(new Event('change'));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, city.index);
+  expect((await page.evaluate(() => (window as unknown as { __texts: string[] }).__texts)).some(text => text.endsWith(`第${city.round}轮所见`))).toBe(true);
+  // Move preview: hovering a reachable tile names how many unexplored tiles the unit would see from there.
+  await page.goto('/?theme=painted&seed=31&size=30x20');
+  await page.locator('#map').focus();
+  await page.keyboard.press('Escape');
+  const plan = await page.evaluate(async () => {
+    const { session } = await import('/src/browser/main.ts' as string), { reachablePaths } = await import('/src/core/movement.ts' as string), { revealCount } = await import('/src/browser/fog-memory.ts' as string);
+    const view = session.getView(), unit = view.units.find((item: { ownerId: number; kind: string }) => item.ownerId === view.playerId && item.kind === 'pokemon');
+    const best = Object.keys(reachablePaths(view, unit.id)).map(Number).sort((a, b) => revealCount(view, unit.id, b) - revealCount(view, unit.id, a))[0];
+    return { unitId: unit.id as number, best, count: revealCount(view, unit.id, best) as number };
+  });
+  expect(plan.count).toBeGreaterThan(0);
+  await page.locator('#unit-select').selectOption(String(plan.unitId));
+  const target = await page.evaluate(async index => {
+    const { camera, session } = await import('/src/browser/main.ts' as string), { tileToScreen } = await import('/src/browser/camera.ts' as string), { indexToHex } = await import('/src/core/hex.ts' as string);
+    const view = session.getView();
+    return tileToScreen(indexToHex(index, view.map), camera, view.map, document.querySelector<HTMLCanvasElement>('#map')!.clientWidth) as { x: number; y: number };
+  }, plan.best);
+  const mapBox = (await page.locator('#map').boundingBox())!;
+  await page.mouse.move(mapBox.x + target.x, mapBox.y + target.y);
+  await expect(page.locator('#map-tooltip')).toContainText(`走到这里可新揭开 ${plan.count} 格`);
+  expect(errors).toEqual([]);
+});

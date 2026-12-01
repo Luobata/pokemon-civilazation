@@ -46,6 +46,13 @@ test('tile descriptions use only what the player knows', () => {
         kinds.add(entity.kind);
         if (entity.kind === 'unit') { expect(visible.has(index), `unit on hidden tile ${index}`).toBe(true); units++; }
         if (entity.tone === 'wild') expect(['unit', 'nest']).toContain(entity.kind);
+        // fullscreen-map.md phase 4: memories (a city or another civilization's unit as last seen) only out of sight, only from the view's own memory.
+        if (entity.kind === 'memory') {
+          expect(visible.has(index), `memory on visible tile ${index}`).toBe(false);
+          const known = Object.values(view.knowledge.lastKnownUnits).some(item => item.ownerId !== null && item.ownerId !== playerId && hexToIndex(item.position, view.map) === index)
+            || Object.values(view.knowledge.lastKnownCities).some(item => hexToIndex(item.position, view.map) === index);
+          expect(known, `memory without knowledge on tile ${index}`).toBe(true);
+        }
       }
     }
     // Every unit the view lists is described, and nothing more.

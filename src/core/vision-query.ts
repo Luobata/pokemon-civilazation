@@ -9,6 +9,7 @@ import type { GameState, KnowledgeState } from './model.ts';
 import { playerPolicyEffects } from './policies.ts';
 import { leaderVisionBonus } from './state-queries.ts';
 import { featureVision } from './terrain.ts';
+import type { FeatureMap } from './terrain.ts';
 import { worldVisionSources } from './world-model.ts';
 
 export function unitIdentity(unit: UnitIdentity): UnitIdentity {
@@ -18,6 +19,15 @@ export function unitIdentity(unit: UnitIdentity): UnitIdentity {
 
 export function emptyKnowledge(): KnowledgeState {
   return { exploredTileIds: [], rememberedTiles: {}, lastKnownUnits: {}, lastKnownCities: {} };
+}
+
+/**
+ * Sight radius of a unit standing on tile `index`: its species / role vision, +1 on a mountain, + the tile's feature bonus (hills).
+ * Reads only the unit and that tile, so the client computes the same ring from a PlayerView (an own unit's tile is always seen; a
+ * destination it may move to is explored) without any hidden information.
+ */
+export function unitVisionRadius(map: FeatureMap, unit: UnitIdentity, index: number, content: Content): number {
+  return unitDefinition(unit, content).vision + (map.tiles[index] === 'mountain' ? 1 : 0) + featureVision(map, index);
 }
 
 export function visibleTiles(state: GameState, playerId: number, content: Content = contentFor(state.setup)): Set<number> {
@@ -36,8 +46,7 @@ export function visibleTiles(state: GameState, playerId: number, content: Conten
   for (const unit of Object.values(state.units)) {
     if (!isMapUnit(unit) || unit.ownerId !== playerId) continue;
     const index = hexToIndex(unit.position, map)!;
-    sources.push({ position: unit.position,
-      radius: unitDefinition(unit, content).vision + (map.tiles[index] === 'mountain' ? 1 : 0) + featureVision(map, index) });
+    sources.push({ position: unit.position, radius: unitVisionRadius(map, unit, index, content) });
   }
   const visible = new Set<number>();
   for (let s = 0; s < sources.length; s++) {

@@ -30,6 +30,7 @@ import { ESSENCES } from '../../content/essences.ts';
 import { RIVAL_COUNTERS } from '../../content/rivals.ts';
 import { viewRivalSighting } from '../../core/rivals.ts';
 import { rivalTrail } from '../rival-tracker.ts';
+import { rememberedCities, rememberedUnits, sightRadius, sightTiles } from '../fog-memory.ts';
 
 export type DebugOverlay = 'none' | 'tiles' | 'vision' | 'wild' | 'ai';
 /** Optional presentation layers; they never add information beyond the PlayerView. */
@@ -112,6 +113,14 @@ export type MapScene = {
   placement: { index: number; legal: boolean; selected: boolean }[];
   goTo: SceneGoTo | null;
   fog: number[];
+  /**
+   * docs/design/fullscreen-map.md phase 4, the viewer's memory in the fog (fog-memory.ts): other civilizations' units out of sight
+   * where last seen (one per tile, the newest) and cities out of sight as last seen, each with the round it was seen.
+   */
+  ghosts: { index: number; unit: UnitMarkIdentity; round: number }[];
+  rememberedCities: (SceneCity & { round: number })[];
+  /** Outline of what the selected own unit sees (its sight radius, the same rule as the authority's visibility). */
+  sightEdges: SceneEdge[];
   selectedUnit: number | null;
   inspected: number | null;
   cursor: number | null;
@@ -280,6 +289,15 @@ export function buildScene(input: MapRenderInput): MapScene {
   const attackArea = range && selectedUnit ? view.map.tiles.flatMap((biome, index) => biome && index !== ownTile
     && hexDistance(indexToHex(index, view.map), selectedUnit.position, view.map) <= range ? [index] : []) : [];
   const attackEdges = attackArea.length ? contour(new Set([...attackArea, ownTile!])) : [];
+  const sightEdges = selectedUnit && selectedUnit.ownerId === view.playerId ? contour(new Set(sightTiles(view, selectedUnit.position, sightRadius(view, selectedUnit)))) : [];
+  const ghosts: MapScene['ghosts'] = [], ghostTiles = new Set<number>();
+  for (const item of rememberedUnits(view)) {
+    if (ghostTiles.has(item.index)) continue;
+    ghostTiles.add(item.index);
+    ghosts.push({ index: item.index, unit: { ...item.unit, id: item.unitId, ownerId: item.ownerId }, round: item.round });
+  }
+  const remembered = rememberedCities(view).map(city => ({ id: city.cityId, index: city.index, ownerId: city.ownerId, selected: false, buildings: [],
+    name: city.ownerId === null ? `中立 · 城市 ${city.cityId}` : `城市 ${city.cityId}`, capital: city.capital, round: city.round }));
 
   const overlay = input.debugOverlay ?? 'none';
   const debug: MapScene['debug'] = { overlay, labels: [], vision: [] };
@@ -310,6 +328,7 @@ export function buildScene(input: MapRenderInput): MapScene {
     }), weather, night: era?.night ?? false, units,
     reachable, moveEdges, attackEdges, attackArea, targets, placement, goTo: input.goTo ?? null,
     fog: tiles.filter(tile => tile.biome && !tile.visible).map(tile => tile.index),
+    ghosts, rememberedCities: remembered, sightEdges,
     selectedUnit: selectedUnit ? indexOf(selectedUnit.position) : null,
     inspected: input.inspectedTile ?? null,
     // The keyboard cursor duplicates the inspected tile after a click; draw only one of them.
