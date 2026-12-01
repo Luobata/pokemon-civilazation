@@ -58,7 +58,7 @@ import { onMapArtChange } from './render/painted/map-art.ts';
 import { locateTrack } from './render/animation.ts';
 import { describeTile, tileSummary } from './tile-info.ts';
 import { renderTilePanel } from './tile-panel.ts';
-import { HEX_RADIUS, fitCamera, hexToWorld, zoomAt } from './camera.ts';
+import { HEX_RADIUS, fitCamera, fitKnownCamera, hexToWorld, minZoom, tileToScreen, zoomAt } from './camera.ts';
 import type { Camera, Point } from './camera.ts';
 import { combatCard, renderCombatCard } from './combat-preview.ts';
 import { arrivalText, GoToOrders, isSettler, planArrivalRound, planGoTo, planStops, stopText } from './waypoints.ts';
@@ -87,7 +87,7 @@ import {
   buildEvolveAction, focusCameraOnHex,
 } from './shell/game-shell.ts';
 import {
-  createMapTooltip, installGlobalHotkeys, installMapKeyboardControls, installMapPointerControls,
+  createMapTooltip, installGlobalHotkeys, installCameraPan, installMapKeyboardControls, installMapPointerControls,
 } from './shell/input.ts';
 import {
   PresentationController, battleActivityText as formatBattleActivityText, battleSides as formatBattleSides,
@@ -425,7 +425,7 @@ function controls() {
     element.disabled = element.id === 'skip' ? !busy()
       : element.id === 'new-game' || newGameSetting || storage ? busy() || transition : busy() || ended || transition;
   }
-  document.querySelector('#context-drawer')!.classList.toggle('has-selection', ui.selected !== null || ui.selectedCity !== null || ui.neutralCity !== null || ui.inspectedTile !== null || ui.districtPlacement !== null);
+  setDrawerOpen(ui.selected !== null || ui.selectedCity !== null || ui.neutralCity !== null || ui.inspectedTile !== null || ui.districtPlacement !== null);
   syncClient();
   const reminders = turnReminders(view, CONTENT, skippedUnits(view)).filter(item => !(item.target.startsWith('unit:') && goToOrders.has(Number(item.target.slice(5)))));
   renderTurnButton(view, reminders, ended, pendingPeace);
@@ -442,6 +442,26 @@ function controls() {
     const target = document.querySelector<HTMLElement>(kind);
     if (target) revealPanel(target);
   };
+}
+
+/**
+ * The side panel opens while a city, unit, camp or tile is selected. With nothing selected the desktop layout collapses it (CSS,
+ * `.stage.drawer-collapsed`: only the city / unit pickers float over the map's corner) and the map takes the width. The canvas
+ * changes size synchronously here, so the camera is shifted at once: the world point under the canvas centre stays put.
+ */
+function setDrawerOpen(open: boolean) {
+  const drawer = document.querySelector<HTMLElement>('#context-drawer')!, stage = document.querySelector<HTMLElement>('.stage')!;
+  if (drawer.classList.contains('has-selection') === open && stage.classList.contains('drawer-collapsed') === !open) return;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  drawer.classList.toggle('has-selection', open);
+  stage.classList.toggle('drawer-collapsed', !open);
+  const dx = canvas.clientWidth - width, dy = canvas.clientHeight - height;
+  if (!dx && !dy) return;
+  camera.x += dx / 2; camera.y += dy / 2;
+  // A wider canvas may now show a wrapping map twice: back to the zoom floor (unless this is the deliberate whole-map view, F).
+  const map = currentView().map, floor = minZoom(map, canvas.clientWidth);
+  if (camera.zoom >= minZoom(map, width) - 1e-6 && camera.zoom < floor) zoomAt(camera, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, floor / camera.zoom, floor);
+  requestFrame();
 }
 
 function cycleIdle(kind: 'city' | 'unit', step: 1 | -1 = 1) {
@@ -650,7 +670,7 @@ function frame(now: number) {
   });
   updateCombatCard(view);
   updateSitePins(view);
-  minimap.update(renderer.mode === '25d' ? view : null, camera, { width: canvas.clientWidth, height: canvas.clientHeight });
+  minimap.update(view, camera, { width: canvas.clientWidth, height: canvas.clientHeight });
   recordFrameDuration(ui, performance.now() - drawStarted);
   if (import.meta.env.DEV) {
     const metrics = computeFrameMetrics(ui);
@@ -669,6 +689,14 @@ function watchReplay(key: string) {
 }
 function skip() { presentation.finishPresentations(); controls(); requestFrame(); }
 function fit() { Object.assign(camera, fitCamera(currentView().map, canvas.clientWidth, canvas.clientHeight)); requestFrame(); }
+/** Frames what the player has explored (new game, load, Home): the whole-map fit (F) leaves a young empire as a speck in the dark. */
+function fitKnown() {
+  const view = currentView(), home = view.economy.cities.find(city => city.id === view.economy.player.headquartersCityId) ?? view.economy.cities[0];
+  const anchor = home?.position ?? view.units.find(unit => unit.ownerId === view.playerId)?.position ?? null;
+  Object.assign(camera, fitKnownCamera(view.map, view.map.tiles, anchor, canvas.clientWidth, canvas.clientHeight));
+  ui.deferredFocus = null; requestFrame();
+}
+const cameraMinZoom = () => session ? minZoom(currentView().map, canvas.clientWidth) : 0.25;
 function startDistrictPlacement(cityId: number, kind: DistrictId) {
   ui.selected = null; ui.selectedCity = cityId; ui.neutralCity = null; resetActionState(ui);
   ui.districtPlacement = { cityId, kind, tileIndex: null }; ui.notice = '';
@@ -763,7 +791,7 @@ function newGame() {
     presentation.reset(true); resetGoTo();
     sequence.value = '0';
     canvas.hidden = false;
-    fit();
+    fitKnown();
     selectCity(ui.selectedCity);
     ui.keyboardIndex = null;
     info.hidden = !devMode;
@@ -855,6 +883,7 @@ installMapPointerControls({
   getView: () => session ? currentView() : null,
   pickIndex,
   isBusy: busy,
+  minZoom: cameraMinZoom,
   onDragStart: () => { ui.deferredFocus = null; },
   onPan: () => { ui.deferredFocus = null; requestFrame(); },
   onZoom: () => { ui.deferredFocus = null; requestFrame(); },
@@ -891,6 +920,7 @@ installMapKeyboardControls({
   onEscape: escapeAction,
   onFit: fit,
   onFrame: requestFrame,
+  minZoom: cameraMinZoom,
 });
 
 installGlobalHotkeys({
@@ -922,6 +952,24 @@ for (const type of ['change', 'click'] as const) document.querySelector('#contro
 });
 renderDexSummary();
 document.querySelector('#fit')!.addEventListener('click', fit);
+document.querySelector('#fit-known')!.addEventListener('click', () => { if (session) fitKnown(); canvas.focus({ preventScroll: true }); });
+{
+  // Full screen: the map is meant to fill the monitor; edge panning (installCameraPan) only runs there.
+  const toggle = document.querySelector<HTMLButtonElement>('#fullscreen-toggle')!;
+  toggle.hidden = !document.documentElement.requestFullscreen;
+  toggle.addEventListener('click', () => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { /* refused by the browser */ }); });
+  document.addEventListener('fullscreenchange', () => { toggle.textContent = document.fullscreenElement ? '退出全屏' : '全屏'; toggle.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement))); });
+}
+/** The map is behind something modal: a screen, a native dialog, the battle replay, the lineup picker or a wonder's story card. */
+const mapBlocked = () => !session || !document.querySelector<HTMLElement>('#screen-host')!.hidden
+  || Boolean(document.querySelector('dialog[open], #battle-viewer, #lineup-picker:not([hidden]), .legend-arrival'));
+installCameraPan({ camera, isBlocked: mapBlocked, onPan: () => { ui.deferredFocus = null; tooltip.hide(); requestFrame(); } });
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Home' || event.ctrlKey || event.metaKey || event.altKey || mapBlocked()) return;
+  // Home keeps its meaning in form fields and in the side panel (scroll to the top).
+  if ((event.target as HTMLElement | null)?.closest('input, select, textarea, [contenteditable="true"], #context-drawer')) return;
+  event.preventDefault(); fitKnown();
+});
 document.querySelector('#export')!.addEventListener('click', () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(driver.exportLog(), null, 2)], { type: 'application/json' }));
   const link = document.createElement('a'); link.href = url; link.download = `pokemon-${currentView().seed}-commands.json`;
@@ -951,9 +999,14 @@ function load(text: string) {
   ui.deferredFocus = null; ui.frameDurations.length = 0; ui.notice = '读档完成';
   rail.clear(); countdownRound = -1; reviewedUnits.clear();
   presentation.reset(true); resetGoTo();
-  fit();
+  fitKnown();
+  // The explored-land framing keeps the selected city in view; centre on it only when it fell outside (a very wide empire).
   const focusCity = currentView().economy.cities.find(city => city.id === ui.selectedCity);
-  if (focusCity) { focusHex(focusCity.position); ui.keyboardIndex = null; }
+  if (focusCity) {
+    const p = tileToScreen(focusCity.position, camera, currentView().map, canvas.clientWidth);
+    if (p.x < 60 || p.y < 60 || p.x > canvas.clientWidth - 60 || p.y > canvas.clientHeight - 60) focusHex(focusCity.position);
+    ui.keyboardIndex = null;
+  }
   skip();
 }
 function storageAction(action: () => void) {

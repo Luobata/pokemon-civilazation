@@ -61,7 +61,10 @@ test('unit and city selection expose only the actions of the selected object', a
   expect(canonicalSerialize(await state(page))).toBe(canonicalSerialize(initial));
   await page.locator('#clear-selection').click();
   await expect(page.locator('#economy')).toBeHidden();
-  await expect(page.locator('#selection-empty')).toBeVisible();
+  // Nothing selected: the desktop drawer collapses to the floating pickers (docs/design/fullscreen-map.md).
+  await expect(page.locator('#selection-empty')).toBeHidden();
+  await expect(page.locator('.stage')).toHaveClass(/drawer-collapsed/);
+  await expect(page.locator('#city-select')).toBeVisible();
   await openScreen(page, 'research');
   await expect(page.locator('#research-panel')).toBeVisible();
 });

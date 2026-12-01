@@ -27,6 +27,12 @@ import { drawIcon } from '../../map-icons.ts';
 import { loadMapArt, mapArtKey } from './map-art.ts';
 
 const ROLE_MARK = { settler: '拓', builder: '工', trader: '商' } as const;
+/**
+ * Below this zoom the painted map is an overview (docs/design/fullscreen-map.md): tile yields, worked-tile marks, resource and
+ * spawn badges, faith marks, construction signs and the improvement / district plates are left out; terrain, borders, towns, city
+ * banners, units, weather and everything about the current selection stay.
+ */
+export const FAR_ZOOM = .7;
 const OUTLINE = '#22170D', BRASS = '#E2BE6E';
 
 export type PaintedBackend = {
@@ -455,16 +461,18 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       }
       // Reused pixel-icon layers keep their crisp (unsmoothed) scaling.
       context.imageSmoothingEnabled = false;
-      // Improvements and districts get painted plates; resource badges, faith marks and construction signs are reused as they are.
-      const rest = { ...scene, improvements: [], districts: [] };
-      for (const item of all) drawFeatures({ ...item, scene: rest });
-      context.imageSmoothingEnabled = true;
-      for (const item of all) drawPlates(item);
-      context.imageSmoothingEnabled = false;
+      const far = camera.zoom < FAR_ZOOM;
+      if (!far) {
+        // Improvements and districts get painted plates; resource badges, faith marks and construction signs are reused as they are.
+        const rest = { ...scene, improvements: [], districts: [] };
+        for (const item of all) drawFeatures({ ...item, scene: rest });
+        context.imageSmoothingEnabled = true;
+        for (const item of all) drawPlates(item);
+      }
       context.imageSmoothingEnabled = true;
       for (const item of all) drawTradeRoutes(item);
       for (const item of all) drawCities(item);
-      for (const item of all) drawYields(item);
+      if (!far) for (const item of all) drawYields(item);
       for (const item of all) drawWeather(item, frame);
       const night = drawNight(all[0], frame);
       if (night > 0) for (const item of all) drawTownLights(item, night);
@@ -477,7 +485,7 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       if (scene.debug.overlay !== 'none') for (const item of all) drawDebug(item);
       context.imageSmoothingEnabled = false;
       for (const item of all) drawEffects(item, frame, indexOf, camera);
-      return { base: baseStat, fog: fogStat, shake: { x: shakeX, y: shakeY } };
+      return { base: baseStat, fog: fogStat, shake: { x: shakeX, y: shakeY }, far };
     },
   };
 }

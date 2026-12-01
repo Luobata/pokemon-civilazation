@@ -37,7 +37,8 @@ export type LayerName = 'base' | 'features' | 'cities' | 'yields' | 'weather' | 
  */
 export type LayerStat = 'hit' | 'miss' | 'direct' | 'off';
 /** `shake`: the whole-frame offset applied this frame, in device pixels. */
-export type RenderStats = { base: LayerStat; fog: LayerStat | 'none'; shake: Point };
+/** `far`: the painted map drew its overview (zoom below `FAR_ZOOM`: no yields, resource badges or plates). */
+export type RenderStats = { base: LayerStat; fog: LayerStat | 'none'; shake: Point; far?: boolean };
 
 /** Per-frame drawing state shared by the layer functions. */
 export type Draw = {

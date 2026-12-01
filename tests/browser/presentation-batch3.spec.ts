@@ -197,9 +197,11 @@ test('V10: an own wonder off screen — the camera glides to the city, the gold 
   const fixture = wonderFixture();
   await importSave(page, fixture.save);
   await spyAudio(page);
-  // Half a map away from the wonder's city (real drag): the city is off screen.
+  // Half a map away from the wonder's city (real drag): the city is off screen. The span is measured at the zoom the drag happens
+  // at (a load now frames the explored land, so the starting zoom can be the wrap floor where half a span is half the canvas).
+  await focusOn(page, fixture.city, 4);
   const span = (await screenOf(page, fixture.city)).span;
-  await focusOn(page, fixture.city, 4, -Math.min(span / 2, 900));
+  await focusOn(page, fixture.city, 0, -Math.min(span / 2, 900));
   const city = await screenOf(page, fixture.city);
   expect(city.x < -city.radius || city.x > city.width + city.radius || city.y < -city.radius || city.y > city.height + city.radius, 'the city starts off screen').toBe(true);
   const home = await cameraNow(page);

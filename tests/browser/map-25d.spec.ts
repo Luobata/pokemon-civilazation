@@ -133,10 +133,15 @@ test('2.5D map: locate centres the lifted tile, the minimap stays clear of the H
   await page.mouse.click(mini.x + mini.width * .8, mini.y + mini.height * .8);
   const after = await page.evaluate(async () => { const { camera } = await import('/src/browser/main.ts' as string); return { x: camera.x, y: camera.y }; });
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(20);
-  // The flat map has no minimap.
+  // The flat map has the minimap too (docs/design/fullscreen-map.md: every map mode), still clear of the HUD.
   await page.evaluate(() => { const input = document.querySelector<HTMLInputElement>('#render-settings input[value="flat"]')!; input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true })); });
   await page.waitForTimeout(150);
-  await expect(minimap).toBeHidden();
+  await expect(minimap).toBeVisible();
+  const flatMini = (await minimap.boundingBox())!;
+  for (const selector of ['#opening-goals', '.hud-notices', '#map-legend', '.map-toolbar', '.turn-block']) {
+    const other = page.locator(selector).first();
+    if (await other.count() && await other.isVisible()) expect(overlaps(flatMini, (await other.boundingBox())!), `flat minimap overlaps ${selector}`).toBe(false);
+  }
   // The multiplayer page reads the same setting (saved choice, then ?render=) under the pixel theme; the 绘卷 default has its own tilt.
   await page.evaluate(() => localStorage.setItem('pokeciv.renderMode', '25d'));
   await page.goto('/multiplayer.html?theme=pixel');

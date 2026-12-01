@@ -17,10 +17,11 @@ export const ALWAYS_SPECS = ['entrypoints.spec.ts', 'shell.spec.ts', 'turn-and-r
 const ALL = ['*.spec.ts'];
 /** Map rendering, camera and anything drawn on the canvas. */
 const MAP = ['map*.spec.ts', 'selection.spec.ts', 'combat-presentation.spec.ts', 'waypoints.spec.ts', 'performance.spec.ts', 'ui-painted.spec.ts',
-  'terrain-v24.spec.ts', 'screen-scroll.spec.ts', 'tile-info.spec.ts', 'presentation-batch3.spec.ts'];
+  'terrain-v24.spec.ts', 'screen-scroll.spec.ts', 'tile-info.spec.ts', 'presentation-batch3.spec.ts', 'fullscreen-map.spec.ts'];
 /** Specs that assert layout, overlay placement or screenshots: what a stylesheet change can break. */
 const VISUAL = ['map-25d.spec.ts', 'ui-painted.spec.ts', 'ui-icons.spec.ts', 'screen-scroll.spec.ts', 'interaction-review.spec.ts', 'm6ui.spec.ts',
-  'presentation-batch3.spec.ts', 'world-ui.spec.ts', 'playtest-fixes-*.spec.ts', 'unit-action-bar.spec.ts', 'combat-presentation.spec.ts', 'city-panel.spec.ts'];
+  'presentation-batch3.spec.ts', 'world-ui.spec.ts', 'playtest-fixes-*.spec.ts', 'unit-action-bar.spec.ts', 'combat-presentation.spec.ts', 'city-panel.spec.ts',
+  'fullscreen-map.spec.ts'];
 const BATTLE = ['combat*.spec.ts', 'battle-evo.spec.ts', 'depth-v26-battles.spec.ts', 'presentation-batch3.spec.ts', 'strength.spec.ts',
   'playtest-fixes-a.spec.ts', 'playtest-fixes-b.spec.ts', 'gym-circuit.spec.ts', 'rivals.spec.ts', 'p3-ui.spec.ts'];
 const UNITS = ['unit-action-bar.spec.ts', 'selection.spec.ts', 'promotions.spec.ts', 'roles.spec.ts', 'unit-classes.spec.ts', 'roster.spec.ts',

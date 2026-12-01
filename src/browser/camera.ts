@@ -1,4 +1,4 @@
-import { neighbors } from '../core/hex.ts';
+import { indexToHex, neighbors } from '../core/hex.ts';
 import type { GridSize, Hex, MapShape } from '../core/hex.ts';
 
 export const HEX_RADIUS = 22;
@@ -74,9 +74,48 @@ export function fitCamera(size: GridSize, width: number, height: number): Camera
   return { zoom, x: (width - mapWidth * zoom) / 2 + Math.sqrt(3) * HEX_RADIUS / 2 * zoom,
     y: (height - mapHeight * zoom) / 2 + HEX_RADIUS * tilt * zoom };
 }
-export function zoomAt(camera: Camera, point: Point, factor: number): void {
+/**
+ * Fits what the viewer has explored (`known[index]` truthy) with about a tile and a half of margin, never closer than `maxZoom`
+ * and never wider than the whole map (or, on a wrapping map, than one turn of it: `minZoom`). On a wrapping map the columns are
+ * unrolled around `anchor` (the viewer's capital or first unit), so an explored area that straddles the seam is framed as one
+ * piece. Falls back to the whole map when nothing is known. A new game's dozen known tiles fill about half of the canvas.
+ */
+export function fitKnownCamera(size: MapShape & GridSize, known: readonly unknown[], anchor: Hex | null, width: number, height: number, maxZoom = 2.6): Camera {
+  const whole = fitCamera(size, width, height), span = mapSpan(size), origin = anchor ? hexToWorld(anchor).x : null;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let index = 0; index < known.length; index++) {
+    if (!known[index]) continue;
+    const world = hexToWorld(indexToHex(index, size));
+    const x = size.wrap && origin !== null ? world.x - Math.round((world.x - origin) / span) * span : world.x;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (world.y < minY) minY = world.y;
+    if (world.y > maxY) maxY = world.y;
+  }
+  if (minX === Infinity) return whole;
+  const margin = HEX_RADIUS * 3, boxWidth = maxX - minX + margin * 2, boxHeight = maxY - minY + margin * 2 * tilt;
+  const zoom = Math.max(whole.zoom, minZoom(size, width), Math.min(maxZoom, (width - 36) / boxWidth, (height - 36) / boxHeight));
+  return { zoom, x: width / 2 - (minX + maxX) / 2 * zoom, y: height / 2 - (minY + maxY) / 2 * zoom };
+}
+/** Highest zoom (wheel, pinch, + / −). */
+export const MAX_ZOOM = 4;
+/**
+ * Lowest zoom for the wheel, pinch and + / −: on a wrapping map the viewport never shows more than one turn of the world, so no
+ * land is seen twice (a small map on a wide screen therefore cannot be zoomed out far). The whole-map fit (F) may go below it.
+ */
+export function minZoom(size: MapShape, viewportWidth: number): number {
+  return size.wrap && size.width > 0 ? Math.max(0.25, Math.min(MAX_ZOOM, viewportWidth / mapSpan(size))) : 0.25;
+}
+export function zoomAt(camera: Camera, point: Point, factor: number, min = 0.25): void {
   const anchor = toWorld(point, camera);
-  camera.zoom = Math.max(0.25, Math.min(4, camera.zoom * factor));
+  camera.zoom = Math.max(min, Math.min(MAX_ZOOM, camera.zoom * factor));
   camera.x = point.x - anchor.x * camera.zoom;
   camera.y = point.y - anchor.y * camera.zoom;
+}
+/**
+ * Edge panning (shell/input.ts installCameraPan): the camera step direction, -1 / 0 / 1 per axis, for a pointer within `margin` px
+ * of the viewport's edge. Positive moves the camera origin right / down, i.e. shows what lies left / above.
+ */
+export function edgePanDirection(point: Point, viewport: { width: number; height: number }, margin = 4): Point {
+  return { x: point.x <= margin ? 1 : point.x >= viewport.width - 1 - margin ? -1 : 0, y: point.y <= margin ? 1 : point.y >= viewport.height - 1 - margin ? -1 : 0 };
 }

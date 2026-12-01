@@ -53,9 +53,15 @@ for (const size of sizes) {
       const mainPath = '/src/browser/main.ts'; return (await import(mainPath)).camera.zoom;
     })).toBe(4);
     for (let i = 0; i < 40; i++) await page.keyboard.press('-');
+    // The floor is one turn of the wrapping map across the canvas (docs/design/fullscreen-map.md: no land seen twice).
+    const floor = await page.evaluate(async () => {
+      const { session } = await import('/src/browser/main.ts' as string), { minZoom } = await import('/src/browser/camera.ts' as string);
+      return minZoom(session.getView().map, document.querySelector<HTMLCanvasElement>('#map')!.clientWidth) as number;
+    });
+    expect(floor).toBeGreaterThan(.25);
     await expect.poll(async () => page.evaluate(async () => {
       const mainPath = '/src/browser/main.ts'; return (await import(mainPath)).camera.zoom;
-    })).toBe(.25);
+    })).toBeCloseTo(floor, 6);
     const finalDigest = await page.evaluate(async () => {
       const mainPath = '/src/browser/main.ts'; return JSON.stringify((await import(mainPath)).developerAdapter.getState());
     });

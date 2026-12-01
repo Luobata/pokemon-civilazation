@@ -126,11 +126,11 @@ test('camera pan/zoom changes hit coordinates while DPR is capped and game state
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 3 });
   const page = await context.newPage(); await page.goto('/');
   const before = await snapshot(page);
-  const box = (await page.locator('canvas').boundingBox())!;
+  const box = (await page.locator('#map').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 35, box.y + box.height / 2 - 20, { steps: 3 }); await page.mouse.up();
   await page.mouse.wheel(0, -150);
-  await expect.poll(async () => page.locator('canvas').evaluate(canvas => (canvas as HTMLCanvasElement).width / canvas.clientWidth)).toBe(2);
+  await expect.poll(async () => page.locator('#map').evaluate(canvas => (canvas as HTMLCanvasElement).width / canvas.clientWidth)).toBe(2);
   expect((await snapshot(page)).digest).toBe(before.digest);
   await page.locator('#animate').uncheck(); await clickMove(page);
   await expect.poll(async () => JSON.parse((await snapshot(page)).state).commandSeq).toBe(1);
@@ -156,7 +156,7 @@ test('invalid seeds show an explanation instead of a blank map', async ({ page }
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/?seed=invalid');
   await expect(page.locator('#map-info')).toContainText('无法生成地图');
-  await expect(page.locator('canvas')).toBeHidden();
+  await expect(page.locator('#map')).toBeHidden();
   await page.waitForLoadState('networkidle');
   expect(errors).toEqual([]);
 });

@@ -19,7 +19,7 @@ async function state(page: Page): Promise<GameState> {
   return page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState(); });
 }
 async function clickHex(page: Page, hex: Hex) {
-  await page.locator('canvas').scrollIntoViewIfNeeded();
+  await page.locator('#map').scrollIntoViewIfNeeded();
   const point = await page.evaluate(async hex => {
     const mainPath = '/src/browser/main.ts', cameraPath = '/src/browser/camera.ts';
     const { camera, session } = await import(mainPath), { tileToScreen } = await import(cameraPath);

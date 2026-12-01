@@ -47,6 +47,9 @@ html.theme-painted body { background: radial-gradient(ellipse at 50% 0%, #2E2117
 html.theme-painted .map-frame, html.theme-painted #map { background: #231912; }
 html.theme-painted #map { image-rendering: auto; }
 html.theme-painted .context-drawer { border-left: 2px solid var(--brass-lo); background: linear-gradient(90deg, #1E150E, #251A12); box-shadow: inset 1px 0 0 rgb(246 222 152 / 18%); }
+/* Minimap (render/minimap.ts): the walnut-and-brass frame of the HUD panels around the painted-colour blocks. */
+html.theme-painted .minimap { padding: 4px; border: 1px solid #120C07; border-radius: 6px; background: linear-gradient(180deg, var(--walnut-top), var(--walnut-bottom)); box-shadow: var(--frame), var(--drop); }
+html.theme-painted .minimap canvas { border-radius: 2px; box-shadow: 0 0 0 1px var(--brass-lo); }
 
 /* ---------- Shared ornamental frame ---------- */
 html.theme-painted :is(.panel, #economy, #unit-panel, .subpanel) {

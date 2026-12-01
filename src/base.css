@@ -617,6 +617,18 @@ button.danger { border-color: var(--danger); background: #9E4B43; color: var(--o
 .context-drawer > * { margin: 0; }
 .context-drawer #selection-panel { box-shadow: var(--shadow-md); }
 .context-drawer #selection-empty .neutral-note { margin: 0; padding: 10px 14px; }
+/*
+ * Desktop: with nothing selected the drawer column collapses (main.ts setDrawerOpen) and the map takes its width; only the city /
+ * unit pickers float over the map's top-right corner, and the notification column moves below them. The phone layout (mobile.css)
+ * and narrow pages (the drawer under the map) keep their own drawer.
+ */
+@media (min-width: 861px) {
+  html:not(.layout-phone) .stage.drawer-collapsed { --drawer-w: 0px; }
+  html:not(.layout-phone) .stage.drawer-collapsed .context-drawer { position: absolute; top: 0; right: 0; width: min(400px, 40vw); padding: 10px; overflow: visible; border: 0; background: none; box-shadow: none; pointer-events: none; }
+  html:not(.layout-phone) .stage.drawer-collapsed .context-drawer > :not(#selection-panel) { display: none; }
+  html:not(.layout-phone) .stage.drawer-collapsed #selection-panel { pointer-events: auto; }
+  html:not(.layout-phone) .stage.drawer-collapsed .toast-host { top: 66px; }
+}
 .hud-notices { position: absolute; left: 96px; bottom: 12px; z-index: 3; display: grid; gap: 4px; width: max-content; max-width: min(560px, calc(100% - var(--drawer-w, 400px) - var(--turn-block-w, 320px) - 140px)); pointer-events: none; }
 .hud-notices #selection { margin: 0; border: 1px solid var(--border); border-left: 2px solid var(--accent); border-radius: var(--radius-md); background: rgb(20 37 42 / 92%); box-shadow: var(--shadow-sm); }
 .hud-notices #action-notice { margin: 0; padding: 6px 10px; border-radius: var(--radius-md); background: rgb(20 37 42 / 92%); }

@@ -1,7 +1,7 @@
 // Map canvas pointer, hover tooltip, keyboard navigation, and global hotkey controllers.
 import { hexToIndex } from '../../core/hex.ts';
 import type { PlayerView } from '../../core/model.ts';
-import { zoomAt } from '../camera.ts';
+import { edgePanDirection, zoomAt } from '../camera.ts';
 import type { Camera, Point } from '../camera.ts';
 import { previewSummary, targetPreviews } from '../target-preview.ts';
 import { describeTile, tileSummary } from '../tile-info.ts';
@@ -18,6 +18,8 @@ export type MapPointerOptions = {
   getView: () => PlayerView | null;
   pickIndex: (point: Point, view: PlayerView) => number | null;
   isBusy?: () => boolean;
+  /** Lowest zoom the wheel and pinch may reach (camera.ts `minZoom`); 0.25 when absent. */
+  minZoom?: () => number;
   onDragStart?: () => void;
   onPan: () => void;
   onZoom: () => void;
@@ -74,7 +76,7 @@ export function installMapPointerControls(options: MapPointerOptions): void {
         camera.x += next.mid.x - pinch.mid.x;
         camera.y += next.mid.y - pinch.mid.y;
         options.onPan();
-        zoomAt(camera, next.mid, next.distance / pinch.distance);
+        zoomAt(camera, next.mid, next.distance / pinch.distance, options.minZoom?.());
         options.onZoom();
         pinch = next;
         return;
@@ -118,7 +120,7 @@ export function installMapPointerControls(options: MapPointerOptions): void {
 
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
-    zoomAt(camera, localCanvasPoint(canvas, event), Math.exp(-event.deltaY * .001));
+    zoomAt(camera, localCanvasPoint(canvas, event), Math.exp(-event.deltaY * .001), options.minZoom?.());
     options.onZoom();
   }, { passive: false });
 
@@ -188,9 +190,12 @@ export function installMapKeyboardControls(options: {
   onEscape: () => void;
   onFit: () => void;
   onFrame: () => void;
+  minZoom?: () => number;
 }): void {
   const { canvas, camera } = options;
   canvas.addEventListener('keydown', event => {
+    // Shift + arrows pan the camera (installCameraPan); plain arrows move the tile cursor.
+    if (event.shiftKey && event.key.startsWith('Arrow')) return;
     if (options.isBusy()) return;
     const view = options.getView();
     const selectedUnit = view.units.find(unit => unit.id === options.getSelected());
@@ -212,7 +217,7 @@ export function installMapKeyboardControls(options: {
       options.onEscape();
     } else if (event.key === '+' || event.key === '=' || event.key === '-') {
       event.preventDefault();
-      zoomAt(camera, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, event.key === '-' ? .9 : 1.1);
+      zoomAt(camera, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, event.key === '-' ? .9 : 1.1, options.minZoom?.());
       options.onFrame();
     } else if (event.key.toLowerCase() === 'f') {
       event.preventDefault();
@@ -270,4 +275,53 @@ export function installGlobalHotkeys(options: {
       options.onOpenHelp();
     }
   });
+}
+
+/**
+ * True when the page fills the screen: the Fullscreen API (the toolbar's 全屏 button) or the browser's own full-screen mode (F11,
+ * reported as `display-mode: fullscreen`). Window size is not used: a maximised window or a test browser whose `screen` equals
+ * its viewport is still a window, and there the screen edge belongs to the tabs, the taskbar and the other monitors.
+ */
+export function pageIsFullscreen(): boolean {
+  return Boolean(document.fullscreenElement) || window.matchMedia?.('(display-mode: fullscreen)').matches === true;
+}
+
+/**
+ * Continuous camera panning for the desktop map: Shift + arrow keys while held, and the pointer resting on the screen's edge
+ * while the page is full screen (in a window the edge belongs to the browser's tabs and the desktop). One rAF loop moves the
+ * camera at `speed` CSS px per second while either source is active; nothing runs otherwise.
+ */
+export function installCameraPan(options: { camera: Camera; isBlocked: () => boolean; onPan: () => void; speed?: number }): void {
+  const { camera } = options, speed = options.speed ?? 1100, held = new Set<string>();
+  let edge: Point = { x: 0, y: 0 }, last = 0, running = false;
+  const direction = (): Point => ({
+    x: (held.has('ArrowLeft') ? 1 : 0) - (held.has('ArrowRight') ? 1 : 0) || edge.x,
+    y: (held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0) || edge.y,
+  });
+  const step = (now: number) => {
+    const d = direction();
+    if (!d.x && !d.y || options.isBlocked()) { running = false; return; }
+    const dt = Math.min(50, now - last) / 1000;
+    last = now;
+    camera.x += d.x * speed * dt; camera.y += d.y * speed * dt;
+    options.onPan();
+    requestAnimationFrame(step);
+  };
+  const start = () => { if (!running) { running = true; last = performance.now(); requestAnimationFrame(step); } };
+  document.addEventListener('keydown', event => {
+    if (!event.shiftKey || !event.key.startsWith('Arrow') || event.ctrlKey || event.metaKey || event.altKey) return;
+    if ((event.target as HTMLElement | null)?.matches('input, select, textarea, [contenteditable="true"]') || options.isBlocked()) return;
+    event.preventDefault();
+    held.add(event.key); start();
+  });
+  document.addEventListener('keyup', event => { if (event.key === 'Shift') held.clear(); else held.delete(event.key); });
+  window.addEventListener('blur', () => { held.clear(); edge = { x: 0, y: 0 }; });
+  document.addEventListener('pointermove', event => {
+    // Not while dragging (a drag pans already), and not over the open side panel, whose scrollbar sits on the right edge.
+    const over = event.target instanceof Element ? event.target : null;
+    if (event.pointerType !== 'mouse' || event.buttons || !pageIsFullscreen() || over?.closest('#context-drawer')) { edge = { x: 0, y: 0 }; return; }
+    edge = edgePanDirection({ x: event.clientX, y: event.clientY }, { width: window.innerWidth, height: window.innerHeight });
+    if (edge.x || edge.y) start();
+  });
+  document.documentElement.addEventListener('pointerleave', () => { edge = { x: 0, y: 0 }; });
 }
