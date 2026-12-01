@@ -56,8 +56,9 @@ async function spyAudio(page: Page) {
   });
 }
 const sounds = (page: Page) => page.evaluate(() => [...(window as unknown as { __sounds: string[] }).__sounds]);
-async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1');
+/** `query`: extra URL parameters, e.g. `&theme=pixel` for a test of the pixel renderer (the default theme is 绘卷). */
+async function importSave(page: Page, save: string, query = '') {
+  await page.goto(`/?seed=1${query}`);
   await page.locator('#import-save').setInputFiles({ name: 'combat-presentation.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await verifyImportedReplay(page, save);
@@ -156,9 +157,10 @@ test('V1: damage numbers are outlined and pop on the target; the counter-attack 
 });
 
 test('V2: damaged visible units carry an HP bar on the map, full-health units none', async ({ page }) => {
+  // The flat pixel map's HP bar rectangles (the painted map draws an arc on the medallion): pixel theme.
   const fixture = attackFixture('counter');
   await spyCanvas(page);
-  await importSave(page, fixture.save);
+  await importSave(page, fixture.save, '&theme=pixel');
   await attack(page, fixture);
   await idle(page);
   // Back to the fight (the camera moved on to the next unit), so the last frame shows both combatants.

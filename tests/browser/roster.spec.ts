@@ -4,8 +4,9 @@ import { GAME_CONTENT } from '../../src/content/units.ts';
 import { rosterFixture } from './fixtures/roster.ts';
 
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
-async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1');
+/** `query`: extra URL parameters, e.g. `&theme=pixel` for a test of the pixel renderer (the default theme is 绘卷). */
+async function importSave(page: Page, save: string, query = '') {
+  await page.goto(`/?seed=1${query}`);
   await page.locator('#import-save').setInputFiles({ name: 'roster.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await page.locator('#animate').uncheck();
@@ -36,7 +37,8 @@ test('v14: a later-generation Pokémon uses its own sprite set and keeps its asp
   const unit = fixture.state.units[fixture.unitId];
   if (unit.kind !== 'pokemon') throw new Error('expected a Pokémon');
   const dex = GAME_CONTENT.species[unit.speciesId].dex!;
-  await importSave(page, fixture.save);
+  // The pixel theme's sprite sets (the 绘卷 portrait uses the painted art file): pixel theme.
+  await importSave(page, fixture.save, '&theme=pixel');
   await page.locator('#unit-select').selectOption(String(fixture.unitId));
   const portrait = page.locator('.unit-portrait img');
   await expect(portrait).toHaveAttribute('src', new RegExp(`/sprites/gen[6-9]/${dex}\\.png$`));

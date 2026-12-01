@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import { createNodeServer } from '../../server/server.ts';
-import { HEX_RADIUS, hexToWorld } from '../../src/browser/camera.ts';
 import { indexToHex } from '../../src/core/hex.ts';
 import { reachablePaths } from '../../src/core/movement.ts';
 import type { AddressInfo } from 'node:net';
@@ -90,14 +89,12 @@ test('two browser clients join authenticated seats, advance turns and reconnect'
     await expect(owner.locator('#map-notice')).toContainText('移动模式');
     await owner.locator('#map').scrollIntoViewIfNeeded();
     const mapBox = await owner.locator('#map').boundingBox();
-    const mapWidth = Math.sqrt(3) * HEX_RADIUS * (projected.view.map.width + 0.5);
-    const mapHeight = HEX_RADIUS * (1.5 * (projected.view.map.height - 1) + 2);
-    const zoom = Math.min((mapBox!.width - 36) / mapWidth, (mapBox!.height - 36) / mapHeight);
-    const world = hexToWorld(destination);
-    await owner.mouse.click(
-      mapBox!.x + (mapBox!.width - mapWidth * zoom) / 2 + Math.sqrt(3) * HEX_RADIUS * zoom / 2 + world.x * zoom,
-      mapBox!.y + (mapBox!.height - mapHeight * zoom) / 2 + HEX_RADIUS * zoom + world.y * zoom,
-    );
+    // The page's own fit camera and projection (the theme's tilt lives in the page's camera module).
+    const point = await owner.evaluate(async ({ map, destination }) => {
+      const { fitCamera, hexToWorld, toScreen } = await import('/src/browser/camera.ts' as string), canvas = document.querySelector<HTMLCanvasElement>('#map')!;
+      return toScreen(hexToWorld(destination), fitCamera(map, canvas.clientWidth, canvas.clientHeight)) as { x: number; y: number };
+    }, { map: projected.view.map, destination });
+    await owner.mouse.click(mapBox!.x + point.x, mapBox!.y + point.y);
     await expect(owner.locator('#network-notice')).toContainText('命令已接受');
     const moved = await (await fetch(`${api}/api/rooms/${room}/state`, { headers: { authorization: `Bearer ${seatToken}` } })).json();
     expect(moved.view.units.find((unit: { id: number }) => unit.id === mover.id).position).toEqual(destination);

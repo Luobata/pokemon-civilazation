@@ -197,7 +197,8 @@ test('normal fog never issues hidden faction badge draw calls', async ({ page })
       return original.call(this, text, x, y, maxWidth);
     };
   });
-  await page.goto('/?dev=1&seed=12345');
+  // Counts the flat pixel map's faction-number text draws: pixel theme (the painted badges are drawn as sprites).
+  await page.goto('/?dev=1&seed=12345&theme=pixel');
   await page.locator('#fit').click();
   const drawnTexts = () => page.evaluate(() => (window as unknown as { __drawnTexts: string[] }).__drawnTexts);
   const normal = await drawnTexts();

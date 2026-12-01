@@ -28,7 +28,8 @@ async function clickHex(page: Page, position: Hex) {
 }
 
 test('unit and city selection expose only the actions of the selected object', async ({ page }) => {
-  await page.goto('/?seed=12345');
+  // Checks the pixel theme's portrait sprite path (the 绘卷 portrait uses the painted art file): pixel theme.
+  await page.goto('/?seed=12345&theme=pixel');
   await page.locator('#animate').uncheck();
   const initial = await state(page);
   const settler = Object.values(initial.units).find(unit => unit.ownerId === 0 && unit.kind === 'logistics')!;

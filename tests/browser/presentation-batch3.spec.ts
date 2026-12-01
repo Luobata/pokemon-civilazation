@@ -18,8 +18,9 @@ type Frame = { effects: FrameEffect[]; poses: { id: number; scale?: number }[]; 
 type Sample = { camera: string; skipDisabled: boolean; frame: Frame; nightRects: number };
 type Exposed = { __main: { developerAdapter: { getPresentation(): { frame: Frame } } } };
 
-async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1');
+/** `query`: extra URL parameters, e.g. `&theme=pixel` for a test of the pixel renderer (the default theme is 绘卷). */
+async function importSave(page: Page, save: string, query = '') {
+  await page.goto(`/?seed=1${query}`);
   await page.locator('#import-save').setInputFiles({ name: 'batch3.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 60_000 });
   await verifyImportedReplay(page, save);
@@ -244,7 +245,8 @@ test('V10: an own wonder off screen — the camera glides to the city, the gold 
 test('V11: the first night fades in over about a second, drawn as one overlay per frame; reduced motion switches at once', async ({ page }) => {
   const fixture = nightFixture();
   await spyNight(page);
-  await importSave(page, fixture.save);
+  // Counts the flat pixel map's night overlay fill (the painted map has its own night layer): pixel theme.
+  await importSave(page, fixture.save, '&theme=pixel');
   await page.locator('#fit').click();
   const clip = await prepareShot(page, { q: 12, r: 8 });
   const frames = await sampleFrames(page, 150);

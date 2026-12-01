@@ -12,7 +12,8 @@ const dayRound = Number(process.env.UI25D_ROUND ?? 41), nightRound = [1, 2, 3, 4
 /** Loads a save through the normal importer (the replay of a 60-round game takes a while on a busy machine). `open`: navigate first. */
 async function importSave(page: Page, save: string, mode: '25d' | 'flat', open = true) {
   if (open) {
-    await page.goto(`/?render=${mode}&seed=31&dev=1`);
+    // 2.5D and flat are views of the pixel theme (the 绘卷 default has its own projection).
+    await page.goto(`/?theme=pixel&render=${mode}&seed=31&dev=1`);
     await page.locator('#animate').uncheck();
   }
   await page.evaluate(() => { document.querySelector('#action-notice')!.textContent = ''; });
@@ -136,11 +137,13 @@ test('2.5D map: locate centres the lifted tile, the minimap stays clear of the H
   await page.evaluate(() => { const input = document.querySelector<HTMLInputElement>('#render-settings input[value="flat"]')!; input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true })); });
   await page.waitForTimeout(150);
   await expect(minimap).toBeHidden();
-  // The multiplayer page reads the same setting (saved choice, then ?render=).
+  // The multiplayer page reads the same setting (saved choice, then ?render=) under the pixel theme; the 绘卷 default has its own tilt.
   await page.evaluate(() => localStorage.setItem('pokeciv.renderMode', '25d'));
-  await page.goto('/multiplayer.html');
+  await page.goto('/multiplayer.html?theme=pixel');
   expect(await page.evaluate(async () => (await import('/src/browser/camera.ts' as string)).mapTilt())).toBe(.75);
-  await page.goto('/multiplayer.html?render=flat');
+  await page.goto('/multiplayer.html');
+  expect(await page.evaluate(async () => (await import('/src/browser/camera.ts' as string)).mapTilt())).toBe(.8);
+  await page.goto('/multiplayer.html?theme=pixel&render=flat');
   expect(await page.evaluate(async () => (await import('/src/browser/camera.ts' as string)).mapTilt())).toBe(1);
   expect(errors).toEqual([]);
 });

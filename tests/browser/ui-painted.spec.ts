@@ -73,6 +73,23 @@ test('painted theme: ?theme switches map and HUD, picking follows the tilted pla
   expect(errors).toEqual([]);
 });
 
+test('painted theme is the default: with nothing stored the page opens on the 绘卷 map and 菜单 → 画风 shows it chosen; a saved pixel choice still wins', async ({ page }) => {
+  // docs/design/fullscreen-map.md phase 1.
+  await page.goto('/?gameplay=26&seed=31&size=24x16');
+  expect(await page.evaluate(() => localStorage.getItem('pokeciv.theme'))).toBeNull();
+  expect(await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.renderMode())).toBe('painted');
+  expect(await page.evaluate(() => [document.documentElement.classList.contains('theme-painted'), document.documentElement.dataset.theme])).toEqual([true, 'painted']);
+  await expect(page.locator('#theme-settings input[value="painted"]')).toBeChecked();
+  await expect(page.locator('#theme-settings input[value="pixel"]')).not.toBeChecked();
+  expect(await page.evaluate(() => document.querySelector<HTMLFieldSetElement>('#render-settings')!.disabled)).toBe(true);
+  // 绘卷 is listed first.
+  expect(await page.locator('#theme-settings input').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value))).toEqual(['painted', 'pixel']);
+  await page.evaluate(() => localStorage.setItem('pokeciv.theme', 'pixel'));
+  await page.reload();
+  expect(await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.renderMode())).toBe('flat');
+  await expect(page.locator('#theme-settings input[value="pixel"]')).toBeChecked();
+});
+
 test('painted theme: the panned terrain composite matches a fresh render at the same camera', async ({ page }) => {
   await page.goto('/?theme=painted&gameplay=26&seed=31&size=24x16&dev=1');
   await page.locator('#animate').uncheck();
