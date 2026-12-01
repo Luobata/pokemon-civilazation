@@ -56,6 +56,8 @@ export type AnimationSummary = {
   poses: { id: number; alpha?: number; grey?: boolean; scale?: number; evolution?: string; white?: number; speciesId?: string }[];
   night?: number;
   weather?: { key: string; alpha: number }[];
+  /** Reveal fades this frame: how many tiles were explored / came into sight, and the old look's remaining opacity. */
+  reveal?: { explored: number; visible: number; alpha: number }[];
 };
 
 const MUSIC_EVENTS = new Set<string>(['DiplomacyChanged', 'GameEnded', 'BattleResolved', 'TurnChanged', 'WorldRampageStruckCity', 'RoundEnded']);
@@ -148,6 +150,7 @@ export class PresentationController {
         poses: this.lastAnimation.poses.map(item => ({ ...item })),
         ...(this.lastAnimation.night !== undefined ? { night: this.lastAnimation.night } : {}),
         ...(this.lastAnimation.weather ? { weather: this.lastAnimation.weather.map(item => ({ ...item })) } : {}),
+        ...(this.lastAnimation.reveal ? { reveal: this.lastAnimation.reveal.map(item => ({ ...item })) } : {}),
       },
     };
   }
@@ -490,7 +493,7 @@ export class PresentationController {
       if (this.presentationLog.length > 80) this.presentationLog.shift();
     }
     const view = this.host.currentView();
-    const fades = this.ambient.update(view);
+    const fades = this.ambient.update(view, this.host.renderer.mode === 'painted');
     if (animateChecked && !this.reducedMotion()) for (const track of fades) this.timeline.add(track, now);
     const animation = this.timeline.sample(now, { unitPosition: id => view.units.find(unit => unit.id === id)?.position });
     if (animation.camera) Object.assign(this.host.ui.camera, animation.camera);
@@ -512,6 +515,7 @@ export class PresentationController {
       })),
       ...(animation.night !== undefined ? { night: animation.night } : {}),
       ...(animation.weather ? { weather: animation.weather.map(fade => ({ key: fade.key, alpha: fade.alpha })) } : {}),
+      ...(animation.reveal ? { reveal: animation.reveal.map(fade => ({ explored: fade.explored.length, visible: fade.visible.length, alpha: fade.alpha })) } : {}),
     };
     return { animation, queueLength: queue.length };
   }

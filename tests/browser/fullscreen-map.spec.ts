@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { aiGameAt } from './fixtures/ui-25d.ts';
+import { isNight } from '../../src/content/era-abilities.ts';
 
 // docs/design/fullscreen-map.md phase 2: the desktop map's camera and navigation — the opening frames the explored land, Home
 // returns there and F shows the whole map, Shift + arrows and (full screen only) the screen edge pan, the wheel stops before a
@@ -192,4 +194,101 @@ test('fullscreen map: the painted map drops yields and badges below the far-view
   expect((await render(1.2)).far).toBe(false);
   expect((await render(.6)).far).toBe(true);
   expect((await render(.75)).far).toBe(false);
+});
+
+/** Selects an own Pokémon by clicking it, then clicks the reachable tile that reveals the most unexplored tiles; returns how many. */
+async function exploreStep(page: Page) {
+  // Screen points are read after each click: selecting opens the side panel, which narrows the canvas and shifts the camera.
+  const locate = () => page.evaluate(async () => {
+    const { session, camera } = await import('/src/browser/main.ts' as string), { tileToScreen } = await import('/src/browser/camera.ts' as string);
+    const { reachablePaths } = await import('/src/core/movement.ts' as string), { hexDistance, indexToHex } = await import('/src/core/hex.ts' as string);
+    const view = session.getView(), canvas = document.querySelector<HTMLCanvasElement>('#map')!;
+    const unit = view.units.find((item: { ownerId: number; kind: string; actionLeft: number }) => item.ownerId === view.playerId && item.kind === 'pokemon' && item.actionLeft > 0);
+    const unknownNear = (index: number) => view.map.tiles.filter((biome: string | null, other: number) => !biome && hexDistance(indexToHex(index, view.map), indexToHex(other, view.map), view.map) <= 2).length;
+    const targets = Object.keys(reachablePaths(view, unit.id)).map(Number).sort((a, b) => unknownNear(b) - unknownNear(a));
+    const at = (hex: { q: number; r: number }) => tileToScreen(hex, camera, view.map, canvas.clientWidth) as { x: number; y: number };
+    return { from: at(unit.position), to: at(indexToHex(targets[0], view.map)), unknown: unknownNear(targets[0]) };
+  });
+  const box = async () => (await page.locator('#map').boundingBox())!;
+  const first = await locate(), a = await box();
+  await page.mouse.click(a.x + first.from.x, a.y + first.from.y);
+  await expect(page.locator('.stage')).not.toHaveClass(/drawer-collapsed/);
+  const second = await locate(), b = await box();
+  await page.mouse.click(b.x + second.to.x, b.y + second.to.y);
+  return second.unknown;
+}
+/** The presentation's reveal fades over the next `ms` milliseconds, one sample per frame. */
+const revealSamples = (page: Page, ms: number) => page.evaluate(async ms => {
+  const { developerAdapter } = await import('/src/browser/main.ts' as string), out: { explored: number; visible: number; alpha: number }[][] = [];
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const reveal = developerAdapter.getPresentation().frame.reveal;
+    if (reveal) out.push(reveal);
+  }
+  return out;
+}, ms);
+
+test('fullscreen map: on the painted map newly explored tiles fade in over about a quarter second; reduced motion switches at once', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/?theme=painted&seed=31&size=30x20');
+  await page.locator('#map').focus();
+  await page.keyboard.press('Escape');
+  const sampling = revealSamples(page, 1500);
+  expect(await exploreStep(page)).toBeGreaterThan(0);
+  const samples = await sampling;
+  expect(samples.length).toBeGreaterThan(2);
+  const alphas = samples.map(fades => fades[0].alpha);
+  expect(samples[0][0].explored).toBeGreaterThan(0);
+  // The old look (cloud) fades out monotonically and is gone within ~300 ms of frames.
+  expect(alphas).toEqual([...alphas].sort((a, b) => b - a));
+  expect(Math.max(...alphas)).toBeGreaterThan(.5);
+  expect(errors).toEqual([]);
+  // Reduced motion: no fade.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?theme=painted&seed=32&size=30x20');
+  await page.locator('#map').focus();
+  await page.keyboard.press('Escape');
+  const still = revealSamples(page, 900);
+  expect(await exploreStep(page)).toBeGreaterThan(0);
+  expect(await still).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('fullscreen map: at night the painted land in sight reads brighter than the remembered chart', async ({ page }) => {
+  test.setTimeout(300_000);
+  // Before phase 3 the parchment chart came out brighter than the land in sight at night (≈108 against ≈92).
+  const round = [45, 46, 47, 48].find(item => isNight(item))!;
+  await page.goto('/?theme=painted&seed=1');
+  await page.locator('#import-save').setInputFiles({ name: 'night.json', mimeType: 'application/json', buffer: Buffer.from(aiGameAt(5, round).save) });
+  await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 240_000 });
+  const lum = await page.evaluate(async () => {
+    const { session } = await import('/src/browser/main.ts' as string), { createMapRenderer } = await import('/src/browser/render/index.ts' as string);
+    const { hexToWorld, toScreen } = await import('/src/browser/camera.ts' as string), { indexToHex } = await import('/src/core/hex.ts' as string);
+    const view = session.getView(), canvas = document.createElement('canvas');
+    canvas.style.width = '1200px'; canvas.style.height = '800px'; document.body.append(canvas);
+    const centre = hexToWorld(view.economy.cities[0].position), camera = { zoom: 1.6, x: 600 - centre.x * 1.6, y: 400 - centre.y * 1.6 };
+    const renderer = createMapRenderer(canvas, { mode: 'painted' });
+    renderer.render({ view, camera }); renderer.render({ view, camera });
+    const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data, k = canvas.width / 1200, visible = new Set(view.visibleTileIds);
+    const seen: number[] = [], memory: number[] = [];
+    for (let index = 0; index < view.map.tiles.length; index++) {
+      if (!view.map.tiles[index]) continue;
+      const p = toScreen(hexToWorld(indexToHex(index, view.map)), camera);
+      if (p.x < 30 || p.y < 30 || p.x > 1170 || p.y > 770) continue;
+      let sum = 0;
+      for (let dx = -6; dx <= 6; dx += 3) for (let dy = -6; dy <= 6; dy += 3) {
+        const o = (Math.round((p.y + dy) * k) * canvas.width + Math.round((p.x + dx) * k)) * 4;
+        sum += .2126 * data[o] + .7152 * data[o + 1] + .0722 * data[o + 2];
+      }
+      (visible.has(index) ? seen : memory).push(sum / 25);
+    }
+    canvas.remove();
+    const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
+    return { night: view.expansion?.eraAbilities?.night, seen: mean(seen), memory: mean(memory), counts: [seen.length, memory.length] };
+  });
+  expect(lum.night).toBe(true);
+  expect(Math.min(...lum.counts)).toBeGreaterThan(30);
+  expect(lum.seen - lum.memory).toBeGreaterThan(12);
 });

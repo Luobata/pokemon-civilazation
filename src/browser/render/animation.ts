@@ -55,8 +55,13 @@ export type WeatherFade = { key: string; alpha: number; field?: SceneWeather };
  * `night` (0..1) overrides the scene's night overlay strength while day and night cross-fade; `weather` fades fields.
  * `camera` is the V10 wonder-reveal camera: the game loop applies it (the only track that moves the camera).
  */
+/**
+ * Tiles whose look just changed with the player's sight (docs/design/fullscreen-map.md phase 3): `explored` were unexplored,
+ * `visible` were remembered (fog). `alpha` is how much of the old look (cloud, parchment) is still drawn over them, 1 → 0.
+ */
+export type RevealFade = { explored: readonly number[]; visible: readonly number[]; alpha: number };
 export type AnimationFrame = { poses: UnitPose[]; effects: MapEffect[]; shake?: Point; night?: number; weather?: WeatherFade[];
-  camera?: { x: number; y: number; zoom: number } };
+  camera?: { x: number; y: number; zoom: number }; reveal?: RevealFade[] };
 export const EMPTY_FRAME: AnimationFrame = { poses: [], effects: [] };
 
 /** Live lookups a track may need while it plays (e.g. where a captured unit now stands). */
@@ -454,6 +459,16 @@ type CameraPose = { x: number; y: number; zoom: number };
 export function nightTrack(from: number, to: number): Track {
   return { key: 'ambient:night', duration: AMBIENT_FADE_MS, blocking: false,
     sample(elapsed, _context, frame) { frame.night = from + (to - from) * easeInOut(Math.min(1, elapsed / AMBIENT_FADE_MS)); } };
+}
+/** How long newly seen or newly explored tiles take to fade in (the old cloud / parchment fading out over them). */
+export const REVEAL_FADE_MS = 260;
+/**
+ * Non-blocking: the old look of tiles that just came into sight or were just explored fades out over REVEAL_FADE_MS. Paced: the
+ * frame that reveals them also rebuilds the terrain chunks they sit in, and that long frame must not use up the fade.
+ */
+export function revealTrack(serial: number, explored: readonly number[], visible: readonly number[]): Track {
+  return { key: `ambient:reveal:${serial}`, duration: REVEAL_FADE_MS, blocking: false, paced: true,
+    sample(elapsed, _context, frame) { (frame.reveal ??= []).push({ explored, visible, alpha: 1 - easeOut(clamp01(elapsed / REVEAL_FADE_MS)) }); } };
 }
 /** V11: a weather field fades in (no `field`: it is in the scene) or out (`field`: as last seen, no longer in the scene). */
 export function weatherFadeTrack(key: string, direction: 'in' | 'out', field?: SceneWeather): Track {

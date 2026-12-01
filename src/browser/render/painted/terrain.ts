@@ -14,6 +14,7 @@ import { landmarkGlyph } from '../terrain-features.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { Base25d } from '../terrain25d.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, dab, darken, hexPath, lighten, makeCanvas, mix, noise, spriteCache, stream, stroke } from './kit.ts';
+import { cloudTexture, drawMist, mistSprite } from './mist.ts';
 import { mapArt, mapArtKey, mapArtVersion } from './map-art.ts';
 import type { ArtTile, CoastEnd, Shore } from './map-art.ts';
 
@@ -59,7 +60,7 @@ export function groundSprite(kind: GroundKind, variant: number, R: number, squas
       const x = cx + (rnd() - .5) * R * 2.2, y = cy + (rnd() - .5) * R * 2 * squash, size = R * (.25 + rnd() * .4);
       dab(g, x, y, size, size * squash * .8, pal.tones[k % pal.tones.length], .28 + rnd() * .22);
     }
-    detail(g, kind, rnd, cx, cy, R, squash, pal);
+    detail(g, kind, rnd, cx, cy, R, squash, pal, variant);
     g.restore();
     feather(g, cx, cy, R, squash, solid, outer);
     return canvas;
@@ -79,9 +80,11 @@ function feather(g: CanvasRenderingContext2D, cx: number, cy: number, R: number,
   }
   g.restore();
 }
-function detail(g: CanvasRenderingContext2D, kind: GroundKind, rnd: () => number, cx: number, cy: number, R: number, sq: number, pal: Palette) {
+function detail(g: CanvasRenderingContext2D, kind: GroundKind, rnd: () => number, cx: number, cy: number, R: number, sq: number, pal: Palette, variant = 0) {
   const at = () => ({ x: cx + (rnd() - .5) * R * 1.7, y: cy + (rnd() - .5) * R * 1.5 * sq });
-  if (kind === 'grassland' || kind === 'forest') {
+  // A cloud scroll on about one unknown tile in four (variants are random per tile), so the motif does not tile.
+  if (kind === 'unknown') cloudTexture(g, cx, cy, R, sq, rnd, variant === 0);
+  else if (kind === 'grassland' || kind === 'forest') {
     // Grass flicks: little V tufts in light and dark greens.
     for (let k = 0; k < (kind === 'forest' ? 18 : 30); k++) {
       const { x, y } = at(), s = R * (.05 + rnd() * .05), tone = k % 3 ? lighten(pal.light, .1) : pal.dark;
@@ -551,11 +554,15 @@ export function drawBasePainted(args: Base25d): void {
     if (args.rows[0] === 0) for (const item of own) if (Math.floor(item.index / scene.width) === 0) g.rect(item.p.x - radius, item.p.y - radius * 3, radius * 2, radius * 3);
     g.clip();
   }
+  // In chunk mode only sprites that reach the chunk's own hexes are drawn: the ring is sized for tall props, and a flat sprite of a
+  // tile two rows out would be clipped away entirely (skipping it changes no pixel).
+  const reaches = cullTo(args, own, radius, sq);
   // 1. Ground: each sprite is opaque over its own hex and bleeds softly over the tiles drawn before it.
   // Unexplored tiles go down first, so explored land fades into the dark on every side instead of ending in a hex outline.
   for (const pass of [false, true]) for (const { index, p } of items) {
     if (Boolean(scene.tiles[index].biome) !== pass) continue;
     const kind = groundKind(scene, flags, index), sprite = groundSprite(kind, variantOf(index), R, sq);
+    if (!reaches(p, sprite.width * k / 2, sprite.height * k / 2)) continue;
     g.drawImage(sprite, p.x - sprite.width * k / 2, p.y - sprite.height * k / 2, sprite.width * k, sprite.height * k);
   }
   // 2. A faint hand-ruled hex grid over explored land and sea.
@@ -599,7 +606,22 @@ export function drawBasePainted(args: Base25d): void {
   }
   // 6. Border ribbons on top.
   borders(g, args, items);
+  // 7. Where the explored map ends: a cloud puff over every unknown tile next to explored land, its rim fading about a tile into
+  // the explored side (mist.ts), so exploration ends in a soft cloud edge instead of a hex outline. Deeper unknown tiles need none
+  // (their ground sprite carries the same cloud texture). Baked into the chunks with the rest of the base.
+  const mist = mistSprite(0, R, sq), mx = mist.width * k / 2, my = mist.height * k / 2;
+  const shore = (index: number) => { for (let direction = 0; direction < 6; direction++) { const other = neighbourIndexOf(scene, index, direction); if (other >= 0 && scene.tiles[other].biome) return true; } return false; };
+  drawMist(g, items.filter(item => !scene.tiles[item.index].biome && reaches(item.p, mx, my) && shore(item.index)), R, k, sq);
   g.restore();
+}
+/** Chunk mode: whether a sprite centred at `p` with half-size `hx` × `hy` (CSS px) can touch the chunk's own hexes. */
+function cullTo(args: Base25d, own: readonly Item[], radius: number, sq: number): (p: Point, hx: number, hy: number) => boolean {
+  if (!args.rows || !args.cols || !own.length) return () => true;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const { p } of own) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+  // The clip is the own hexes (plus, on the top row, a band above them for props): a hex reaches radius × (1, squash) from its centre.
+  const left = minX - radius - 1, right = maxX + radius + 1, top = minY - radius * (args.rows[0] === 0 ? 3 : sq) - 1, bottom = maxY + radius * sq + 1;
+  return (p, hx, hy) => p.x + hx >= left && p.x - hx <= right && p.y + hy >= top && p.y - hy <= bottom;
 }
 
 function edgePoints(p: Point, radius: number, sq: number, direction: number): [Point, Point] {

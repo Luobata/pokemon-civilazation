@@ -14,12 +14,14 @@ import { HEX_RADIUS, copyShifts, mapSpan, mapTilt, toScreen, toWorld, worldToHex
 import type { Camera, Point } from '../../camera.ts';
 import { drawPokemonSilhouette } from '../../sprites.ts';
 import { EMPTY_FRAME } from '../animation.ts';
-import type { AnimationFrame } from '../animation.ts';
+import type { AnimationFrame, RevealFade } from '../animation.ts';
 import { DISTRICT_COLORS, MAX_COLORS, PARTICLE_CAP, YIELD_MIN_RADIUS, blit, cachedLayer, drawDebug, drawEffects, drawFeatures, drawGoTo, drawTradeRoutes, drawWeather, ownerColor } from '../overlays.ts';
 import type { Draw, LayerCache, LayerStat, RenderStats, RendererOptions } from '../overlays.ts';
 import { createChunkCache } from '../chunks25d.ts';
+import { neighbourIndexOf } from '../projection.ts';
 import type { MapScene, SceneCity, SceneUnit, UnitMarkIdentity } from '../scene.ts';
-import { drawFogPainted } from './fog.ts';
+import { drawFogPainted, fillChart } from './fog.ts';
+import { drawMist } from './mist.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, darken, hexPath, lighten } from './kit.ts';
 import { drawBasePainted } from './terrain.ts';
 import { MEDALLION, TOWN, medallionFrame, plate, townSprite, typeBadge, yieldRow } from './tokens.ts';
@@ -385,14 +387,59 @@ function drawPlates(d: Ctx) {
   }
 }
 function drawBanners(d: Ctx) { for (const city of d.scene.cities) if (d.onscreen(d.centers[city.index])) cityBanner(d, city, d.centers[city.index]); }
-function drawNight(d: Ctx | undefined, frame: AnimationFrame) {
+/**
+ * Night (docs/design/fullscreen-map.md phase 3): a light blue wash over everything (lighter than before), a darker one over the
+ * remembered chart (drawn with the fog layer) and a warm lantern glow just inside the edge of sight — so at night the land in sight
+ * and the remembered land stay apart at a glance. One overlay per frame however many wrapped copies are drawn.
+ */
+const nightLevel = (scene: MapScene, frame: AnimationFrame) => Math.max(0, Math.min(1, frame.night ?? (scene.night ? 1 : 0)));
+function drawNight(all: readonly Ctx[], frame: AnimationFrame) {
+  const d = all[0];
   if (!d) return 0;
-  const level = Math.max(0, Math.min(1, frame.night ?? (d.scene.night ? 1 : 0)));
+  const level = nightLevel(d.scene, frame);
   if (level <= 0) return 0;
-  d.context.save(); d.context.globalAlpha = level;
-  d.context.fillStyle = 'rgba(14,22,58,.46)'; d.context.fillRect(-8, -8, d.width + 16, d.height + 16);
-  d.context.restore();
+  const { context: g, scene, radius, squash } = d;
+  g.save(); g.globalAlpha = level;
+  // The light wash over everything; the remembered chart's extra darkness is part of the fog layer (fog.ts, `night`), which is
+  // cached while the camera holds still, and the unexplored cloud is dark already.
+  g.fillStyle = 'rgba(14,22,58,.24)'; g.fillRect(-8, -8, d.width + 16, d.height + 16);
+  // The edge of sight: the sides of visible tiles that face a tile out of sight, a little inside the visible tile.
+  const glow = new Path2D();
+  for (const item of all) for (const tile of scene.tiles) {
+    if (!tile.visible || !tile.biome) continue;
+    const p = item.centers[tile.index];
+    if (!item.onscreen(p)) continue;
+    for (let direction = 0; direction < 6; direction++) {
+      const other = neighbourIndexOf(scene, tile.index, direction);
+      if (other < 0 || scene.tiles[other].visible) continue;
+      const [a, b] = EDGE_CORNERS[direction], angle = DIRECTION_ANGLES[direction], inset = radius * .1;
+      const pa = corner(p, radius, squash, a), pb = corner(p, radius, squash, b), nx = -Math.cos(angle) * inset, ny = -Math.sin(angle) * squash * inset;
+      glow.moveTo(pa.x + nx, pa.y + ny); glow.lineTo(pb.x + nx, pb.y + ny);
+    }
+  }
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(255,184,92,.2)'; g.lineWidth = Math.max(4, radius * .2); g.stroke(glow);
+  g.strokeStyle = 'rgba(255,212,140,.42)'; g.lineWidth = Math.max(1.2, radius * .05); g.stroke(glow);
+  g.restore();
   return level;
+}
+
+/** The reveal fade (animation.ts revealTrack): the old look of each changed tile drawn at the fade's remaining opacity. */
+function drawRevealFades(g: CanvasRenderingContext2D, fades: readonly RevealFade[], copies: readonly Point[][], onscreen: (p: Point) => boolean, radius: number, squash: number, dpr: number) {
+  const R = bucket(radius * dpr), k = radius / R;
+  g.save();
+  for (const fade of fades) {
+    if (fade.alpha <= 0) continue;
+    g.globalAlpha = fade.alpha;
+    const clouds: { index: number; p: Point }[] = [], chart: Point[] = [];
+    for (const centres of copies) {
+      for (const index of fade.explored) if (onscreen(centres[index])) clouds.push({ index, p: centres[index] });
+      for (const index of fade.visible) if (onscreen(centres[index])) chart.push(centres[index]);
+    }
+    if (chart.length) fillChart(g, chart, radius, squash, copies[0][0]);
+    if (clouds.length) drawMist(g, clouds, R, k, squash);
+  }
+  g.restore();
 }
 
 const typeCache = new WeakMap<PlayerView, (unit: UnitMarkIdentity) => TypeId | null>();
@@ -452,13 +499,16 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       // The parchment chart sits right on the terrain: remembered towns, badges and districts read as notes drawn on it.
       let fogStat: RenderStats['fog'] = 'none';
       if (scene.fog.length) {
-        const paint = (target: CanvasRenderingContext2D) => drawFogPainted({ context: target, scene, radius, squash, copies: copies.map(copy => copy.centers), onscreen, ownerColor });
-        const key = `${viewKey}|${scene.fog.join(',')}|${terrainKey.length}`;
+        const night = Math.round(nightLevel(scene, frame) * 100) / 100;
+        const paint = (target: CanvasRenderingContext2D) => drawFogPainted({ context: target, scene, radius, squash, copies: copies.map(copy => copy.centers), onscreen, ownerColor, night });
+        const key = `${viewKey}|${scene.fog.join(',')}|${terrainKey.length}|${night}`;
         if (!caching) { paint(context); fogStat = 'off'; }
         else if (fog?.key === key) { blit(context, fog.canvas, dpr, shakeX, shakeY); fogStat = 'hit'; }
         else if (!settled) { paint(context); fogStat = 'direct'; }
         else { fog = cachedLayer(fog, key, deviceWidth, deviceHeight, dpr, target => { target.imageSmoothingEnabled = true; paint(target); }).cache; blit(context, fog.canvas, dpr, shakeX, shakeY); fogStat = 'miss'; }
       }
+      // Sight changes fade in: over tiles just explored the cloud, over tiles just come into sight the parchment, fading out.
+      if (frame.reveal?.length) drawRevealFades(context, frame.reveal, copies.map(copy => copy.centers), onscreen, radius, squash, dpr);
       // Reused pixel-icon layers keep their crisp (unsmoothed) scaling.
       context.imageSmoothingEnabled = false;
       const far = camera.zoom < FAR_ZOOM;
@@ -474,7 +524,7 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       for (const item of all) drawCities(item);
       if (!far) for (const item of all) drawYields(item);
       for (const item of all) drawWeather(item, frame);
-      const night = drawNight(all[0], frame);
+      const night = drawNight(all, frame);
       if (night > 0) for (const item of all) drawTownLights(item, night);
       for (const item of all) drawUnits(item, frame, camera);
       // City banners over the flags (city names stay readable); they sit low enough to cover only the rim of a flag above.

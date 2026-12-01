@@ -5,6 +5,7 @@ import type { Point } from '../../camera.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { MapScene } from '../scene.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, addHex, alpha, bucket, corner, dab, darken, makeCanvas, spriteCache, stream, stroke } from './kit.ts';
+import { MIST } from './mist.ts';
 import { flagsFor, groundKind, inkedProp, variantOf } from './terrain.ts';
 import type { GroundKind } from './terrain.ts';
 
@@ -105,26 +106,35 @@ export type FogArgs = {
   copies: readonly Point[][];
   onscreen(p: Point): boolean;
   ownerColor(ownerId: number | null): string;
+  /** Night level 0..1: the chart darkens under the night sky more than the land in sight (backend.ts drawNight). */
+  night?: number;
 };
+
+/**
+ * Parchment over the given hex centres (one fill). The paper moves with the map: the pattern is anchored on `origin`, the first
+ * copy's tile 0 (CSS px; the context carries the DPR scale). Also the reveal fade's ghost of tiles that just came into sight.
+ */
+export function fillChart(g: CanvasRenderingContext2D, hexes: readonly Point[], radius: number, sq: number, origin: Point, opacity = .94): void {
+  let pattern = patterns.get(g);
+  if (!pattern) { pattern = g.createPattern(parchment(), 'repeat')!; patterns.set(g, pattern); }
+  pattern.setTransform(new DOMMatrix().translate(origin.x, origin.y).scale(.5 + .5 * Math.min(2, radius / 22)));
+  g.beginPath();
+  for (const p of hexes) addHex(g, p.x, p.y, radius + .6, sq);
+  const before = g.globalAlpha;
+  g.fillStyle = pattern; g.globalAlpha = before * opacity; g.fill(); g.globalAlpha = before;
+}
 
 /** The parchment chart over every fogged tile (all wrapped copies). */
 export function drawFogPainted(f: FogArgs): void {
   const { context: g, scene, radius, squash: sq } = f;
   if (!scene.fog.length) return;
   const dpr = g.getTransform().a || 1, R = bucket(radius * dpr), k = radius / R, flags = flagsFor(scene), fog = flags.fog;
-  let pattern = patterns.get(g);
-  if (!pattern) { pattern = g.createPattern(parchment(), 'repeat')!; patterns.set(g, pattern); }
-  // The paper moves with the map: anchor the pattern on the first copy's tile 0 (CSS px; the context carries the DPR scale).
-  const origin = f.copies[0][0];
-  pattern.setTransform(new DOMMatrix().translate(origin.x, origin.y).scale(.5 + .5 * Math.min(2, radius / 22)));
   g.save();
   g.lineCap = 'round'; g.lineJoin = 'round';
   const shown: { index: number; p: Point }[] = [];
   for (const centres of f.copies) for (const index of scene.fog) if (f.onscreen(centres[index])) shown.push({ index, p: centres[index] });
   // 1. Parchment over the fogged hexes (one fill), with a faint tint by terrain so sea and land still read.
-  g.beginPath();
-  for (const { p } of shown) addHex(g, p.x, p.y, radius + .6, sq);
-  g.fillStyle = pattern; g.globalAlpha = .94; g.fill(); g.globalAlpha = 1;
+  fillChart(g, shown.map(item => item.p), radius, sq, f.copies[0][0]);
   // Soft washes (overlapping dabs, no hex edges): the sea a little blue-grey, forests olive, mountains umber.
   const washes: Partial<Record<string, string>> = { ocean: '#5E7F8C', shallow: '#6A8C8E', deep: '#4A6880', lake: '#6A8C8E', forest: '#6E7A3A', mountain: '#7A5E3C', volcano: '#6E3E30', snow: '#FFFFFF' };
   g.save();
@@ -191,5 +201,19 @@ export function drawFogPainted(f: FogArgs): void {
   }
   strokeSegments(rim, 'rgba(120,80,36,.3)', Math.max(3, radius * .24));
   strokeSegments(rim, alpha(INK, .6), Math.max(.8, radius * .03));
+  // Night: the remembered chart sinks further into the dark than the land in sight (on top of the night wash over everything).
+  if (f.night) {
+    g.beginPath(); for (const { p } of shown) addHex(g, p.x, p.y, radius + .6, sq);
+    g.fillStyle = `rgba(10,16,46,${(.42 * f.night).toFixed(3)})`; g.fill();
+  }
+  // 6. Where the chart meets the unexplored map: a soft band of the cloud's colour along those edges (stacked strokes, widest and
+  // faintest first), so the parchment dissolves into the cloud instead of ending at a hard hex edge. Strokes, not the cloud puffs:
+  // this layer is painted every frame while the map pans, and the puffs' large blits cost far more.
+  const shore: [Point, Point][] = [];
+  for (const { index, p } of shown) for (let direction = 0; direction < 6; direction++) {
+    const other = neighbourIndexOf(scene, index, direction);
+    if (other >= 0 && !scene.tiles[other].biome) shore.push(edge(p, direction, .06));
+  }
+  for (const [width, a] of [[.95, .16], [.66, .22], [.4, .3], [.18, .38]] as const) strokeSegments(shore, alpha(MIST, a), Math.max(2, radius * width));
   g.restore();
 }
