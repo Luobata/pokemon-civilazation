@@ -34,6 +34,7 @@ import { depthToast } from './late-game-ui.ts';
 import { encounterToast } from './encounter-ui.ts';
 import { civName } from './civ-names.ts';
 import { DISASTER_NAMES, disasterEffectText } from '../core/disasters.ts';
+import { GOVERNORS } from '../content/governors.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
 export type ToastTarget = { kind: 'screen'; screen: 'research' | 'legends' | 'era' | 'diplomacy' | 'world' | 'log' } | { kind: 'city'; cityId: number } | { kind: 'unit'; unitId: number }
@@ -157,6 +158,13 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       const city = [...view.economy.cities].sort((a, b) => hexDistance(a.position, payload.position, view.map) - hexDistance(b.position, payload.position, view.map) || a.id - b.id)[0];
       return toast('war', '⚔', `你的${name}被${civName(view, payload.playerId)}掠夺`, '改良已损坏，不再产出；派工匠站上去修复（不消耗次数）。', city ? { kind: 'city', cityId: city.id } : null, city ? '查看城市' : undefined);
     }
+    // v28 §1-D: governors.
+    case 'GovernorPointsEarned':
+      if (payload.playerId !== me) return null;
+      return toast('info', '印', `获得馆主任命点（现有 ${payload.points} 点）`, '在城市面板「详情」里招募或升级馆主。', null);
+    case 'GovernorRecalled':
+      if (payload.playerId !== me) return null;
+      return toast('war', '印', `${GOVERNORS[payload.governorId].name}失去了驻地`, '城市易主，馆主回到待命，可以改派到别的城市。', null);
     // v28 §1-C: disasters that reach the viewer (projectEvents filters by sight and own land).
     case 'DisasterWarned':
       return strategic(toast('war', '⚠', `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`, disasterEffectText(payload.kind), { kind: 'tile', tileIndex: payload.tiles.includes(hexToIndex(payload.center, view.map) ?? -1) ? hexToIndex(payload.center, view.map)! : payload.tiles[0] }, '定位',

@@ -21,6 +21,7 @@ import type { DedicationAction, DedicationEvent } from './dedications.ts';
 import type { PillageAction, PillageEvent } from './pillage.ts';
 import type { RoadEvent, RoadsState, RoadView } from './roads.ts';
 import type { DisasterEvent, DisastersState, DisasterView } from './disasters.ts';
+import type { GovernorAction, GovernorEvent, GovernorsState, GovernorView } from './governors.ts';
 import type { StanceAction } from './stances.ts';
 import type { LandmarkEvent, LandmarkState, LandmarkView } from './landmarks.ts';
 import type { GymCircuitAction, GymCircuitEvent, GymCircuitState, GymCircuitView } from './gym-circuit.ts';
@@ -78,6 +79,8 @@ export type ExpansionState = {
   roads?: RoadsState;
   /** gameplayVersion 28 only (§1-C). */
   disasters?: DisastersState;
+  /** gameplayVersion 28 only (§1-D). */
+  governors?: GovernorsState;
   /** gameplayVersion >= 24 only (docs/design/world-v24.md): A3 landmarks, B gym circuit, C rival trainers, D research tasks. */
   landmarks?: LandmarkState;
   gymCircuit?: GymCircuitState;
@@ -93,13 +96,13 @@ export type ExpansionState = {
   /** gameplayVersion >= 27 only (docs/design/pace-v27.md §4), created at the first completed city project or legend trail. */
   cityProjects?: CityProjectState;
 };
-export type ExpansionView = { version: 1; world: WorldView; civilization: CivilizationView; leaders: LeaderSystemsView; improvements?: ImprovementView; discoveries?: TechId[]; policies?: PolicyView; essences?: EssenceView; eraAbilities?: EraAbilityView; bonds?: Record<number, { bond: number; pressure: BondBreakdown }>; rareBerries?: RareBerryView; contests?: ContestView; faith?: FaithView; districts?: DistrictView; eraHonors?: EraHonorView; promotions?: PromotionView; legends?: LegendView; cityNetwork?: CityNetworkView; opening?: OpeningView; roads?: RoadView; disasters?: DisasterView;
+export type ExpansionView = { version: 1; world: WorldView; civilization: CivilizationView; leaders: LeaderSystemsView; improvements?: ImprovementView; discoveries?: TechId[]; policies?: PolicyView; essences?: EssenceView; eraAbilities?: EraAbilityView; bonds?: Record<number, { bond: number; pressure: BondBreakdown }>; rareBerries?: RareBerryView; contests?: ContestView; faith?: FaithView; districts?: DistrictView; eraHonors?: EraHonorView; promotions?: PromotionView; legends?: LegendView; cityNetwork?: CityNetworkView; opening?: OpeningView; roads?: RoadView; disasters?: DisasterView; governors?: GovernorView;
   landmarks?: LandmarkView; gymCircuit?: GymCircuitView; rivals?: RivalView; researchTasks?: ResearchTaskView;
   goldSinks?: GoldSinkView; contestSeasons?: ContestSeasonView; raids?: RaidView; victoryWatch?: VictoryWatchView;
   wildEncounters?: WildEncounterView; cityProjects?: CityProjectView };
 export type ExpansionAction = WorldAction | CivilizationAction | LeaderAction | ImprovementAction | PolicyAction | EssenceAction | EraAbilityAction | BondAction | RareBerryAction | ContestAction | FaithAction | PromotionAction | CityNetworkAction | DedicationAction | PillageAction | GymCircuitAction
-  | GoldSinkAction | ContestSeasonAction | RivalDuelAction | MaxRaidAction | StanceAction;
-export type ExpansionEvent = WorldEvent | CivilizationEvent | LeaderEvent | ImprovementEvent | DiscoveryEvent | PolicyEvent | EssenceEvent | EraAbilityEvent | BondEvent | RareBerryEvent | ContestEvent | FaithEvent | EraHonorEvent | PromotionEvent | LegendEvent | CityNetworkEvent | OpeningEvent | DedicationEvent | PillageEvent | RoadEvent | DisasterEvent
+  | GoldSinkAction | ContestSeasonAction | RivalDuelAction | MaxRaidAction | StanceAction | GovernorAction;
+export type ExpansionEvent = WorldEvent | CivilizationEvent | LeaderEvent | ImprovementEvent | DiscoveryEvent | PolicyEvent | EssenceEvent | EraAbilityEvent | BondEvent | RareBerryEvent | ContestEvent | FaithEvent | EraHonorEvent | PromotionEvent | LegendEvent | CityNetworkEvent | OpeningEvent | DedicationEvent | PillageEvent | RoadEvent | DisasterEvent | GovernorEvent
   | LandmarkEvent | GymCircuitEvent | RivalEvent | ResearchTaskEvent
   | GoldSinkEvent | ContestSeasonEvent | RaidEvent | RivalDuelEvent | LegendRaceEvent | OpeningGiftEvent | VictoryWatchEvent
   | OpeningSafetyEvent | CityProjectEvent;

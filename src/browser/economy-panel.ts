@@ -1,3 +1,5 @@
+import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, governorEffectText } from '../content/governors.ts';
+import type { GovernorId } from '../content/governors.ts';
 import { classTrainingBlocker, usesUnitClasses, viewBadges } from '../core/unit-classes.ts';
 import { bindGoldSinkButtons, cityGoldSinkMarkup, citySupplyMarkup } from './late-game-ui.ts';
 import { CLASS_IDS, CLASS_NAMES } from '../content/unit-classes.ts';
@@ -160,12 +162,34 @@ function quickFillMarkup(picks: readonly QuickFill[], disabled: boolean): string
   return picks.length ? `<div class="quick-fill" role="group" aria-label="一键建议">${uiIcon('clipboard', { size: 16, label: '建议' })}${picks.map(pick =>
     `<button type="button" class="quick-fill-btn" data-quick-fill="${pick.item.kind}:${pick.item.defId}" title="${pick.why} 加入队列 · ${roundsText(pick.rounds)}" aria-label="建议：${pick.name}，${roundsText(pick.rounds)}。${pick.why}"${disabled ? ' disabled' : ''}>${productionIcon(pick.item)}<span>${pick.name}</span><small>${roundsText(pick.rounds)}</small></button>`).join('')}</div>` : '';
 }
+/** v28 §1-D: the city's governor, the governors that can be posted here and upgrades (empty outside v28). */
+function governorSection(view: PlayerView, cityId: number, disabled: boolean): string {
+  const ledger = view.expansion?.governors;
+  if (!ledger) return '';
+  const here = GOVERNOR_IDS.find(id => ledger.governors[id]?.cityId === cityId);
+  const button = (label: string, action: Command['action'], enabled: boolean, title: string) =>
+    `<button type="button" data-governor-action='${JSON.stringify(action)}' title="${title}" ${disabled || !enabled ? 'disabled' : ''}>${label}</button>`;
+  const levels = (id: GovernorId, level: number) => GOVERNORS[id].levels.map((effect, k) => `<li class="${k <= level ? 'active' : ''}">${k === 0 ? '基础' : `${k} 级`}：${governorEffectText(effect)}</li>`).join('');
+  let body = '';
+  if (here) {
+    const item = ledger.governors[here]!, definition = GOVERNORS[here];
+    body = `<p class="governor-seat"><strong>${definition.name}</strong> · ${definition.role} · ${item.level} 级${item.arrived ? '' : ` · 第 ${item.arrivalRound} 轮到任`}</p><ul class="governor-levels">${levels(here, item.level)}</ul>
+      ${item.level < GOVERNOR_RULES.maxLevel ? button(`升到 ${item.level + 1} 级（1 点）`, { type: 'PromoteGovernor', governorId: here }, ledger.points >= GOVERNOR_RULES.promoteCost, governorEffectText(definition.levels[item.level + 1])) : ''}`;
+  }
+  const options = GOVERNOR_IDS.filter(id => id !== here).map(id => {
+    const item = ledger.governors[id], definition = GOVERNORS[id];
+    const cost = item ? (item.cityId === null ? '派驻' : '改派') : '招募（1 点）';
+    return button(`${cost}${definition.name} · ${definition.role}`, { type: 'AppointGovernor', governorId: id, cityId }, !here && (item !== undefined || ledger.points >= GOVERNOR_RULES.recruitCost), governorEffectText(definition.levels[0]));
+  }).join('');
+  return `<section id="city-governor" class="improvement-box"><p class="section-label">馆主 · 任命点 ${ledger.points}（已获得 ${ledger.earned}）</p>${body}
+    ${here ? '' : `<p class="unit-note">一城一位；新任 2 轮到任，改派按距离。到任后生效，并让羁绊每轮 +${GOVERNOR_RULES.seatedBond}。</p>`}<div class="governor-options">${here ? '' : options}</div></section>`;
+}
 export function renderEconomyPanel(view: PlayerView, selectedCity: number | null,
   issue: (action: Command['action']) => void, disabled = false,
   onDistrictPlacement?: (cityId: number, kind: DistrictId) => void): void {
   const CONTENT = contentForView(view);
   if (selectedCity !== previousCity) { productionKind = 'building'; kindChosen = false; citySection = 'production'; selectedBuilding = null; previousCity = selectedCity; }
-  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, disabled, productionKind, selectedBuilding, citySection]);
+  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, disabled, productionKind, selectedBuilding, citySection, view.expansion?.governors]);
   if (signature === rendered) return;
   rendered = signature;
   const root = document.querySelector<HTMLElement>('#economy')!;
@@ -214,6 +238,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   const bondInfo = view.expansion?.bonds?.[city.id];
   const isHq = city.id === player.headquartersCityId;
   const bondMarkup = bondInfo && isHq ? `<section id="city-bond" class="city-bond"><p class="section-label">城市羁绊 · 联盟总部始终稳定 ${civHint('bond')}</p></section>` : bondInfo ? `<section id="city-bond" class="city-bond ${bondInfo.bond < 30 ? 'danger' : bondInfo.pressure.total < 0 ? 'warn' : ''}"><p class="section-label">城市羁绊 ${bondInfo.bond}/100 · 每轮 ${bondInfo.pressure.total >= 0 ? '+' : ''}${bondInfo.pressure.total} ${civHint('bond')}</p><div class="bond-bar" aria-hidden="true"><span style="width:${bondInfo.bond}%"></span></div><p class="unit-note">${bondInfo.pressure.parts.map(part => `${part.label} ${part.value >= 0 ? '+' : ''}${part.value}`).join(' · ')}${bondInfo.pressure.total < 0 ? '。降到 0 时城市会脱离成为中立营地；驻军、宝可梦中心和属性道馆可稳住羁绊。' : ''}</p></section>` : '';
+  const governorMarkup = governorSection(view, city.id, disabled);
   // The bond lives in 详情, so a falling bond is flagged in the header where it cannot be missed.
   const bondAlert = bondInfo && !isHq && (bondInfo.bond < 30 || bondInfo.pressure.total < 0)
     ? ` · <button type="button" class="city-alert ${bondInfo.bond < 30 ? 'danger' : ''}" data-city-section="details" title="城市羁绊正在下降，详见「详情」">羁绊 ${bondInfo.bond} ↓</button>` : '';
@@ -280,6 +305,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     <section class="city-details" ${citySection !== 'details' ? 'hidden' : ''}>
     <p id="resources"><span>金币 <strong>${player.gold}</strong></span><span>精灵球 <strong>${player.ballInventory.pokeBall}</strong></span><span>超级球 <strong>${player.ballInventory.greatBall}</strong></span><span>储备科研 <strong>${player.research.reserve}</strong></span></p>
     <p id="city-growth"><strong>食物消耗 ${city.population * 2} → 盈余 ${net >= 0 ? '+' : ''}${net}</strong><br>库存 ${city.food}/${growthThreshold(city)} · ${growthText}</p>
+    ${governorMarkup}
     ${bondMarkup}
     <div class="city-buildings"><p class="section-label">城市建筑 · 点击进入</p><div class="building-list"><button id="city-overview" aria-pressed="${selectedBuilding === null}">城市中心</button>${city.buildingIds.map(id => `<button class="building-entry" data-building="${id}" aria-pressed="${id === selectedBuilding}"><img class="building-art building-entry-art" src="${buildingArtPath(id)}" width="48" height="40" alt="" aria-hidden="true"><span>${CONTENT.buildings[id].name}</span></button>`).join('')}</div></div>
     ${networkMarkup(view, city.id)}
@@ -314,6 +340,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   if (gymSelect && essences) { const first = ESSENCE_IDS.find(id => essences.stock[id] >= ESSENCE_RULES.gymEssenceCost); if (first) gymSelect.value = first; }
   const weatherSelect = root.querySelector<HTMLSelectElement>('#weather-kind');
   if (weatherSelect && essences) { const first = WEATHER_IDS.find(id => essences.stock[WEATHERS[id].essence] >= ERA_ABILITY_RULES.weatherCost); if (first) weatherSelect.value = first; }
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-governor-action]')) button.addEventListener('click', () => issue(JSON.parse(button.dataset.governorAction!) as Command['action']));
   root.querySelector('#summon-weather')?.addEventListener('click', () => { if (weatherSelect) issue({ type: 'SummonWeather', cityId: city.id, weather: weatherSelect.value as WeatherId }); });
   root.querySelector('#build-gym')?.addEventListener('click', () => { if (gymSelect) issue({ type: 'BuildGym', cityId: city.id, essence: gymSelect.value as EssenceId }); });
   const updateShop = () => {

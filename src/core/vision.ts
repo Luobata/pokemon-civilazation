@@ -38,6 +38,7 @@ import type { GameState, PlayerView, MapUnit, RecoveringUnit, GameEvent, Visible
 import { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles } from './vision-query.ts';
 import { observeRoads } from './roads.ts';
 import { disasterEventReaches, observeDisasters } from './disasters.ts';
+import { observeGovernors } from './governors.ts';
 export { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles };
 
 // Called only on the new authoritative state, never as a side effect of observe.
@@ -154,6 +155,7 @@ export function observe(state: GameState, playerId: number, content: Content = c
       ...(state.expansion.opening ? { opening: observeOpening(state, playerId, visible) } : {}),
       ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}),
       ...(state.expansion.disasters ? { disasters: observeDisasters(state, playerId, visible) } : {}),
+      ...(state.expansion.governors ? { governors: observeGovernors(state, playerId, visible) } : {}),
       ...(state.expansion.landmarks ? { landmarks: observeLandmarks(state, playerId) } : {}),
       ...(state.expansion.gymCircuit ? { gymCircuit: observeGymCircuit(state, playerId) } : {}),
       ...(state.expansion.rivals ? { rivals: observeRivals(state, playerId, visible, content) } : {}),

@@ -37,6 +37,7 @@ import { trainableSpeciesIds } from '../core/role-tactics.ts';
 import { designatedWorkers, improvementSuggestions, wantsBuilder } from './improvement-plan.ts';
 import { usesTactics } from '../core/tactics.ts';
 import { planPolicyAction } from './policy-plan.ts';
+import { planGovernorAction } from './governor-plan.ts';
 import { planEssenceAction, siteEssenceBonus } from './essence-plan.ts';
 import { planEraAbilityAction } from './era-ability-plan.ts';
 import { planPromotionAction } from './promotion-plan.ts';
@@ -141,6 +142,8 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   if (promotionAction) return result(promotionAction);
   const policyAction = planPolicyAction(view);
   if (policyAction) return result(policyAction);
+  const governorAction = planGovernorAction(view); // v28 §1-D (null otherwise)
+  if (governorAction) return result(governorAction);
   const essenceAction = planEssenceAction(view, content);
   if (essenceAction) return result(essenceAction);
   const eraAction = planEraAbilityAction(view, content);

@@ -296,6 +296,15 @@ function cityBanner(d: Ctx, city: SceneCity, p: Point) {
     g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 1; g.stroke();
   };
   if (city.capital) { star(cursor + h * .35, ey, h * .36, '#F6D46A'); cursor += h * .8; }
+  // v28 §1-D: the governor's vermilion seal hanging under the right end (faint while the governor travels).
+  if (city.governor) {
+    const s = h * .78, x = left + width - s * .9, y = top + h * .78;
+    g.save(); g.globalAlpha = city.governor.arrived ? 1 : .55;
+    g.beginPath(); g.roundRect(x, y, s, s, s * .18); g.fillStyle = '#B8322A'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 1.4; g.stroke();
+    g.beginPath(); g.roundRect(x + 2, y + 2, s - 4, s - 4, s * .12); g.strokeStyle = 'rgba(255,236,214,.85)'; g.lineWidth = 1; g.stroke();
+    g.fillStyle = '#FFF1DE'; g.font = `800 ${Math.round(s * .62)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(city.governor.mark, x + s / 2, y + s * .54);
+    g.restore(); g.textAlign = 'left';
+  }
   if (city.wonders) {
     const x = cursor + h * .35, r = h * .32;
     g.beginPath(); g.moveTo(x - r, ey + r * .6); g.lineTo(x - r, ey - r * .4); g.lineTo(x - r * .45, ey); g.lineTo(x, ey - r * .7); g.lineTo(x + r * .45, ey); g.lineTo(x + r, ey - r * .4); g.lineTo(x + r, ey + r * .6); g.closePath();

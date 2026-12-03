@@ -12,6 +12,7 @@ import type { Content } from '../content/units.ts';
 import type { TechId } from '../content/economy.ts';
 import { hexDistance, hexToIndex } from './hex.ts';
 import { fortifyFactors } from './stances.ts';
+import { governorDefenseFactors } from './governors.ts';
 import { isMapUnit } from './model.ts';
 import type { CombatAction, CombatEvent, CombatTarget, GameState, MapUnit, StepResult, KnockdownRecord, KnockdownCombatant } from './model.ts';
 import { assignNewWorkers, cityCounterAttack, cleanWork } from './city.ts';
@@ -155,7 +156,7 @@ export function resolveAttack(state: GameState, unitId: number, target: CombatTa
         ?? (content.species[attacker.speciesId].role === 'siege' && hasTech(state, attacker.ownerId, 'siegeCraft') ? content.balance.effects.siegeMultiplier : 1000),
       leader: leaderAttackMultiplier(state, attacker.ownerId, leaderEffects(owner?.leaderId).activeAttackMultiplier), eraAttack: eraAttackMultiplier(combatContext(state), attacker, content, true, false),
       enraged: attacker.enraged, breacher: promotionCityMultiplier(state, attacker.id), affinity: affinityPermille(state, attacker, content) }), wallBonus(state.round, city.ownerId !== null && state.players[city.ownerId].headquartersCityId === city.id),
-      cityStrikeTerrain(state.map, attacker, city.position, content)), 85 + randomBelow(state.rng, 16), false, city.hp);
+      [...cityStrikeTerrain(state.map, attacker, city.position, content), ...governorDefenseFactors(state, city.id)]), 85 + randomBelow(state.rng, 16), false, city.hp);
     attacker.enraged = false;
     consumeZMove(state, attacker.id);
     city.hp = Math.max(0, city.hp - hit); experience(state, attacker, hit > 0 ? 10 : 0);

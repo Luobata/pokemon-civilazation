@@ -1,4 +1,5 @@
 import { fortifyFactors } from './stances.ts';
+import { governorDefenseFactors } from './governors.ts';
 import { encounterCaptureChance, isExhausted, viewFirstBallUsed } from './wild-encounters.ts';
 import { wallBonus } from './opening.ts';
 import { viewResearchCaptureBonus } from './research-tasks.ts';
@@ -91,7 +92,7 @@ export function previewAttack(view: PlayerView, unitId: number, target: CombatTa
       assault: assault ?? (content.species[unit.speciesId].role === 'siege' && techs.includes('siegeCraft') ? content.balance.effects.siegeMultiplier : 1000),
       leader: attackMultiplier, eraAttack: eraAttackMultiplier(viewCombatContext(view), unit, content, true, false), enraged: unit.enraged,
       breacher: promotionCityMultiplier(view, unit.id), affinity: affinityPermille(view, unit, content),
-    }), wallBonus(view.round, isOwnCapital(view.cities.find(item => item.id === defender.id))), cityStrikeTerrain(view.map, unit, defender.position, content));
+    }), wallBonus(view.round, isOwnCapital(view.cities.find(item => item.id === defender.id))), [...cityStrikeTerrain(view.map, unit, defender.position, content), ...governorDefenseFactors(view, defender.id)]);
     min = strengthDamage(strength, 85, false, hp);
     max = strengthDamage(strength, 100, false, hp);
     if (canCounter) counter = strengthDamage(cityCounterBreakdown(city.counterAttack, unit, to, from, content, cityCounterTerrain(view.map, defender.position, unit, content)), 100, true, unit.hp);

@@ -17,6 +17,7 @@ import { leaderEffects } from '../content/leaders.ts';
 import type { Content } from '../content/units.ts';
 import type { Yield } from '../content/economy.ts';
 import { hexDistance, hexToIndex, indexToHex } from './hex.ts';
+import { applyGovernorYield } from './governors.ts';
 import { addSoil, soilYield } from './disasters.ts';
 import type { CityState, GameState, PlayerState } from './model.ts';
 import { cityCounterAttack, createCity, growthThreshold, maxCityHp, productionCost, tileYield, workRadius } from './city-query.ts';
@@ -132,5 +133,6 @@ export function cityYield(state: GameState, city: CityState, content: Content = 
   result.gold += city.population >= 3 ? leader.cityGold : 0;
   const district = cityDistrictEffects(state, city.id);
   for (const key of ['food', 'production', 'gold', 'research'] as const) result[key] += district[key];
-  return result;
+  // v28 §1-D: the seated governor's yields, the percent ones last (no-op without governors).
+  return applyGovernorYield(state, city, result);
 }

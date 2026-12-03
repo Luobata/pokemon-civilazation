@@ -1,3 +1,4 @@
+import { governorBond } from './governors.ts';
 import { cityDistrictEffects } from './districts.ts';
 import { faithBond, faithKeepsCity } from './faith-legends.ts';
 import { rareBerryBond } from './rare-berries.ts';
@@ -54,6 +55,8 @@ export function bondPressure(state: GameState, city: CityState): BondBreakdown {
   if (legend) parts.push({ label: '烈空坐信仰', value: legend });
   const luxury = rareBerryBond(state, owner);
   if (luxury) parts.push({ label: '稀有树果', value: luxury });
+  const governor = governorBond(state, city);
+  if (governor) parts.push({ label: '馆主坐镇', value: governor });
   const foreign = Object.values(state.cities).filter(other => other.ownerId !== null && other.ownerId !== owner && hexDistance(other.position, city.position, state.map) <= BOND_RULES.foreignRange).length;
   if (foreign) parts.push({ label: `邻近外国城市 ${foreign}`, value: -BOND_RULES.foreignPull * foreign });
   return { total: parts.reduce((sum, part) => sum + part.value, 0), parts };

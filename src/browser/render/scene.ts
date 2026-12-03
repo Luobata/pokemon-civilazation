@@ -1,6 +1,7 @@
 // Scene building: decides WHAT the map shows, from the PlayerView and UI state only.
 // Pure (no DOM, no canvas), so fog and selection rules can be unit-tested in Node.
 // Positions are tile indices plus world coordinates; the camera is applied by the renderer.
+import { GOVERNOR_IDS, GOVERNORS } from '../../content/governors.ts';
 import type { DisasterKind, StormKind } from '../../core/disasters.ts';
 import { moveTerrain } from '../../core/roads.ts';
 import { isExhausted } from '../../core/wild-encounters.ts';
@@ -68,7 +69,9 @@ export type SceneDistrict = { index: number; kind: DistrictId; ownerId: number |
 export type SceneCity = { id: number; index: number; ownerId: number | null; selected: boolean; buildings: BuildingId[];
   name: string; population?: number; capital: boolean; hp?: { current: number; max: number };
   /** v15: legendary wonders in this own city. */
-  wonders?: number };
+  wonders?: number;
+  /** v28 §1-D: the governor's seal (first character of the name); `arrived` false while it travels (own cities only). */
+  governor?: { mark: string; arrived: boolean } };
 /** `key` is stable across frames ("unit:12") so animation can target it. */
 export type SceneUnit = { key: string; unit: UnitMarkIdentity; index: number; world: Point; actionLeft: number; enraged: boolean; status?: string;
   /** At war with the viewer: drawn with a red ring so enemies read at a glance. */
@@ -153,6 +156,15 @@ function worldCenters(map: PlayerView['map']): Point[] {
   return centers;
 }
 
+/** v28 §1-D: a seated governor (any city in sight) or an own governor on its way. */
+function governorSeal(view: PlayerView, cityId: number): { governor?: { mark: string; arrived: boolean } } {
+  const ledger = view.expansion?.governors;
+  if (!ledger) return {};
+  const seated = ledger.cities[cityId];
+  if (seated) return { governor: { mark: GOVERNORS[seated.governorId].name.slice(0, 1), arrived: true } };
+  const travelling = GOVERNOR_IDS.find(id => ledger.governors[id]?.cityId === cityId);
+  return travelling ? { governor: { mark: GOVERNORS[travelling].name.slice(0, 1), arrived: false } } : {};
+}
 export function buildScene(input: MapRenderInput): MapScene {
   const { view } = input;
   const layers = input.layers ?? DEFAULT_MAP_LAYERS;
@@ -245,7 +257,8 @@ export function buildScene(input: MapRenderInput): MapScene {
       name: city.ownerId === null ? `中立 · 城市 ${city.id}` : `城市 ${city.id}`,
       capital: city.headquartersOf !== undefined && city.headquartersOf !== null,
       ...(own ? { population: own.population, hp: { current: own.hp, max: maxCityHp(own, contentForView(view)) } } : {}),
-      ...(expansion?.legends?.wonders.some(wonder => wonder.cityId === city.id) ? { wonders: expansion.legends.wonders.filter(wonder => wonder.cityId === city.id).length } : {}) };
+      ...(expansion?.legends?.wonders.some(wonder => wonder.cityId === city.id) ? { wonders: expansion.legends.wonders.filter(wonder => wonder.cityId === city.id).length } : {}),
+      ...governorSeal(view, city.id) };
   });
 
   // Yield rows: every known tile when the layer is on, otherwise only the selected city's work area.

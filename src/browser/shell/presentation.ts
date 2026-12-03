@@ -1,4 +1,5 @@
 // Event presentation, animation timeline, battle/activity formatting, audio/music cues, and evolution/wonder reveals.
+import { GOVERNORS } from '../../content/governors.ts';
 import { DISASTER_NAMES } from '../../core/disasters.ts';
 import type { PlayerSession } from '../../app/session.ts';
 import { discoveryText } from '../../content/discoveries.ts';
@@ -295,6 +296,8 @@ export class PresentationController {
       case 'UnitTrained': return `文明 ${payload.playerId + 1} 训练单位`;
       case 'CivilizationEliminated': return `文明 ${payload.eliminatedPlayerId + 1} 出局`;
       case 'GameEnded': return '对局结束';
+      case 'GovernorAppointed': return `${GOVERNORS[payload.governorId].name}前往城市 ${payload.cityId}（第 ${payload.arrivalRound} 轮到任）`;
+      case 'GovernorPromoted': return `${GOVERNORS[payload.governorId].name}升到 ${payload.level} 级`;
       case 'DisasterWarned': return `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`;
       case 'DisasterStruck': return `${DISASTER_NAMES[payload.kind]}：改良受损 ${payload.damagedImprovements} 处，单位受伤 ${payload.hurtUnitIds.length} 只`;
       case 'RoadPillaged': return `文明 ${payload.playerId + 1} 拆毁了文明 ${payload.ownerId + 1} 的道路（金币 +${payload.gold}）`;

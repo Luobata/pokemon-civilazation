@@ -37,6 +37,7 @@ import { applyRivalDuelAction, isRivalDuelAction, validateRivalDuelAction } from
 import { initializeRivals, recordRivals, resolveRivalRound } from './rivals.ts';
 import { initializeRoads, resolveRoadsRound } from './roads.ts';
 import { initializeDisasters, resolveDisasterRound } from './disasters.ts';
+import { applyGovernorAction, initializeGovernors, isGovernorAction, resolveGovernorRound, validateGovernorAction } from './governors.ts';
 import { applyStanceAction, isStanceAction, resolveStanceRound, validateStanceAction } from './stances.ts';
 import { initializeVictoryWatch, resolveVictoryWatchRound } from './victory-watch.ts';
 import { initializeWildEncounters } from './wild-encounters.ts';
@@ -277,6 +278,12 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
     id: 'disasters', initOrder: 41, roundOrder: 23,
     init: state => initializeDisasters(state),
     resolveRound: state => resolveDisasterRound(state),
+  },
+  {
+    id: 'governors', initOrder: 42, roundOrder: 24,
+    init: state => initializeGovernors(state),
+    action: actionHandler(isGovernorAction, (s, a, act) => validateGovernorAction(s, a, act), (s, a, act) => applyGovernorAction(s, a, act)),
+    resolveRound: state => resolveGovernorRound(state),
   },
 ];
 

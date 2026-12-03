@@ -2,6 +2,7 @@
 // here applies only to such games.
 import { DISASTER_RULES, disasterEffectText } from '../core/disasters.ts';
 import { ROAD_RULES } from '../core/roads.ts';
+import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, governorEffectText } from '../content/governors.ts';
 import { STANCE_RULES } from '../core/stances.ts';
 import type { GuideSection } from './sections.ts';
 
@@ -33,4 +34,9 @@ export const V28_SECTIONS: readonly GuideSection[] = [
       <li><strong>暴风雪 / 沙暴</strong>：${disasterEffectText('blizzard')}</li>
     </ul>
     <p>沃土是地块的长期特征（同一格最多食物 +${DISASTER_RULES.soilCap}），地图上画成细密的灰点（火山灰）或棕点（河泥）。灾害伤害不会击倒单位。AI 会在预告期内撤出受灾区，选址时也会看沃土、河流和火山。</p>` },
+  { id: 'v28-governors', group: '文明发展', title: '馆主（总督）', badge: 'v28 实验', html: `
+    <p>v28 对局里，五位道馆馆主可以派驻到你的城市坐镇。<strong>任命点</strong>：开局 ${GOVERNOR_RULES.startPoints} 点，每采纳一部规章 +1，每进入一个新世代 +1。第一次派驻（招募）花 ${GOVERNOR_RULES.recruitCost} 点，升一级花 ${GOVERNOR_RULES.promoteCost} 点（最高 ${GOVERNOR_RULES.maxLevel} 级）。</p>
+    <p>一城一位。新任 ${GOVERNOR_RULES.newArrival} 轮到任；改派免费，路上要 ${GOVERNOR_RULES.moveBase} 轮再加每 ${GOVERNOR_RULES.travelTiles} 格 1 轮。到任后才生效，并让这座城的羁绊每轮 +${GOVERNOR_RULES.seatedBond}；城市易主时馆主回到待命。在城市面板「详情」里任命和升级；地图上城市旗帜右下角的红色印章就是馆主（半透明表示还在路上）。</p>
+    <ul>${GOVERNOR_IDS.map(id => `<li><strong>${GOVERNORS[id].name}</strong>（${GOVERNORS[id].role}）：${GOVERNORS[id].levels.map((effect, k) => `${k === 0 ? '基础' : `${k} 级`} ${governorEffectText(effect)}`).join('；')}</li>`).join('')}</ul>
+    <p>已到任的馆主对看得见这座城的人是公开的（攻城预览里写作「馆主坐镇」）；任命点和待命的馆主只有你自己知道。AI 会按前线、首都、产能、商路给城市派人。</p>` },
 ];
