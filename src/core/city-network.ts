@@ -6,6 +6,7 @@ import type { Yield } from '../content/economy.ts';
 import type { Content, SpeciesId } from '../content/units.ts';
 import { hexDistance } from './hex.ts';
 import { isMapUnit } from './model.ts';
+import { layRouteRoad } from './roads.ts';
 import type { CityState, EventPayload, GameState, MapUnit, PlayerView } from './model.ts';
 
 export type TradeRoute = { ownerId: number; fromCityId: number; toCityId: number; sinceRound: number };
@@ -100,10 +101,12 @@ export function validateCityNetworkAction(state: GameState, actorId: number, act
   if (network.routes.filter(route => route.ownerId === actorId).length >= maxRoutes(state, actorId)) return 'route-limit';
   return null;
 }
-export function applyCityNetworkAction(state: GameState, actorId: number, action: CityNetworkAction): EventPayload[] {
+export function applyCityNetworkAction(state: GameState, actorId: number, action: CityNetworkAction, content?: Content): EventPayload[] {
   const unit = state.units[action.unitId] as MapUnit & { kind: 'logistics' };
   const route = { ownerId: actorId, fromCityId: unit.homeCityId!, toCityId: action.toCityId, sinceRound: state.round };
   state.expansion!.cityNetwork!.routes.push(route);
+  // v28 §1-B: the route paves the land path between the two cities (no-op without roads).
+  if (content) layRouteRoad(state, actorId, route.fromCityId, route.toCityId, content);
   delete state.units[unit.id];
   return [{ type: 'TradeRouteEstablished', playerId: actorId, fromCityId: route.fromCityId, toCityId: route.toCityId }];
 }

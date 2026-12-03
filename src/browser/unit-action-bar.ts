@@ -220,7 +220,7 @@ function barActions(view: PlayerView, unit: MapUnit, mode: ActionMode, lock: str
     actions.push({
       id: 'pillage-unit', action: 'pillage', icon: 'pillage', label: '掠夺', hotkey: 'P', key: UNIT_BAR_HOTKEYS.pillage, tone: 'attack',
       title: '掠夺改良', reason: blocked(pillage ? null : '站在交战中敌方领地内、完好的改良上才能掠夺。'),
-      detail: pillage ? `掠夺${IMPROVEMENTS[pillage.kind].name}：${pillageRewardLabel(pillage.reward)}；改良损坏，直到对方工匠修复。` : '掠夺花掉这只宝可梦本回合的行动。',
+      detail: pillage ? pillage.kind === 'road' ? `掠夺道路：${pillageRewardLabel(pillage.reward)}；这段道路被拆除。` : `掠夺${IMPROVEMENTS[pillage.kind].name}：${pillageRewardLabel(pillage.reward)}；改良损坏，直到对方工匠修复。` : '掠夺花掉这只宝可梦本回合的行动。',
     });
   }
   if (usesImprovementsV23(view) && builder) {

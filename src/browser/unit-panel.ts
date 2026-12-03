@@ -31,7 +31,7 @@ import { ROLE_CITY_ASSAULT } from '../core/role-tactics.ts';
 import { improvementOptions, improvementYield } from '../core/improvements.ts';
 import { exertsZoc, ignoresZoc, usesTactics } from '../core/tactics.ts';
 import { CREW_SPECIALTIES, IMPROVEMENT_WORK, IMPROVEMENTS, crewSpecialtyFor } from '../content/improvements.ts';
-import { pillageRewardLabel, viewPillage, viewRepairs } from '../core/pillage.ts';
+import { improvementName, pillageRewardLabel, viewPillage, viewRepairs } from '../core/pillage.ts';
 import type { ImprovementId } from '../content/improvements.ts';
 import { unitDefinition, contentForView } from '../content/units.ts';
 import type { BallId } from '../content/economy.ts';
@@ -169,7 +169,7 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
     : `<p class="unit-note">${unit.actionLeft ? '移到己方领地内的非城市地块（渔场可在相邻陆地施工）即可改良。' : '本回合行动点已用完。'}</p>`}</section>` : '';
   // v23: pillage lives in the action bar in single player; the drawer (multiplayer) shows it here.
   const pillage = inBar ? null : viewPillage(view, unit.id);
-  const pillageMarkup = pillage ? `<section class="improvement-box" id="pillage-box" aria-label="掠夺改良"><button type="button" id="pillage-unit" ${busy ? 'disabled' : ''}>掠夺${IMPROVEMENTS[pillage.kind].name}（${pillageRewardLabel(pillage.reward)}）</button></section>` : '';
+  const pillageMarkup = pillage ? `<section class="improvement-box" id="pillage-box" aria-label="掠夺改良"><button type="button" id="pillage-unit" ${busy ? 'disabled' : ''}>掠夺${improvementName(pillage.kind)}（${pillageRewardLabel(pillage.reward)}）</button></section>` : '';
   const era = view.expansion?.eraAbilities, stock = view.expansion?.essences?.stock;
   const essence = era && stock ? primaryEssence(unit, CONTENT) : null;
   const status = era?.units[unit.id] ?? {};

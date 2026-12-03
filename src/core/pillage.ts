@@ -9,6 +9,7 @@ import type { Hex, MapShape } from './hex.ts';
 import { workRadius } from './city.ts';
 import { isMapUnit } from './model.ts';
 import type { CityState, EventPayload, GameState, PlayerView } from './model.ts';
+import { ROAD_RULES } from './roads.ts';
 import { addPendingProduction, builderCrew, nearestOwnCity, oceanReach, usesImprovementsV23 } from './improvements.ts';
 
 export type PillageAction = { type: 'PillageImprovement'; unitId: number } | { type: 'RepairImprovement'; unitId: number; tileIndex: number };
@@ -34,13 +35,19 @@ const inOwnTerritory = (cities: readonly CityLike[], playerId: number, position:
 /** Shared by authority, UI and AI. Inputs come from the state or from the actor's own view. */
 export function pillageBlocker(input: { map: MapShape & { width: number; height: number }; cities: readonly CityLike[]; relations: Relations; actorId: number;
   unit: { kind: string; ownerId: number | null; actionLeft: number; position: Hex | null } | undefined;
-  improvementAt: (tileIndex: number) => { kind: ImprovementId; damaged?: true } | undefined }): string | null {
+  improvementAt: (tileIndex: number) => { kind: ImprovementId; damaged?: true } | undefined;
+  /** v28 §1-B: a road on the tile (only where there is no intact improvement to pillage first). */
+  roadAt?: (tileIndex: number) => { ownerId: number } | undefined }): string | null {
   const { unit } = input;
   if (!unit || unit.ownerId !== input.actorId || unit.kind !== 'pokemon' || !unit.position || !unit.actionLeft) return 'pillage-unavailable';
   const tileIndex = hexToIndex(unit.position, input.map), improvement = tileIndex === null ? undefined : input.improvementAt(tileIndex);
-  if (!improvement || improvement.damaged) return 'pillage-unavailable';
+  const road = tileIndex === null || (improvement && !improvement.damaged) ? undefined : input.roadAt?.(tileIndex);
+  if ((!improvement || improvement.damaged) && (!road || road.ownerId === input.actorId || !atWarWith(input.relations, input.actorId, road.ownerId))) return 'pillage-unavailable';
   return hostileOwner(input.cities, input.relations, input.actorId, unit.position, input.map) === null ? 'pillage-unavailable' : null;
 }
+/** v28 §1-B: the pillage on this tile takes the road (no intact improvement, an enemy road). */
+const pillagesRoad = (improvement: { damaged?: true } | undefined, road: { ownerId: number } | undefined, actorId: number) =>
+  (!improvement || Boolean(improvement.damaged)) && road !== undefined && road.ownerId !== actorId;
 /** What pillaging this improvement gives; `cityId` is the actor's city that receives food / production. */
 export function pillageReward(kind: ImprovementId, nearestCityId: number | undefined): PillageReward {
   const resource = PILLAGE_REWARD[kind], rules = IMPROVEMENT_RULES_V23.pillage;
@@ -48,11 +55,12 @@ export function pillageReward(kind: ImprovementId, nearestCityId: number | undef
   return { kind: resource, amount: rules[resource], ...(resource === 'food' || resource === 'production' ? { cityId: nearestCityId } : {}) };
 }
 const improvementGetter = (state: GameState) => (index: number) => state.expansion?.improvements?.tiles[index];
+const roadGetter = (state: GameState) => state.expansion?.roads ? (index: number) => state.expansion!.roads!.tiles[index] : undefined;
 export function validatePillageAction(state: GameState, actorId: number, action: PillageAction, content: Content): string | null {
   if (!state.expansion?.improvements) return 'pillage-unavailable';
   const unit = state.units[action.unitId];
   if (action.type === 'PillageImprovement') return pillageBlocker({ map: state.map, cities: Object.values(state.cities), relations: state.diplomacy, actorId,
-    unit: unit && isMapUnit(unit) ? unit : undefined, improvementAt: improvementGetter(state) });
+    unit: unit && isMapUnit(unit) ? unit : undefined, improvementAt: improvementGetter(state), roadAt: roadGetter(state) });
   if (!unit || !isMapUnit(unit) || unit.ownerId !== actorId || unit.kind !== 'logistics' || unit.role !== 'builder' || !unit.actionLeft) return 'repair-unavailable';
   return repairBlocker({ map: state.map, cities: Object.values(state.cities), actorId, unitPosition: unit.position, reach: oceanReach(builderCrew(unit, content, state)),
     tileIndex: action.tileIndex, improvementAt: improvementGetter(state) });
@@ -80,6 +88,13 @@ export function applyPillageAction(state: GameState, actorId: number, action: Pi
   }
   const tileIndex = hexToIndex(unit.position, state.map)!, improvement = tiles[tileIndex];
   const ownerId = hostileOwner(Object.values(state.cities), state.diplomacy, actorId, unit.position, state.map)!;
+  const road = state.expansion!.roads?.tiles[tileIndex];
+  if (pillagesRoad(improvement, road, actorId)) {
+    delete state.expansion!.roads!.tiles[tileIndex];
+    unit.actionLeft = 0;
+    state.players[actorId].gold += ROAD_RULES.pillageGold;
+    return [{ type: 'RoadPillaged', playerId: actorId, ownerId: road!.ownerId, unitId: unit.id, tileIndex, position: { ...unit.position }, gold: ROAD_RULES.pillageGold }];
+  }
   improvement.damaged = true; improvement.damagedAtRound = state.round;
   unit.actionLeft = 0;
   const city = nearestOwnCity(state, actorId, unit.position), reward = pillageReward(improvement.kind, city?.id);
@@ -90,15 +105,19 @@ export function applyPillageAction(state: GameState, actorId: number, action: Pi
   else player.research.reserve += reward.amount;
   return [{ type: 'ImprovementPillaged', playerId: actorId, ownerId, unitId: unit.id, tileIndex, position: { ...unit.position }, kind: improvement.kind, reward }];
 }
-/** Pillage preview for the acting player's own unit, from its view (same arithmetic as the authority). */
-export function viewPillage(view: PlayerView, unitId: number): { tileIndex: number; kind: ImprovementId; reward: PillageReward } | null {
+/** Pillage preview for the acting player's own unit, from its view (same arithmetic as the authority); v28 `road` takes a road. */
+export function viewPillage(view: PlayerView, unitId: number): { tileIndex: number; kind: ImprovementId | 'road'; reward: PillageReward } | null {
   if (!usesImprovementsV23(view) || !view.expansion?.improvements) return null;
   const unit = view.units.find(item => item.id === unitId);
   if (unit && isEmbarked(unit, view.map, contentForView(view))) return null; // v24 A2: not while carried on water
   const tiles = new Map(view.expansion.improvements.tiles.map(tile => [tile.tileIndex, tile]));
+  const roads = view.expansion.roads ? new Map(view.expansion.roads.tiles.filter(tile => !tile.memory).map(tile => [tile.tileIndex, tile])) : undefined;
   const cities = [...view.economy.cities, ...view.cities.filter(city => city.ownerId !== view.playerId).map(city => ({ ...city, population: 1 }))];
-  if (!unit || pillageBlocker({ map: view.map, cities, relations: view.diplomacy, actorId: view.playerId, unit, improvementAt: index => tiles.get(index) })) return null;
-  const tileIndex = hexToIndex(unit.position, view.map)!, kind = tiles.get(tileIndex)!.kind;
+  if (!unit || pillageBlocker({ map: view.map, cities, relations: view.diplomacy, actorId: view.playerId, unit, improvementAt: index => tiles.get(index),
+    ...(roads ? { roadAt: (index: number) => roads.get(index) } : {}) })) return null;
+  const tileIndex = hexToIndex(unit.position, view.map)!;
+  if (pillagesRoad(tiles.get(tileIndex), roads?.get(tileIndex), view.playerId)) return { tileIndex, kind: 'road', reward: { kind: 'gold', amount: ROAD_RULES.pillageGold } };
+  const kind = tiles.get(tileIndex)!.kind;
   const city = [...view.economy.cities].sort((a, b) => hexDistance(a.position, unit.position, view.map) - hexDistance(b.position, unit.position, view.map) || a.id - b.id)[0];
   return { tileIndex, kind, reward: pillageReward(kind, city?.id) };
 }
@@ -112,4 +131,4 @@ export function viewRepairs(view: PlayerView, unitId: number, content: Content):
     actorId: view.playerId, unitPosition: unit.position, reach: oceanReach(builderCrew(unit, content, view)), tileIndex, improvementAt: index => tiles.get(index) }) === null);
 }
 export const pillageRewardLabel = (reward: PillageReward) => `${({ food: '食物', production: '生产', gold: '金币', research: '科研' })[reward.kind]} +${reward.amount}`;
-export const improvementName = (kind: ImprovementId) => IMPROVEMENTS[kind].name;
+export const improvementName = (kind: ImprovementId | 'road') => kind === 'road' ? '道路' : IMPROVEMENTS[kind].name;

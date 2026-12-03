@@ -156,6 +156,9 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       const city = [...view.economy.cities].sort((a, b) => hexDistance(a.position, payload.position, view.map) - hexDistance(b.position, payload.position, view.map) || a.id - b.id)[0];
       return toast('war', '⚔', `你的${name}被${civName(view, payload.playerId)}掠夺`, '改良已损坏，不再产出；派工匠站上去修复（不消耗次数）。', city ? { kind: 'city', cityId: city.id } : null, city ? '查看城市' : undefined);
     }
+    case 'RoadPillaged':
+      if (payload.ownerId !== me) return null; // the pillager's gold shows in its own panel
+      return toast('war', '⚔', `你的道路被${civName(view, payload.playerId)}拆毁`, '这一格不再有道路，商队再走过时会重新铺上。', null);
     case 'EscortBonus':
       if (payload.playerId !== me) return null;
       return toast('growth', '✚', `随行的${content.species[payload.escortId].name}帮了新城一把`, ESCORT_BONUSES[payload.kind].label, { kind: 'city', cityId: payload.cityId }, '查看城市');

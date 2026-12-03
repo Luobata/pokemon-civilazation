@@ -1,0 +1,129 @@
+// docs/design/civ-mechanics-v28.md §1-B: roads (v28 only). Traders leave a road on the land tiles they walk; opening a trade route
+// paves the shortest land path between the two cities. A step from a road tile (or a city) onto a road tile (or a city) costs half
+// the terrain cost, rounded down, at least 1; a level-1 road still pays the river crossing, a level-2 road does not. A civilization's
+// roads become level 2 once it reaches its second era. Enemies at war pillage a road in their enemy's territory (+10 gold).
+// Roads are map features: you know your own roads, see the others where you have sight and remember them as last seen.
+import { eraState } from '../content/eras.ts';
+import type { Content } from '../content/units.ts';
+import { hexToIndex, indexToHex, neighbors } from './hex.ts';
+import type { Hex } from './hex.ts';
+import type { GameState, MapUnit, PlayerView } from './model.ts';
+import { landRule, routeCosts } from './reach.ts';
+import { usesV28 } from './v28.ts';
+
+export type RoadTier = 1 | 2;
+export type RoadTile = { ownerId: number; tier: RoadTier };
+export type RoadsState = { tiles: Record<number, RoadTile> };
+export type RoadView = { tiles: (RoadTile & { tileIndex: number; memory?: true })[] };
+/** Tile index → road tier the mover knows of (city tiles count as level-2 road ends). */
+export type RoadLookup = ReadonlyMap<number, RoadTier>;
+export type RoadEvent = { type: 'RoadPillaged'; playerId: number; ownerId: number; unitId: number; tileIndex: number; position: Hex; gold: number };
+
+export const ROAD_RULES = { pillageGold: 10, upgradeEraIndex: 1, pillageScore: 120 } as const;
+
+export function initializeRoads(state: GameState): void {
+  if (usesV28(state) && state.expansion) state.expansion.roads = { tiles: {} };
+}
+
+const tierFor = (state: GameState, ownerId: number): RoadTier =>
+  (eraState(state.players[ownerId], state.setup.eraProgression)?.index ?? 0) >= ROAD_RULES.upgradeEraIndex ? 2 : 1;
+
+/** Lays `ownerId`'s road on these tiles: land only, never on a city tile (a city is a road end already), an existing road is kept. */
+export function layRoad(state: GameState, ownerId: number, tiles: Iterable<number>): void {
+  const roads = state.expansion?.roads;
+  if (!roads) return;
+  const cities = new Set(Object.values(state.cities).map(city => hexToIndex(city.position, state.map)));
+  const land = landRule(state.map);
+  for (const index of tiles) {
+    if (roads.tiles[index] || cities.has(index) || !land(index)) continue;
+    roads.tiles[index] = { ownerId, tier: tierFor(state, ownerId) };
+  }
+}
+
+/** After a successful move: a trader leaves its road on the land tiles it walked (start tile included). */
+export function layTraderRoad(state: GameState, unit: MapUnit, path: readonly Hex[]): void {
+  if (!state.expansion?.roads || unit.ownerId === null || unit.kind !== 'logistics' || unit.role !== 'trader') return;
+  layRoad(state, unit.ownerId, path.map(hex => hexToIndex(hex, state.map)!));
+}
+
+/** A new trade route paves the cheapest land path between the two cities (ties broken by tile index). */
+export function layRouteRoad(state: GameState, ownerId: number, fromCityId: number, toCityId: number, content: Content): void {
+  const from = state.cities[fromCityId], to = state.cities[toCityId];
+  if (!state.expansion?.roads || !from || !to) return;
+  const start = hexToIndex(from.position, state.map)!, goal = hexToIndex(to.position, state.map)!;
+  const land = landRule(state.map), passable = (index: number) => index === goal || land(index);
+  const costs = routeCosts(state.map, start, passable, content);
+  if (!costs.has(goal)) return;
+  // Walk back from the goal along strictly cheaper neighbours (lowest index first): deterministic.
+  const path: number[] = [];
+  let current = goal;
+  while (current !== start) {
+    const cost = costs.get(current)!;
+    const previous = neighbors(indexToHex(current, state.map), state.map).map(hex => hexToIndex(hex, state.map)!)
+      .filter(index => costs.has(index) && costs.get(index)! < cost).sort((a, b) => costs.get(a)! - costs.get(b)! || a - b)[0];
+    if (previous === undefined) return;
+    path.push(previous);
+    current = previous;
+  }
+  layRoad(state, ownerId, path);
+}
+
+/** Round end: a civilization in its second era (or later) has level-2 roads. */
+export function resolveRoadsRound(state: GameState): [] {
+  const roads = state.expansion?.roads;
+  if (!roads) return [];
+  for (const road of Object.values(roads.tiles)) if (road.tier === 1 && tierFor(state, road.ownerId) === 2) road.tier = 2;
+  return [];
+}
+
+/** What the player knows: own roads always, live roads where it has sight, elsewhere the road as it was last seen. */
+export function observeRoads(state: GameState, playerId: number, visible: ReadonlySet<number>): RoadView | undefined {
+  const roads = state.expansion?.roads;
+  if (!roads) return undefined;
+  const remembered = state.knowledge[playerId]?.rememberedTiles ?? {};
+  const indices = new Set<number>();
+  for (const key of Object.keys(roads.tiles)) indices.add(Number(key));
+  for (const [key, tile] of Object.entries(remembered)) if (tile.road) indices.add(Number(key));
+  const tiles: RoadView['tiles'] = [];
+  for (const index of [...indices].sort((a, b) => a - b)) {
+    const live = roads.tiles[index];
+    if (visible.has(index) || live?.ownerId === playerId) { if (live) tiles.push({ ...live, tileIndex: index }); continue; }
+    const memory = remembered[index]?.road;
+    if (memory) tiles.push({ ...memory, tileIndex: index, memory: true });
+  }
+  return { tiles };
+}
+
+const lookups = new WeakMap<object, RoadLookup>();
+/** The view's road lookup (cached per view): known roads plus every city the player sees or remembers. Undefined outside v28. */
+export function roadLookup(view: PlayerView): RoadLookup | undefined {
+  const roads = view.expansion?.roads;
+  if (!roads) return undefined;
+  let lookup = lookups.get(view);
+  if (!lookup) {
+    const map = new Map<number, RoadTier>();
+    for (const tile of roads.tiles) map.set(tile.tileIndex, tile.tier);
+    for (const city of view.cities) map.set(hexToIndex(city.position, view.map)!, 2);
+    for (const city of Object.values(view.knowledge.lastKnownCities)) map.set(hexToIndex(city.position, view.map)!, 2);
+    lookup = map;
+    lookups.set(view, lookup);
+  }
+  return lookup;
+}
+
+/**
+ * The road-adjusted cost of one step whose plain cost is `base` (biome + hill + `river`, the river-crossing part): half of the terrain
+ * part, rounded down, at least 1, when both ends are road (a city counts); a level-1 road still pays the river crossing on top.
+ */
+export function roadStepCost(base: number, roads: RoadLookup | undefined, from: number, to: number, river: number): number {
+  if (!roads) return base;
+  const a = roads.get(from), b = roads.get(to);
+  if (a === undefined || b === undefined) return base;
+  const halved = Math.max(1, Math.floor((base - river) / 2));
+  return Math.min(a, b) >= 2 ? halved : halved + river;
+}
+
+/** Road on the tile in words for the tile inspector ('' without one). */
+export function roadText(road: Pick<RoadTile, 'tier' | 'ownerId'> & { memory?: true }, ownerName: (id: number) => string): string {
+  return `道路（${road.tier} 级）· ${ownerName(road.ownerId)}铺设${road.memory ? ' · 记忆' : ''}`;
+}

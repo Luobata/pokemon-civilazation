@@ -3,6 +3,7 @@ import type { LegendWonderId } from '../content/legend-wonders.ts';
 import type { DistrictId } from '../content/districts.ts';
 import type { CityProjectId } from '../content/pace-v27.ts';
 import type { ObservedDistrict } from './districts.ts';
+import type { RoadTile } from './roads.ts';
 import type { EraProgression, GameplayVersion } from '../content/eras.ts';
 import type { ExpansionAction, ExpansionEvent, ExpansionState, ExpansionView } from './expansion-model.ts';
 import type { TypeId } from '../content/species.ts';
@@ -111,7 +112,7 @@ export type KnowledgeState = {
   rememberedDistricts?: Record<number, ObservedDistrict>;
   exploredTileIds: number[];
   /** `improvement`: gameplay v23 only, the improvement as last seen (so changes in the fog stay hidden). */
-  rememberedTiles: Record<number, { biomeId: BiomeId; territoryOwnerIds?: number[]; improvement?: TileImprovement }>;
+  rememberedTiles: Record<number, { biomeId: BiomeId; territoryOwnerIds?: number[]; improvement?: TileImprovement; road?: RoadTile }>;
   lastKnownUnits: Record<number, LastKnownUnit>;
   lastKnownCities: Record<number, { ownerId: number | null; position: Hex; lastSeenRound: number; headquartersOf?: number | null }>;
 };

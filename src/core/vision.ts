@@ -36,6 +36,7 @@ import type { Content } from '../content/units.ts';
 import { hexToIndex } from './hex.ts';
 import type { GameState, PlayerView, MapUnit, RecoveringUnit, GameEvent, VisibleEvent, Diplomacy } from './model.ts';
 import { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles } from './vision-query.ts';
+import { observeRoads } from './roads.ts';
 export { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles };
 
 // Called only on the new authoritative state, never as a side effect of observe.
@@ -46,6 +47,8 @@ export function refreshKnowledge(state: GameState, content: Content = contentFor
   const hqOwnerByCity = new Map<number, number>();
   for (const player of Object.values(state.players)) hqOwnerByCity.set(player.headquartersCityId, player.id);
   const remember = usesImprovementsV23(state) ? state.expansion?.improvements?.tiles : undefined;
+  // v28 §1-B: a road is remembered as seen (the field exists only on tiles with a road, so v27 knowledge is unchanged).
+  const roads = state.expansion?.roads?.tiles;
   for (const playerId of state.turnOrder) {
     const visible = visibleTiles(state, playerId, content);
     const knowledge = state.knowledge[playerId];
@@ -53,7 +56,7 @@ export function refreshKnowledge(state: GameState, content: Content = contentFor
     rememberOpening(state, playerId, visible);
     knowledge.exploredTileIds = [...new Set([...knowledge.exploredTileIds, ...visible])].sort((a, b) => a - b);
     for (const tile of visible) knowledge.rememberedTiles[tile] = { biomeId: state.map.tiles[tile], territoryOwnerIds: [...territory[tile]],
-      ...(remember?.[tile] ? { improvement: clonePlain(remember[tile]) } : {}) };
+      ...(remember?.[tile] ? { improvement: clonePlain(remember[tile]) } : {}), ...(roads?.[tile] ? { road: { ...roads[tile] } } : {}) };
     for (const [id, known] of Object.entries(knowledge.lastKnownUnits)) {
       const tile = hexToIndex(known.position, state.map)!;
       const current = state.units[Number(id)];
@@ -104,7 +107,10 @@ export function observeForMove(state: GameState, playerId: number, content: Cont
     }
   }
   return {
-    ...(state.expansion?.promotions ? { expansion: { promotions: state.expansion.promotions } as unknown as NonNullable<PlayerView['expansion']> } : {}),
+    ...(state.expansion?.promotions || state.expansion?.roads ? { expansion: {
+      ...(state.expansion.promotions ? { promotions: state.expansion.promotions } : {}),
+      // v28 §1-B: moves are priced on the roads the mover knows, as in its own view.
+      ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}) } as unknown as NonNullable<PlayerView['expansion']> } : {}),
     ...(state.setup.eraProgression ? { eraProgression: state.setup.eraProgression } : {}),
     ...(state.setup.gameplayVersion ? { gameplayVersion: state.setup.gameplayVersion } : {}),
     ...(state.setup.visionOcclusion && state.setup.visionOcclusion !== 'off' ? { visionOcclusion: state.setup.visionOcclusion } : {}),
@@ -143,6 +149,7 @@ export function observe(state: GameState, playerId: number, content: Content = c
       ...(state.expansion.victoryWatch ? { victoryWatch: observeVictoryWatch(state, content) } : {}),
       ...(state.expansion.cityNetwork ? { cityNetwork: observeCityNetwork(state, playerId) } : {}),
       ...(state.expansion.opening ? { opening: observeOpening(state, playerId, visible) } : {}),
+      ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}),
       ...(state.expansion.landmarks ? { landmarks: observeLandmarks(state, playerId) } : {}),
       ...(state.expansion.gymCircuit ? { gymCircuit: observeGymCircuit(state, playerId) } : {}),
       ...(state.expansion.rivals ? { rivals: observeRivals(state, playerId, visible, content) } : {}),
@@ -198,8 +205,8 @@ export function projectEvents(before: GameState, after: GameState, events: reado
       continue;
     }
     // v23: pillage / repair reach the actor, the territory owner and anyone who sees the tile.
-    if (event.payload.type === 'ImprovementPillaged' || event.payload.type === 'ImprovementRepaired') {
-      const payload = event.payload, involved = payload.playerId === playerId || (payload.type === 'ImprovementPillaged' && payload.ownerId === playerId);
+    if (event.payload.type === 'ImprovementPillaged' || event.payload.type === 'ImprovementRepaired' || event.payload.type === 'RoadPillaged') {
+      const payload = event.payload, involved = payload.playerId === playerId || (payload.type !== 'ImprovementRepaired' && payload.ownerId === playerId);
       if (involved || visible.has(payload.tileIndex)) projected.push({ seq: event.seq, payload: clonePlain(payload) });
       continue;
     }

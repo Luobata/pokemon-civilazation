@@ -294,6 +294,7 @@ export class PresentationController {
       case 'UnitTrained': return `文明 ${payload.playerId + 1} 训练单位`;
       case 'CivilizationEliminated': return `文明 ${payload.eliminatedPlayerId + 1} 出局`;
       case 'GameEnded': return '对局结束';
+      case 'RoadPillaged': return `文明 ${payload.playerId + 1} 拆毁了文明 ${payload.ownerId + 1} 的道路（金币 +${payload.gold}）`;
       case 'ImprovementPillaged': return `文明 ${payload.playerId + 1} 掠夺了文明 ${payload.ownerId + 1} 的${IMPROVEMENTS[payload.kind].name}`;
       case 'ImprovementRepaired': return `文明 ${payload.playerId + 1} 修复了${IMPROVEMENTS[payload.kind].name}`;
       case 'TileWorked': return payload.completed ? `建成${IMPROVEMENTS[payload.kind].name}` : `施工${IMPROVEMENTS[payload.kind].name} ${payload.progress}/${payload.required}`;

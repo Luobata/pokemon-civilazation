@@ -1,6 +1,7 @@
 // Scene building: decides WHAT the map shows, from the PlayerView and UI state only.
 // Pure (no DOM, no canvas), so fog and selection rules can be unit-tested in Node.
 // Positions are tile indices plus world coordinates; the camera is applied by the renderer.
+import { roadLookup } from '../../core/roads.ts';
 import { isExhausted } from '../../core/wild-encounters.ts';
 import { legendSprite } from '../legend-panel.ts';
 import { pendingPromotions } from '../../core/promotions.ts';
@@ -98,6 +99,8 @@ export type MapScene = {
   territoryEdges: SceneEdge[];
   /** `damaged`: v23, the improvement was pillaged (as the viewer last saw it). */
   improvements: { index: number; kind: ImprovementId; dim: boolean; damaged?: true }[];
+  /** v28 §1-B: known roads; `links` are the directions to a neighbouring road or city, `memory` as last seen. */
+  roads?: { index: number; tier: 1 | 2; memory: boolean; links: number[] }[];
   faith: { index: number; color: string; mark: string }[];
   badges: SceneBadge[];
   districts: SceneDistrict[];
@@ -322,6 +325,9 @@ export function buildScene(input: MapRenderInput): MapScene {
     debug.labels.push({ index: indexOf(unit.position)!, text: `#${unit.id} A${unit.actionLeft}${unit.enraged ? ' 暴走' : ''}`, offset: true });
   }
 
+  const roadTiles = roadLookup(view);
+  const roads: MapScene['roads'] = roadTiles ? (view.expansion?.roads?.tiles ?? []).map(tile => ({ index: tile.tileIndex, tier: tile.tier, memory: Boolean(tile.memory),
+    links: neighbors(indexToHex(tile.tileIndex, view.map), view.map).map(indexOf).flatMap((next, direction) => next !== null && roadTiles.has(next) ? [direction] : []) })) : undefined;
   const features = view.map.features, riverTiles = new Set(features?.rivers ?? []);
   const terrain: SceneTerrain | undefined = features ? {
     hills: [...features.hills], peaks: [...features.peaks], deep: [...features.deep], lakes: [...features.lakes],
@@ -330,7 +336,7 @@ export function buildScene(input: MapRenderInput): MapScene {
       .flatMap((next, direction) => next !== null && (riverTiles.has(next) || view.map.tiles[next] === 'ocean') ? [direction] : []) })),
   } : undefined;
   return {
-    width: view.map.width, height: view.map.height, seed: view.seed, ...(view.map.wrap ? { wrap: true as const } : {}), tiles, ...(terrain ? { terrain } : {}), coastEdges, territoryEdges, improvements, faith, badges, districts, constructionSites,
+    width: view.map.width, height: view.map.height, seed: view.seed, ...(view.map.wrap ? { wrap: true as const } : {}), tiles, ...(terrain ? { terrain } : {}), coastEdges, territoryEdges, improvements, ...(roads ? { roads } : {}), faith, badges, districts, constructionSites,
     cities, yields, workedTiles: focusCity ? [...focusCity.workedTileIds] : [],
     tradeRoutes: (expansion?.cityNetwork?.routes ?? []).flatMap(route => {
       const from = view.cities.find(city => city.id === route.fromCityId), to = view.cities.find(city => city.id === route.toCityId);

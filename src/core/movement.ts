@@ -8,7 +8,9 @@ import type { BiomeId } from '../content/rules.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from './hex.ts';
 import type { Hex } from './hex.ts';
 import type { MapUnit, PlayerView, GameState } from './model.ts';
-import { featureMoveExtra, isDeep, isLandmarkTile, isPeak } from './terrain.ts';
+import { featureMoveExtra, isDeep, isLandmarkTile, isPeak, riverCrossingExtra } from './terrain.ts';
+import { roadLookup, roadStepCost } from './roads.ts';
+import type { RoadLookup } from './roads.ts';
 import type { FeatureMap } from './terrain.ts';
 import { EMBARK_TECHS } from '../content/terrain.ts';
 import { dropUnstoppable, tileShareAllowed } from './stacking.ts';
@@ -110,20 +112,24 @@ export function movementBudget(view: PlayerView, unit: MapUnit, content: Content
 /** Cost of entering one tile (ghosts pay 1 everywhere). */
 export const stepCost = (unit: UnitIdentity, biome: BiomeId, content: Content) =>
   unit.kind === 'pokemon' && content.species[unit.speciesId].typeId === 'ghost' ? 1 : content.moveCosts[biome];
-/** Cost of one step from tile `from` into tile `to`: the biome cost plus the v24 hill and river-crossing costs (none before v24). */
-export function tileStepCost(unit: UnitIdentity, map: FeatureMap, from: number, to: number, content: Content): number {
-  return stepCost(unit, map.tiles[to]!, content) + featureMoveExtra(map, from, to, unit, content);
+/**
+ * Cost of one step from tile `from` into tile `to`: the biome cost plus the v24 hill and river-crossing costs (none before v24).
+ * v28 (§1-B): with the mover's known `roads`, a road-to-road step costs half (src/core/roads.ts).
+ */
+export function tileStepCost(unit: UnitIdentity, map: FeatureMap, from: number, to: number, content: Content, roads?: RoadLookup): number {
+  const base = stepCost(unit, map.tiles[to]!, content) + featureMoveExtra(map, from, to, unit, content);
+  return roads ? roadStepCost(base, roads, from, to, riverCrossingExtra(map, from, to, unit, content)) : base;
 }
 /**
  * Movement points a path spends (its first entry is the start tile), starting from `spent` already used this round. An embarking or
  * landing step (v24) spends everything up to `budget`.
  */
 export function pathCost(unit: UnitIdentity, map: FeatureMap, path: readonly Hex[], content: Content,
-  embark?: { budget: number; spent: number; harbors: ReadonlySet<number> }): number {
+  embark?: { budget: number; spent: number; harbors: ReadonlySet<number> }, roads?: RoadLookup): number {
   let total = embark?.spent ?? 0;
   for (let k = 1; k < path.length; k++) {
     const from = hexToIndex(path[k - 1], map)!, to = hexToIndex(path[k], map)!;
-    total = embark && embarkStep(unit, map, from, to, content, embark.harbors) ? Math.max(total, embark.budget) : total + tileStepCost(unit, map, from, to, content);
+    total = embark && embarkStep(unit, map, from, to, content, embark.harbors) ? Math.max(total, embark.budget) : total + tileStepCost(unit, map, from, to, content, roads);
   }
   return total - (embark?.spent ?? 0);
 }
@@ -151,6 +157,7 @@ export function reachablePaths(view: PlayerView, unitId: number,
   const zoc = usesTactics(view) ? zocTiles(unit, view.units, view.diplomacy, content) : [];
   // v24 A2: land units board water with the civilization's access; boarding or landing ends the move.
   const access = waterAccess(view.economy.player, content), harbors = harborTiles(view.map, view.cities, view.playerId, content);
+  const roads = roadLookup(view);
   while (pending.size) {
     const current = [...pending].sort((a, b) => costs.get(a)! - costs.get(b)! || a - b)[0];
     pending.delete(current);
@@ -165,7 +172,7 @@ export function reachablePaths(view: PlayerView, unitId: number,
       if (boarding && costs.get(current)! >= budget) continue;
       // v24 (features only): a unit that has not moved this round may always enter one adjacent tile, however costly (hill + forest or a
       // river crossing costs 3, more than a 2-move unit's whole budget), ending its move there — the Civilization rule.
-      const step = tileStepCost(unit, view.map, current, index, content);
+      const step = tileStepCost(unit, view.map, current, index, content, roads);
       const cost = boarding ? budget : current === origin && fresh && step > budget ? budget : costs.get(current)! + step;
       if (cost > budget || cost >= (costs.get(index) ?? Infinity)) continue;
       costs.set(index, cost);

@@ -35,6 +35,7 @@ import type { Command } from '../core/model.ts';
 import { civName as civLabel } from './civ-names.ts';
 import { rememberedCities, rememberedUnits } from './fog-memory.ts';
 import { stanceText } from '../core/stances.ts';
+import { roadText } from '../core/roads.ts';
 
 /** own = yours; ally/peace/enemy = another civilization by relation; wild = wild Pokémon; neutral = no owner. */
 export type Tone = 'own' | 'peace' | 'enemy' | 'neutral' | 'wild' | 'info';
@@ -241,6 +242,11 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
       lines: [definition.description, ...(crew ? [`随行特长「${crew.name}」：${crew.label}`] : []),
         ...(improvement.damaged ? [`第 ${improvement.damagedAtRound} 轮被掠夺，修好之前没有产出；己方工匠站上去即可修复（不消耗次数）。`] : [])] });
   }
+  // v28 §1-B: a road on the tile (as last seen outside sight).
+  const road = expansion?.roads?.tiles.find(item => item.tileIndex === index);
+  if (road) entities.push({ kind: 'improvement', tone: road.ownerId === view.playerId ? 'own' : 'info', title: roadText(road, id => id === view.playerId ? '你' : civName(view, id)), subtitle: '道路',
+    lines: [`道路格之间（含城市）移动，地形消耗减半（向下取整，至少 1）。${road.tier >= 2 ? '2 级道路过河不加罚。' : '1 级道路过河仍加罚；主人进入第二世代后升为 2 级。'}`,
+      '交战时，敌方宝可梦站在你领地内的道路上可以拆除它。'] });
   const project = expansion?.improvements?.projects.find(item => item.tileIndex === index);
   if (project) entities.push({ kind: 'construction', tone: 'own', title: `${IMPROVEMENTS[project.kind].name}（施工中）`, subtitle: '你的改良工程', lines: [`进度 ${project.progress}/3`] });
   const district = expansion?.districts?.tiles.find(item => item.tileIndex === index);

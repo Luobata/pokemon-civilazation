@@ -35,6 +35,7 @@ import { landRule } from './reach.ts';
 import { initializeResearchTasks, recordResearchTasks } from './research-tasks.ts';
 import { applyRivalDuelAction, isRivalDuelAction, validateRivalDuelAction } from './rival-duels.ts';
 import { initializeRivals, recordRivals, resolveRivalRound } from './rivals.ts';
+import { initializeRoads, resolveRoadsRound } from './roads.ts';
 import { applyStanceAction, isStanceAction, resolveStanceRound, validateStanceAction } from './stances.ts';
 import { initializeVictoryWatch, resolveVictoryWatchRound } from './victory-watch.ts';
 import { initializeWildEncounters } from './wild-encounters.ts';
@@ -178,7 +179,7 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
   {
     id: 'cityNetwork', initOrder: 17, roundOrder: 12,
     init: state => initializeCityNetwork(state),
-    action: actionHandler(isCityNetworkAction, (s, a, act) => validateCityNetworkAction(s, a, act), (s, a, act) => applyCityNetworkAction(s, a, act)),
+    action: actionHandler(isCityNetworkAction, (s, a, act) => validateCityNetworkAction(s, a, act), (s, a, act, c) => applyCityNetworkAction(s, a, act, c)),
     resolveRound: state => resolveCityNetworkRound(state),
   },
   {
@@ -265,6 +266,11 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
     id: 'stances', roundOrder: 21,
     action: actionHandler(isStanceAction, (s, a, act, c) => validateStanceAction(s, a, act, c), (s, a, act, c) => applyStanceAction(s, a, act, c)),
     resolveRound: (state, content) => resolveStanceRound(state, content),
+  },
+  {
+    id: 'roads', initOrder: 40, roundOrder: 22,
+    init: state => initializeRoads(state),
+    resolveRound: state => resolveRoadsRound(state),
   },
 ];
 

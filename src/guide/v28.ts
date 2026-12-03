@@ -1,5 +1,6 @@
 // Guide chapters for the v28 mechanics (docs/design/civ-mechanics-v28.md). v28 is opt-in on the new-game menu (玩法版本); every rule
 // here applies only to such games.
+import { ROAD_RULES } from '../core/roads.ts';
 import { STANCE_RULES } from '../core/stances.ts';
 import type { GuideSection } from './sections.ts';
 
@@ -14,4 +15,12 @@ export const V28_SECTIONS: readonly GuideSection[] = [
       <li><strong>休眠</strong>（<kbd>Z</kbd>）：不再排进待命单位，直到你选中它按「唤醒」。</li>
     </ul>
     <p>对单位下任何其他命令（移动、攻击、改良……）都会取消它的长期命令。地图上单位徽章顶部的小标记：盾牌（圆点是驻守了几回合）、眼睛、Zz。AI 也会让守城和守山地森林的宝可梦驻守。</p>` },
+  { id: 'v28-roads', group: '世界', title: '道路', badge: 'v28 实验', html: `
+    <p>v28 对局里，<strong>商队</strong>走过的陆地格会留下道路；开通商路时，两座城市之间最省力的陆路会整条铺上道路。道路属于铺路的文明，城市格本身也算道路。</p>
+    <ul>
+      <li>从道路（或城市）走到相邻的道路（或城市），地形消耗减半，向下取整，至少 1：森林、山地、雪地 2 → 1，丘陵森林 3 → 1。草原和沙漠本来就是 1，幽灵系处处都是 1，不受影响。</li>
+      <li><strong>1 级道路</strong>过河仍加 1；铺路的文明进入第二世代后，回合结束时它的道路全部升为 <strong>2 级</strong>，过河不再加罚。</li>
+      <li>交战时，敌方宝可梦站在对方领地内、没有完好改良的道路格上，可以「掠夺」拆掉这段道路，得 ${ROAD_RULES.pillageGold} 金币。</li>
+      <li>道路是地图特征：自己的道路始终知道，别人的道路在视野里看得见，离开视野后按最后看见的样子记在纸上（墨线虚线）。移动范围和「前往」路线都按你知道的道路计算，AI 也一样。</li>
+    </ul>` },
 ];

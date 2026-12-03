@@ -423,6 +423,31 @@ function drawSelection(d: Ctx, frame: AnimationFrame) {
     g.setLineDash([5, 3]); g.strokeStyle = '#C6A4FF'; g.lineWidth = 2.2; g.stroke(); g.setLineDash([]);
   }
 }
+/**
+ * v28 §1-B: roads as trodden dirt lines from the tile centre towards each neighbouring road or city (level 2 with stone edges);
+ * a remembered road is a firm ink dash on the chart. A lone road tile is a short track mark.
+ */
+function drawRoads(d: Ctx) {
+  const { context: g, centers, radius, scene, squash } = d;
+  if (!scene.roads?.length) return;
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const road of scene.roads) {
+    const p = centers[road.index];
+    if (!d.onscreen(p)) continue;
+    const links = road.links.length ? road.links : [0, 3];
+    const ends = links.map(direction => { const angle = DIRECTION_ANGLES[direction]; return { x: p.x + Math.cos(angle) * radius * .87, y: p.y + Math.sin(angle) * radius * .87 * squash }; });
+    const trace = () => { g.beginPath(); for (const end of ends) { g.moveTo(p.x, p.y); g.lineTo(end.x, end.y); } };
+    if (road.memory) {
+      trace(); g.setLineDash([radius * .16, radius * .12]); g.strokeStyle = 'rgba(74,48,26,.78)'; g.lineWidth = Math.max(1.2, radius * .07); g.stroke(); g.setLineDash([]);
+      continue;
+    }
+    if (road.tier >= 2) { trace(); g.strokeStyle = 'rgba(70,62,52,.8)'; g.lineWidth = Math.max(3, radius * .26); g.stroke(); }
+    trace(); g.strokeStyle = road.tier >= 2 ? '#B9AC93' : 'rgba(139,101,62,.88)'; g.lineWidth = Math.max(2, radius * (road.tier >= 2 ? .18 : .16)); g.stroke();
+    trace(); g.strokeStyle = road.tier >= 2 ? 'rgba(232,224,204,.6)' : 'rgba(214,180,128,.55)'; g.lineWidth = Math.max(1, radius * .05);
+    g.setLineDash(road.tier >= 2 ? [radius * .1, radius * .08] : []); g.stroke(); g.setLineDash([]);
+  }
+  g.restore();
+}
 /** Improvements as small parchment plates with their icon; districts as a tinted square with a large seal in the district colour. */
 function drawPlates(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d;
@@ -608,6 +633,8 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       // Sight changes fade in: over tiles just explored the cloud, over tiles just come into sight the parchment, fading out.
       if (frame.reveal?.length) drawRevealFades(context, scene, frame.reveal, copies.map(copy => copy.centers), onscreen, radius, squash);
       // Reused pixel-icon layers keep their crisp (unsmoothed) scaling.
+      context.imageSmoothingEnabled = true;
+      for (const item of all) drawRoads(item);
       context.imageSmoothingEnabled = false;
       const far = camera.zoom < FAR_ZOOM;
       if (!far) {

@@ -2,6 +2,7 @@ import { candyGold, classTrainingBlocker, viewBadges } from '../core/unit-classe
 import { usesBuilders } from '../core/improvements.ts';
 import { pickBuilderEscort, pickEscort, traderPlan, wantsTrader } from './network-plan.ts';
 import { viewPillage } from '../core/pillage.ts';
+import { ROAD_RULES } from '../core/roads.ts';
 import { itemBallTargets, legendTraceTargets, planLegendWonder } from './legend-plan.ts';
 import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
 import { classTrainingBonus, nemesisTrainingBonus, rosterEvolution, typeCounterBonus } from './roster-plan.ts';
@@ -444,7 +445,8 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
       }
       // v23: pillage an enemy improvement the unit already stands on (attacks score higher and win).
       const pillage = viewPillage(view, unit.id);
-      if (pillage) add({ type: 'PillageImprovement', unitId: unit.id }, 'military', 180 + Math.floor(pillage.reward.amount / 5), unit.id, pillage.tileIndex);
+      // v28 §1-B: tearing up an enemy road scores below pillaging an improvement.
+      if (pillage) add({ type: 'PillageImprovement', unitId: unit.id }, 'military', pillage.kind === 'road' ? ROAD_RULES.pillageScore : 180 + Math.floor(pillage.reward.amount / 5), unit.id, pillage.tileIndex);
       for (const city of view.cities) if (city.ownerId !== actorId && canSiege(view, city.ownerId, ai)) {
         const preview = query.attack(view, unit.id, { kind: 'city', id: city.id }, content);
         if (preview.ok) add({ type: 'Attack', unitId: unit.id, target: { kind: 'city', id: city.id } }, 'military', 300 + preview.damage.min - preview.counter.damage + (eraCampaign?.target.id === city.id ? 200 : 0), unit.id, city.id);

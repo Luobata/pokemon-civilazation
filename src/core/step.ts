@@ -5,6 +5,8 @@ import { applyDiplomacyAction, expirePeaceProposals, validateDiplomacyAction } f
 import { finishGame } from './victory.ts';
 import { applyCombatAction, validateCombatAction } from './combat.ts';
 import { resolveRecovery } from './recovery.ts';
+import { layTraderRoad, roadLookup } from './roads.ts';
+import type { RoadLookup } from './roads.ts';
 import { clearStanceAfter } from './stances.ts';
 import { resolveWild } from './wild.ts';
 import { isMapUnit } from './model.ts';
@@ -58,13 +60,16 @@ export function step(state: GameState, command: Command, content: Content = cont
   const action = command.action;
   const events: EventPayload[] = [];
   let path: { q: number; r: number }[] | undefined;
+  let moveRoads: RoadLookup | undefined;
   if (action.type === 'Move') {
     const unit = state.units[action.unitId];
     // Same response for absent units and other owners: no existence oracle.
     if (!unit || unit.ownerId !== command.actorId || !isMapUnit(unit)) return { ok: false, reason: 'unit-unavailable' };
     if (!unit.actionLeft) return { ok: false, reason: 'no-action' };
     const target = hexToIndex(action.to, state.map);
-    const planned = target === null ? undefined : reachablePaths(observeForMove(state, command.actorId, content), unit.id, content)[target];
+    const moveView = observeForMove(state, command.actorId, content);
+    moveRoads = roadLookup(moveView);
+    const planned = target === null ? undefined : reachablePaths(moveView, unit.id, content)[target];
     if (!planned) return { ok: false, reason: 'unreachable' };
     path = [planned[0]];
     const access = waterAccess(state.players[command.actorId], content), harbors = harborTiles(state.map, Object.values(state.cities), command.actorId, content);
@@ -117,12 +122,14 @@ export function step(state: GameState, command: Command, content: Content = cont
       const view = observeForMove(next, command.actorId, content);
       const budget = movementBudget(view, moving, content);
       const spent = (moving.movesSpent ?? 0) + pathCost(moving, state.map, path, content,
-        { budget, spent: moving.movesSpent ?? 0, harbors: harborTiles(state.map, Object.values(state.cities), command.actorId, content) });
+        { budget, spent: moving.movesSpent ?? 0, harbors: harborTiles(state.map, Object.values(state.cities), command.actorId, content) }, moveRoads);
       const stopped = usesTactics(view) && inZoc(moving.position, zocTiles(moving, view.units, view.diplomacy, content), view.map);
       moving.movesSpent = spent;
       if (stopped || spent >= budget) moving.actionLeft = 0;
     } else next.units[action.unitId].actionLeft = 0;
     events.push({ type: 'Moved', unitId: action.unitId, path });
+    // v28 §1-B: a trader leaves its road behind (no-op without roads).
+    layTraderRoad(next, moving, path);
   } else if (action.type === 'EndTurn') {
     events.push(...expirePeaceProposals(next, command.actorId));
     const nextIndex = (state.turnOrder.indexOf(state.activePlayerId) + 1) % state.turnOrder.length;
