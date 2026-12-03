@@ -35,6 +35,7 @@ import { landRule } from './reach.ts';
 import { initializeResearchTasks, recordResearchTasks } from './research-tasks.ts';
 import { applyRivalDuelAction, isRivalDuelAction, validateRivalDuelAction } from './rival-duels.ts';
 import { initializeRivals, recordRivals, resolveRivalRound } from './rivals.ts';
+import { applyStanceAction, isStanceAction, resolveStanceRound, validateStanceAction } from './stances.ts';
 import { initializeVictoryWatch, resolveVictoryWatchRound } from './victory-watch.ts';
 import { initializeWildEncounters } from './wild-encounters.ts';
 import { applyWorldAction, initializeWorld, isWorldAction, resolveWorldRound, updateWorldRecords, validateWorldAction } from './world-systems.ts';
@@ -258,6 +259,12 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
   {
     id: 'openingGift', recordOrder: 82, recordMode: 'base-only',
     record: (before, after, _command, events, content) => recordOpeningGift(before, after, events, content),
+  },
+  // v28 (docs/design/civ-mechanics-v28.md): no state of their own in v27 games; the round step returns at once there.
+  {
+    id: 'stances', roundOrder: 21,
+    action: actionHandler(isStanceAction, (s, a, act, c) => validateStanceAction(s, a, act, c), (s, a, act, c) => applyStanceAction(s, a, act, c)),
+    resolveRound: (state, content) => resolveStanceRound(state, content),
   },
 ];
 

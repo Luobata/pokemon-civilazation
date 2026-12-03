@@ -61,7 +61,8 @@ function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number, fill
 /** One unit as a medallion flag. `p` is the tile centre (or an animated position). */
 type MedallionMarks = { spent?: boolean; hostile?: boolean; enraged?: boolean; status?: string; rank?: number; promotable?: boolean; hp?: { current: number; max: number };
   /** v27 ⑤: a Max raid boss (halo behind the medallion, shield pips over it, HP arc in the phase colour). */
-  max?: SceneUnit['max']; /** v27 ②: an exhausted wild Pokémon (grey sprite, sweat-drop mark). */ exhausted?: boolean };
+  max?: SceneUnit['max']; /** v27 ②: an exhausted wild Pokémon (grey sprite, sweat-drop mark). */ exhausted?: boolean;
+  /** v28 §1-A: standing order mark above the medallion. */ stance?: SceneUnit['stance']; dug?: number };
 /** v27 ⑤ on the medallion: a red-pink Dynamax halo (stacked translucent rings, no shadowBlur; purple-tinged in phase two). */
 function maxHalo(g: CanvasRenderingContext2D, c: Point, m: number, phase: 1 | 2) {
   g.save();
@@ -134,6 +135,28 @@ function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks =
     g.strokeStyle = o.max ? (o.max.phase === 2 ? MAX_COLORS.phaseTwo : MAX_COLORS.pink) : share * 2 < 1 ? '#E0604F' : '#7FD08A'; g.lineWidth = Math.max(2, m * .13); g.stroke();
   }
   if (o.max) maxPips(g, c, m, o.max);
+  if (o.stance) stanceMark(g, c, m, o.stance, o.dug ?? 0);
+}
+/** v28 §1-A: a small mark on the medallion's crown — a brass shield with one pip per round dug in, an open eye, or "Zz". */
+function stanceMark(g: CanvasRenderingContext2D, c: Point, m: number, stance: NonNullable<SceneUnit['stance']>, dug: number) {
+  const x = c.x, y = c.y - m * 1.16, s = Math.max(6, m * .42);
+  g.save();
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  if (stance === 'fortify') {
+    g.beginPath(); g.moveTo(x - s * .8, y - s * .7); g.lineTo(x + s * .8, y - s * .7); g.lineTo(x + s * .8, y); g.quadraticCurveTo(x + s * .7, y + s * .75, x, y + s); g.quadraticCurveTo(x - s * .7, y + s * .75, x - s * .8, y); g.closePath();
+    g.fillStyle = dug ? '#D7AE58' : '#8C7650'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = Math.max(1.2, s * .18); g.stroke();
+    for (let k = 0; k < dug; k++) { g.beginPath(); g.arc(x + (k - (dug - 1) / 2) * s * .55, y - s * .08, Math.max(1.2, s * .17), 0, Math.PI * 2); g.fillStyle = OUTLINE; g.fill(); }
+  } else if (stance === 'alert') {
+    disc(g, x, y, s * .95, '#E7C35A', '');
+    g.beginPath(); g.moveTo(x - s * .62, y); g.quadraticCurveTo(x, y - s * .55, x + s * .62, y); g.quadraticCurveTo(x, y + s * .55, x - s * .62, y); g.closePath();
+    g.fillStyle = '#FFF8E6'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = Math.max(1, s * .14); g.stroke();
+    g.beginPath(); g.arc(x, y, s * .2, 0, Math.PI * 2); g.fillStyle = OUTLINE; g.fill();
+  } else {
+    g.font = `800 ${Math.round(s * 1.15)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = Math.max(2, s * .3); g.strokeStyle = 'rgba(24,14,6,.85)'; g.strokeText('Zz', x, y);
+    g.fillStyle = '#E8E2FF'; g.fillText('Zz', x, y);
+  }
+  g.restore();
 }
 /** The boss medallion is larger (the flat map draws the boss at 1.5×). */
 const MAX_MEDALLION_SCALE = 1.35;
@@ -144,8 +167,8 @@ function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
   const drawItem = (item: SceneUnit) => {
     const shared = item.unit.kind !== 'pokemon' && pokemonTiles.has(item.index), base = centers[item.index];
     const p = shared ? { x: base.x + radius * .62, y: base.y + radius * .3 } : base;
-    medallion(d, item.unit, p, { spent: item.actionLeft === 0, hostile: item.hostile, enraged: item.enraged, status: item.status, rank: item.rank, promotable: item.promotable, hp: item.hp,
-      max: item.max, exhausted: item.exhausted }, shared ? .6 : item.max ? MAX_MEDALLION_SCALE : 1);
+    medallion(d, item.unit, p, { spent: item.actionLeft === 0 && !item.stance, hostile: item.hostile, enraged: item.enraged, status: item.status, rank: item.rank, promotable: item.promotable, hp: item.hp,
+      max: item.max, exhausted: item.exhausted, stance: item.stance, dug: item.dug }, shared ? .6 : item.max ? MAX_MEDALLION_SCALE : 1);
   };
   // Back to front, so a nearer flag overlaps the one behind it.
   for (const item of [...scene.units].sort((a, b) => a.index - b.index)) if (!posed.has(item.unit.id)) drawItem(item);

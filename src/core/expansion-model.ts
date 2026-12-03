@@ -19,6 +19,7 @@ import type { CityNetworkAction, CityNetworkEvent, CityNetworkState, CityNetwork
 import type { OpeningEvent, OpeningState, OpeningView } from './opening.ts';
 import type { DedicationAction, DedicationEvent } from './dedications.ts';
 import type { PillageAction, PillageEvent } from './pillage.ts';
+import type { StanceAction } from './stances.ts';
 import type { LandmarkEvent, LandmarkState, LandmarkView } from './landmarks.ts';
 import type { GymCircuitAction, GymCircuitEvent, GymCircuitState, GymCircuitView } from './gym-circuit.ts';
 import type { RivalEvent, RivalState, RivalView } from './rivals.ts';
@@ -91,7 +92,7 @@ export type ExpansionView = { version: 1; world: WorldView; civilization: Civili
   goldSinks?: GoldSinkView; contestSeasons?: ContestSeasonView; raids?: RaidView; victoryWatch?: VictoryWatchView;
   wildEncounters?: WildEncounterView; cityProjects?: CityProjectView };
 export type ExpansionAction = WorldAction | CivilizationAction | LeaderAction | ImprovementAction | PolicyAction | EssenceAction | EraAbilityAction | BondAction | RareBerryAction | ContestAction | FaithAction | PromotionAction | CityNetworkAction | DedicationAction | PillageAction | GymCircuitAction
-  | GoldSinkAction | ContestSeasonAction | RivalDuelAction | MaxRaidAction;
+  | GoldSinkAction | ContestSeasonAction | RivalDuelAction | MaxRaidAction | StanceAction;
 export type ExpansionEvent = WorldEvent | CivilizationEvent | LeaderEvent | ImprovementEvent | DiscoveryEvent | PolicyEvent | EssenceEvent | EraAbilityEvent | BondEvent | RareBerryEvent | ContestEvent | FaithEvent | EraHonorEvent | PromotionEvent | LegendEvent | CityNetworkEvent | OpeningEvent | DedicationEvent | PillageEvent
   | LandmarkEvent | GymCircuitEvent | RivalEvent | ResearchTaskEvent
   | GoldSinkEvent | ContestSeasonEvent | RaidEvent | RivalDuelEvent | LegendRaceEvent | OpeningGiftEvent | VictoryWatchEvent

@@ -15,6 +15,8 @@ import type { Command, MapUnit, PlayerView, ProductionItem } from '../core/model
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
 import { workRadius } from '../core/city.ts';
 import { sightFrom } from '../core/vision-query.ts';
+import { usesV28 } from '../core/v28.ts';
+import { shouldFortify } from './stance-plan.ts';
 import { GAME_CONTENT, unitDefinition, contentForView } from '../content/units.ts';
 import type { BallId, BuildingId, TechId } from '../content/economy.ts';
 import { knownCities, RULE_QUERIES } from './query.ts';
@@ -570,6 +572,12 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
       if (gain > 0 && (!boarding || crowded)) add(action, 'explore', gain, unit.id, index);
       if (homes.length) { const home = nearestTravel(view, unit, to, homes); if (home < homeBefore) add(action, 'explore', 60 - home, unit.id, index); }
     }
+  }
+  // v28 §1-A: units left without any candidate dig in where that pays (same priority as ending the turn, just ahead of it).
+  if (usesV28(view)) for (const unit of view.units) {
+    if (unit.ownerId !== actorId || !shouldFortify(view, unit, warEnemies)) continue;
+    if ([...candidates.values()].some(group => group.some(candidate => candidate.ownId === unit.id))) continue;
+    add({ type: 'SetStance', unitId: unit.id, stance: 'fortify' }, 'end', 1, unit.id);
   }
   add({ type: 'EndTurn' }, 'end');
   const priority = strategy.priorities;

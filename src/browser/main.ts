@@ -420,7 +420,7 @@ function controls() {
     : `<li>${ui.activityLog.length ? '本段时间没有重要事件' : '暂无动态'}</li>`;
   if (disabled) for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#economy button, #economy input, #economy select')) element.disabled = true;
   for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#controls button, #controls input, #controls select, #dev-drawer button, #dev-drawer input, #skip')) {
-    const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression, #vision-occlusion');
+    const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression, #vision-occlusion, #gameplay-version');
     const transition = pendingPeace && !ended && (newGameSetting || ['new-game', 'load-game', 'import-save', 'replay', 'resume'].includes(element.id));
     const storage = ['load-game', 'export-save', 'import-save'].includes(element.id);
     element.disabled = element.id === 'skip' ? !busy()
@@ -566,12 +566,12 @@ function advanceToNextUnit(action: Command['action']) {
   const current = view.units.find(unit => unit.id === ui.selected);
   if (current?.actionLeft) return;
   const origin = current?.position;
-  const next = view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft && unit.id !== ui.selected && !goToOrders.has(unit.id))
+  const next = view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft && !unit.stance && unit.id !== ui.selected && !goToOrders.has(unit.id))
     .sort((a, b) => (origin ? hexDistance(origin, a.position, view.map) - hexDistance(origin, b.position, view.map) : 0) || a.id - b.id)[0];
   if (!next) return;
   selectUnit(next.id, false);
   ui.deferredFocus = next.position;
-  ui.notice = `下一个待命单位：${next.kind === 'pokemon' ? contentForView(view).species[next.speciesId].name : '开拓队'}（还有 ${view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft).length} 个单位待命）`;
+  ui.notice = `下一个待命单位：${next.kind === 'pokemon' ? contentForView(view).species[next.speciesId].name : '开拓队'}（还有 ${idleUnitIds(view).length} 个单位待命）`;
 }
 
 function updateCombatCard(view: PlayerView) {
@@ -605,9 +605,12 @@ function confirmDistrictPlacement() {
   issue(result.action, `设施区已加入城市 ${result.cityId} 队列；格子已预订。`);
 }
 
+/** `?gameplay=` wins (tests, links); otherwise the new-game menu's 玩法版本 (default v27; v28 is the opt-in rules set). */
 function requestedGameplayVersion(): GameplayVersion {
   const value = Number(new URLSearchParams(location.search).get('gameplay'));
-  return isGameplayVersion(value) && value >= 1 ? value : LATEST_GAMEPLAY_VERSION;
+  if (isGameplayVersion(value)) return value;
+  const chosen = Number(document.querySelector<HTMLSelectElement>('#gameplay-version')?.value);
+  return isGameplayVersion(chosen) ? chosen : LATEST_GAMEPLAY_VERSION;
 }
 
 document.querySelector<HTMLElement>('#opening-goals')?.addEventListener('click', event => {

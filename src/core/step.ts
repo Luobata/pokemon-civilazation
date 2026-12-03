@@ -5,6 +5,7 @@ import { applyDiplomacyAction, expirePeaceProposals, validateDiplomacyAction } f
 import { finishGame } from './victory.ts';
 import { applyCombatAction, validateCombatAction } from './combat.ts';
 import { resolveRecovery } from './recovery.ts';
+import { clearStanceAfter } from './stances.ts';
 import { resolveWild } from './wild.ts';
 import { isMapUnit } from './model.ts';
 import { applyEconomyAction, validateEconomyAction } from './economy-commands.ts';
@@ -34,6 +35,7 @@ const KNOWLEDGE_INVARIANT_ACTIONS = new Set<string>([
   'BuildContestHall', 'HoldContest', 'EnterContest', 'GiftBerry',
   'FoundFaith', 'SpreadFaith', 'PromoteUnit',
   'RushProduction', 'SpecialTraining', 'TeachMove', 'RaidDynamax',
+  'SetStance',
 ]);
 
 function knowledgeCurrentForRound(state: GameState): boolean {
@@ -145,6 +147,8 @@ export function step(state: GameState, command: Command, content: Content = cont
   else if (action.type === 'DeclareWar' || action.type === 'MakePeace' || action.type === 'RespondPeace') events.push(...applyDiplomacyAction(next, command.actorId, action));
   else if (isExpansionAction(action)) events.push(...applyExpansionAction(next, command.actorId, action, content));
   else if (action.type !== 'Move' && action.type !== 'EndTurn') events.push(...applyEconomyAction(next, command.actorId, action, content));
+  // v28 §1-A: any other order to a unit ends its standing order (no-op before v28).
+  clearStanceAfter(next, command.actorId, action);
   next.commandSeq++;
   // Removal observed before the transaction must clear memory even when losing
   // that unit also removes the observer's last vision source (D19).

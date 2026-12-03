@@ -33,7 +33,8 @@ export class ReviewedUnits {
 /** Playtest 2026-11 B2: a civilian's role (units from before v20 roles are settlers, as in the unit bar). */
 const civilianRole = (unit: MapUnit) => unit.kind !== 'logistics' ? null : unit.role === 'builder' || unit.role === 'trader' ? unit.role : 'settler';
 export const idleCityIds = (view: PlayerView): number[] => view.economy.cities.filter(city => city.queue.length === 0).map(city => city.id).sort((a, b) => a - b);
-export const idleUnitIds = (view: PlayerView): number[] => view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft).map(unit => unit.id).sort((a, b) => a - b);
+/** Own units waiting for orders (v28: not those on a standing order — fortify, alert, sleep). */
+export const idleUnitIds = (view: PlayerView): number[] => view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft && !unit.stance).map(unit => unit.id).sort((a, b) => a - b);
 /** The id after (step 1) or before (step −1) `current` in a sorted id list, wrapping around. */
 export function cycleId(ids: readonly number[], current: number | null, step: 1 | -1 = 1): number | null {
   if (!ids.length) return null;

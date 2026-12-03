@@ -15,7 +15,9 @@ import { stoneEvolutionsFor } from '../content/roster.ts';
 import { EVOLUTION_BLOCKER_TEXT, evolutionBlocker, evolutionOptions, playerGeneration, tileBiome } from '../core/roster.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
 import { hexDistance, hexToIndex } from '../core/hex.ts';
-import type { Command, MapUnit, PlayerView } from '../core/model.ts';
+import type { Command, MapUnit, PlayerView, UnitStance } from '../core/model.ts';
+import { fortifyPercent } from '../core/stances.ts';
+import { usesV28 } from '../core/v28.ts';
 import { actionTargets } from './action-targets.ts';
 import { viewGymBlocksCity } from '../core/gym-circuit.ts';
 import type { ActionMode } from './unit-panel.ts';
@@ -129,7 +131,8 @@ type BarAction = {
 };
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Hotkeys of the bar (lower-case `event.key`; Space is ' '). Chosen to avoid C (city), F (fit), R/T, Y, Enter, Esc, +/−. */
-export const UNIT_BAR_HOTKEYS = { move: 'm', goTo: 'w', cancelGoTo: 'backspace', attack: 'a', capture: 'q', evolve: 'e', found: 'b', improve: 'i', pillage: 'p', repair: 'x', gym: 'g', duel: 'd', skip: ' ' } as const;
+export const UNIT_BAR_HOTKEYS = { move: 'm', goTo: 'w', cancelGoTo: 'backspace', attack: 'a', capture: 'q', evolve: 'e', found: 'b', improve: 'i', pillage: 'p', repair: 'x', gym: 'g', duel: 'd', skip: ' ',
+  fortify: 'h', alert: 'v', sleep: 'z' } as const;
 
 type ImproveOption = { tileIndex: number; kind: ImprovementId; label: string };
 function barActions(view: PlayerView, unit: MapUnit, mode: ActionMode, lock: string | null, goTo: UnitBarGoTo | null): { actions: BarAction[]; options: ImproveOption[] } {
@@ -247,7 +250,27 @@ function barActions(view: PlayerView, unit: MapUnit, mode: ActionMode, lock: str
       detail: `${duel.goTo === null ? '单打接力：带与在场劲敌同样多的宝可梦，选切磋（一半奖励，劲敌不走）或真剑（全额奖励，输了付奖金）。\n' : ''}${duel.detail}`,
     });
   }
-  const others = view.units.some(other => other.ownerId === view.playerId && other.actionLeft && other.id !== unit.id);
+  // v28 §1-A: standing orders. The active one shows pressed; pressing it again wakes the unit.
+  if (usesV28(view)) {
+    const fortify = fortifyPercent(unit);
+    const stances = [
+      { stance: 'fortify', kit: 'shield', label: '驻守', hotkey: 'H', key: UNIT_BAR_HOTKEYS.fortify,
+        reason: unit.stance === 'fortify' ? lock : blocked(unit.kind === 'pokemon' ? null : '只有宝可梦可以驻守。'),
+        detail: unit.stance === 'fortify' ? `驻守中：被攻击时防御 +${fortify}%${fortify < 30 ? `（下回合起 +${fortify ? 30 : 15}%）` : ''}。按一下取消。`
+          : '原地驻守，结束本回合。下回合起被攻击时防御 +15%，第 2 回合起 +30%；移动、攻击或下其他命令后取消。不再排进待命单位。' },
+      { stance: 'alert', kit: 'alarm', label: '警戒', hotkey: 'V', key: UNIT_BAR_HOTKEYS.alert, reason: lock,
+        detail: unit.stance === 'alert' ? '警戒中：视野里出现交战方单位或暴走宝可梦时自动醒来。按一下取消。' : '原地警戒：不再排进待命单位，直到视野里出现交战方单位或暴走宝可梦。' },
+      { stance: 'sleep', kit: 'moon', label: '休眠', hotkey: 'Z', key: UNIT_BAR_HOTKEYS.sleep, reason: lock,
+        detail: unit.stance === 'sleep' ? '休眠中：不会自己醒来。按一下唤醒。' : '休眠：不再排进待命单位，直到你手动唤醒（选中它按「唤醒」或下任何命令）。' },
+    ] as const;
+    const names = { fortify: '驻守', alert: '警戒', sleep: '休眠' } as const;
+    for (const item of stances) {
+      const active = unit.stance === item.stance;
+      actions.push({ id: `stance-${item.stance}`, action: 'stance', kit: item.kit, label: active ? '唤醒' : item.label, hotkey: item.hotkey, key: item.key,
+        title: active ? `取消${names[item.stance]}（唤醒）` : item.label, reason: item.reason, selected: active, data: active ? 'none' : item.stance, detail: item.detail });
+    }
+  }
+  const others = view.units.some(other => other.ownerId === view.playerId && other.actionLeft && !other.stance && other.id !== unit.id);
   actions.push({
     id: 'skip-unit', action: 'skip', icon: 'skip', label: '跳过', hotkey: '空格', key: UNIT_BAR_HOTKEYS.skip,
     title: '跳过 · 下一个单位', reason: others ? null : '没有其他待命单位。', detail: '本单位保持待命，选中下一个待命单位。',
@@ -317,6 +340,7 @@ function run(button: HTMLButtonElement) {
     case 'goto': callbacks.goTo?.(); return;
     case 'cancel-goto': callbacks.cancelGoTo?.(); return;
     case 'skip': callbacks.skip(); return;
+    case 'stance': if (current.unitId !== null && button.dataset.species) callbacks.order?.({ type: 'SetStance', unitId: current.unitId, stance: button.dataset.species as UnitStance | 'none' }); return;
   }
 }
 

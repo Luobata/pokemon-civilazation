@@ -72,6 +72,8 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/notification-rail.ts', 'src/browser/notifications.ts', 'src/browser/turn-button.ts'], specs: NOTICES, why: 'turn flow and notifications' },
   { files: ['src/browser/ui-icons.ts', 'src/browser/effect-icons.ts', 'src/browser/ui-tip.ts'], specs: ['ui-icons.spec.ts', 'ui-painted.spec.ts', 'tile-info.spec.ts'],
     why: 'icons and tooltips' },
+  // docs/design/civ-mechanics-v28.md: the v28 mechanics (rules, AI and their page).
+  { files: ['src/core/v28.ts', 'src/core/stances.ts', 'src/ai/stance-plan.ts', 'src/guide/v28.ts'], specs: ['v28-*.spec.ts'], why: 'v28 mechanics' },
   { files: ['src/browser/audit.ts', 'src/audit/**', 'audit.html', 'src/audit.css'], specs: ['audit.spec.ts'], why: 'audit page' },
   { files: ['src/browser/editor.ts', 'src/editor/**', 'editor.html', 'src/editor.css'], specs: ['entrypoints.spec.ts', 'expansion.spec.ts'], why: 'editor page' },
   { files: ['src/browser/multiplayer.ts', 'src/network/**', 'server/**', 'multiplayer.html', 'src/multiplayer.css'], specs: [...NETWORK, 'mobile-client.spec.ts'], why: 'multiplayer page and server' },

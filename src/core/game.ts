@@ -43,7 +43,7 @@ export function createGame(rawSetup: GameSetup, content?: Content): GameState {
     ...clonePlain(rawSetup),
     expansionVersion: 1,
     eraProgression: rawSetup.eraProgression ?? 'simple-v1',
-    gameplayVersion: LATEST_GAMEPLAY_VERSION,
+    gameplayVersion: rawSetup.gameplayVersion ?? LATEST_GAMEPLAY_VERSION,
   };
   const activeContent = content ?? contentFor(setup);
   const generated = generateWorldMap({

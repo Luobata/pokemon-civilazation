@@ -51,6 +51,8 @@ export function expansionActionFields(content: Content = GAME_CONTENT): Record<E
   ChallengeRival: { unitIds: 'ids', stake: ['spar', 'serious'] },
   // v27 ⑤ (pace-v27 §6.1): the den Dynamax.
   RaidDynamax: { unitId: 'id' },
+  // v28 (docs/design/civ-mechanics-v28.md): each module refuses its commands before v28.
+  SetStance: { unitId: 'id', stance: ['fortify', 'alert', 'sleep', 'none'] },
   };
 }
 export const EXPANSION_ACTION_FIELDS: Record<ExpansionAction['type'], Fields> = expansionActionFields();

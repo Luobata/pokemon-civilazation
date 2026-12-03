@@ -19,7 +19,7 @@ import { contentForView } from '../../content/units.ts';
 import type { DistrictSite } from '../../core/districts.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../core/hex.ts';
 import type { Hex } from '../../core/hex.ts';
-import type { PlayerView } from '../../core/model.ts';
+import type { PlayerView, UnitStance } from '../../core/model.ts';
 import { maxCityHp, workRadius } from '../../core/city.ts';
 import { maxUnitHp } from '../../core/unit.ts';
 import { hexToWorld, mapTilt } from '../camera.ts';
@@ -78,7 +78,9 @@ export type SceneUnit = { key: string; unit: UnitMarkIdentity; index: number; wo
   /** v27 ②: an exhausted wild Pokémon (public unit state): drawn grey with the `exhausted` mark. */
   exhausted?: true;
   /** v27 ⑤: a Max raid boss (red-pink aura, 1.5× size, shield pips; `phase` 2 turns its HP bar purple). Absent before v27. */
-  max?: { shields: number; shieldMax: number; phase: 1 | 2 } };
+  max?: { shields: number; shieldMax: number; phase: 1 | 2 };
+  /** v28 §1-A: the unit's standing order (public, like a fortification on the map) and, fortified, how deep it is dug in (1–2). */
+  stance?: UnitStance; dug?: number };
 export type SceneGoTo = { path: readonly number[]; stops: readonly { index: number; turn: number }[]; preview: boolean };
 export type SceneYield = { index: number; yields: Yield; workable: boolean; inFocus: boolean };
 export type SceneWeather = { key: string; color: string; mark: string; tiles: number[]; center: number | null };
@@ -274,7 +276,8 @@ export function buildScene(input: MapRenderInput): MapScene {
       ...(unit.ownerId === view.playerId && pendingPromotions(promotion) ? { promotable: true } : {}),
       ...(unit.hp < maxHp ? { hp: { current: Math.max(0, unit.hp), max: maxHp } } : {}),
       ...(unit.ownerId === null && isExhausted(unit, view.round) ? { exhausted: true as const } : {}),
-      ...(boss ? { max: boss, hp: { current: Math.max(0, unit.hp), max: raid!.maxHp } } : {}) };
+      ...(boss ? { max: boss, hp: { current: Math.max(0, unit.hp), max: raid!.maxHp } } : {}),
+      ...(unit.stance ? { stance: unit.stance, ...(unit.fortifiedRounds ? { dug: unit.fortifiedRounds } : {}) } : {}) };
   });
 
   const mode = input.actionMode ?? null;

@@ -1,4 +1,5 @@
 import { captureNote } from './encounter-ui.ts';
+import { stanceText } from '../core/stances.ts';
 import { isEmbarked } from '../core/terrain.ts';
 import { strengthMarkup } from './strength-panel.ts';
 import { captureBlocker, evolutionState, foundingReason } from './unit-action-bar.ts';
@@ -65,8 +66,9 @@ type Callbacks = {
 function actionPointLabel(view: PlayerView, unit: MapUnit, content: Content): string {
   // v24 A2: a land unit carried on water.
   const embarked = isEmbarked(unit, view.map, content) ? ' · 乘浪中：防守 −10，不能攻击' : '';
-  return actionPoints(view, unit, content) + embarked;
+  return (unit.stance ? stanceText(unit) : actionPoints(view, unit, content)) + embarked;
 }
+
 function actionPoints(view: PlayerView, unit: MapUnit, content: Content): string {
   if (!usesMovementPoints(view)) return `行动点 ${unit.actionLeft}`;
   if (!unit.actionLeft) return '本轮已行动';

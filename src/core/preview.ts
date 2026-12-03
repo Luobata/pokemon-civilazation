@@ -1,3 +1,4 @@
+import { fortifyFactors } from './stances.ts';
 import { encounterCaptureChance, isExhausted, viewFirstBallUsed } from './wild-encounters.ts';
 import { wallBonus } from './opening.ts';
 import { viewResearchCaptureBonus } from './research-tasks.ts';
@@ -72,7 +73,7 @@ export function previewAttack(view: PlayerView, unitId: number, target: CombatTa
       eraDefense: eraDefenseMultiplier(era, defendingUnit), zealot: viewZealotMultiplier(view, unit.position),
       assault: promotionStrikeMultiplier(view, unit.id, -1, false), bulwark: promotionStrikeMultiplier(view, -1, defendingUnit.id, false),
       classCounter: classCounterPermille(view, unit, defendingUnit, content), affinity: affinityPermille(view, unit, content),
-    }), teraTypes(era, defendingUnit.id), unitStrikeTerrain(view.map, unit, defendingUnit, false, content), { attacker: 0, defender: viewRivalSpirit(view, defendingUnit.id) });
+    }), teraTypes(era, defendingUnit.id), [...unitStrikeTerrain(view.map, unit, defendingUnit, false, content), ...fortifyFactors(view, defendingUnit, false)], { attacker: 0, defender: viewRivalSpirit(view, defendingUnit.id) });
     min = strengthDamage(strength, 85, false, hp);
     max = strengthDamage(strength, 100, false, hp);
     if (canCounter) counter = strengthDamage(unitStrengthBreakdown(defendingUnit, unit, to, from, view.combat.units[defendingUnit.id].typeResearch, content, strikeFactors({

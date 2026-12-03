@@ -51,7 +51,11 @@ type UnitBase = UnitIdentity & { id: number; ownerId: number | null; actionLeft:
   /** Gameplay v18 builders only: improvements left. */
   charges?: number;
   /** Gameplay v27 wild Pokémon only (pace-v27 §3.1): exhausted through the end of this round; kept afterwards (a wild Pokémon is exhausted once). */
-  exhaustedUntilRound?: number };
+  exhaustedUntilRound?: number;
+  /** Gameplay v28 only (civ-mechanics-v28 §1-A, core/stances.ts): the unit's standing order, and the rounds it has been dug in (1–2). */
+  stance?: UnitStance; fortifiedRounds?: number };
+/** v28 standing orders: fortify (dig in), alert (wait for a hostile unit in sight), sleep (wait until woken). */
+export type UnitStance = 'fortify' | 'alert' | 'sleep';
 export type MapUnit = UnitBase & { location: 'map'; position: Hex };
 export type RecoveringUnit = UnitBase & { location: 'recovering'; cityId: number; roundsLeft: number; position: null;
   /** Gameplay v27 newbie protection (pace-v27 §3.1): returns at this percent of its max HP (absent = 25%). */

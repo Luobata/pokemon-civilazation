@@ -11,6 +11,7 @@ import { contentFor } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import type { TechId } from '../content/economy.ts';
 import { hexDistance, hexToIndex } from './hex.ts';
+import { fortifyFactors } from './stances.ts';
 import { isMapUnit } from './model.ts';
 import type { CombatAction, CombatEvent, CombatTarget, GameState, MapUnit, StepResult, KnockdownRecord, KnockdownCombatant } from './model.ts';
 import { assignNewWorkers, cityCounterAttack, cleanWork } from './city.ts';
@@ -110,7 +111,7 @@ function unitStrike(state: GameState, attacker: MapUnit, defender: MapUnit, coun
       zealot: counter ? 1000 : zealotMultiplier(state, attacker.ownerId, attacker.position),
       assault: promotionStrikeMultiplier(state, attacker.id, -1, counter), bulwark: promotionStrikeMultiplier(state, -1, defender.id, counter),
       classCounter: classCounterPermille(state, attacker, defender, content), affinity: affinityPermille(state, attacker, content) }),
-    teraTypes(era, defender.id), unitStrikeTerrain(state.map, attacker, defender, counter, content), { attacker: rivalSpirit(state, attacker.id), defender: rivalSpirit(state, defender.id) }), roll, counter, defender.hp);
+    teraTypes(era, defender.id), [...unitStrikeTerrain(state.map, attacker, defender, counter, content), ...fortifyFactors(state, defender, counter)], { attacker: rivalSpirit(state, attacker.id), defender: rivalSpirit(state, defender.id) }), roll, counter, defender.hp);
   // v27 ⑤ (pace-v27 §6): Max shields on a raid boss.
   const hit = maxRaidHit(state, attacker, defender, rawHit, content);
   if (!counter) consumeZMove(state, attacker.id);
