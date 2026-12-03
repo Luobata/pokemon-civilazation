@@ -9,8 +9,8 @@ import { hexDistance, hexToIndex, indexToHex, neighbors } from './hex.ts';
 import type { Hex } from './hex.ts';
 import type { MapUnit, PlayerView, GameState } from './model.ts';
 import { featureMoveExtra, isDeep, isLandmarkTile, isPeak, riverCrossingExtra } from './terrain.ts';
-import { roadLookup, roadStepCost } from './roads.ts';
-import type { RoadLookup } from './roads.ts';
+import { moveTerrain, terrainStepCost } from './roads.ts';
+import type { MoveTerrain } from './roads.ts';
 import type { FeatureMap } from './terrain.ts';
 import { EMBARK_TECHS } from '../content/terrain.ts';
 import { dropUnstoppable, tileShareAllowed } from './stacking.ts';
@@ -116,16 +116,16 @@ export const stepCost = (unit: UnitIdentity, biome: BiomeId, content: Content) =
  * Cost of one step from tile `from` into tile `to`: the biome cost plus the v24 hill and river-crossing costs (none before v24).
  * v28 (§1-B): with the mover's known `roads`, a road-to-road step costs half (src/core/roads.ts).
  */
-export function tileStepCost(unit: UnitIdentity, map: FeatureMap, from: number, to: number, content: Content, roads?: RoadLookup): number {
+export function tileStepCost(unit: UnitIdentity, map: FeatureMap, from: number, to: number, content: Content, roads?: MoveTerrain): number {
   const base = stepCost(unit, map.tiles[to]!, content) + featureMoveExtra(map, from, to, unit, content);
-  return roads ? roadStepCost(base, roads, from, to, riverCrossingExtra(map, from, to, unit, content)) : base;
+  return roads ? terrainStepCost(base, roads, from, to, riverCrossingExtra(map, from, to, unit, content)) : base;
 }
 /**
  * Movement points a path spends (its first entry is the start tile), starting from `spent` already used this round. An embarking or
  * landing step (v24) spends everything up to `budget`.
  */
 export function pathCost(unit: UnitIdentity, map: FeatureMap, path: readonly Hex[], content: Content,
-  embark?: { budget: number; spent: number; harbors: ReadonlySet<number> }, roads?: RoadLookup): number {
+  embark?: { budget: number; spent: number; harbors: ReadonlySet<number> }, roads?: MoveTerrain): number {
   let total = embark?.spent ?? 0;
   for (let k = 1; k < path.length; k++) {
     const from = hexToIndex(path[k - 1], map)!, to = hexToIndex(path[k], map)!;
@@ -157,7 +157,7 @@ export function reachablePaths(view: PlayerView, unitId: number,
   const zoc = usesTactics(view) ? zocTiles(unit, view.units, view.diplomacy, content) : [];
   // v24 A2: land units board water with the civilization's access; boarding or landing ends the move.
   const access = waterAccess(view.economy.player, content), harbors = harborTiles(view.map, view.cities, view.playerId, content);
-  const roads = roadLookup(view);
+  const roads = moveTerrain(view);
   while (pending.size) {
     const current = [...pending].sort((a, b) => costs.get(a)! - costs.get(b)! || a - b)[0];
     pending.delete(current);

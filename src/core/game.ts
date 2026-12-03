@@ -1,5 +1,5 @@
 import { clonePlain } from './clone.ts';
-import { isMapUnit, VISION_OCCLUSIONS } from './model.ts';
+import { DISASTER_FREQUENCIES, isMapUnit, VISION_OCCLUSIONS } from './model.ts';
 import { gameVersions } from './versions.ts';
 import { isEraProgression, isGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
 import { initializeExpansion } from './expansion.ts';
@@ -39,11 +39,16 @@ export function createGame(rawSetup: GameSetup, content?: Content): GameState {
   if (rawSetup.visionOcclusion !== undefined && !VISION_OCCLUSIONS.includes(rawSetup.visionOcclusion)) {
     throw new Error('visionOcclusion must be off, peaks or forest.');
   }
+  if (rawSetup.disasters !== undefined && (!DISASTER_FREQUENCIES.includes(rawSetup.disasters) || (rawSetup.gameplayVersion ?? LATEST_GAMEPLAY_VERSION) !== 28)) {
+    throw new Error('disasters must be off, low or medium, and only in gameplay v28.');
+  }
   const setup: GameSetup = {
     ...clonePlain(rawSetup),
     expansionVersion: 1,
     eraProgression: rawSetup.eraProgression ?? 'simple-v1',
     gameplayVersion: rawSetup.gameplayVersion ?? LATEST_GAMEPLAY_VERSION,
+    // v28 §1-C: the disaster frequency is part of a v28 setup (default low); v27 setups never carry it.
+    ...((rawSetup.gameplayVersion ?? LATEST_GAMEPLAY_VERSION) === 28 ? { disasters: rawSetup.disasters ?? 'low' } : {}),
   };
   const activeContent = content ?? contentFor(setup);
   const generated = generateWorldMap({

@@ -1,5 +1,6 @@
 // Guide chapters for the v28 mechanics (docs/design/civ-mechanics-v28.md). v28 is opt-in on the new-game menu (玩法版本); every rule
 // here applies only to such games.
+import { DISASTER_RULES, disasterEffectText } from '../core/disasters.ts';
 import { ROAD_RULES } from '../core/roads.ts';
 import { STANCE_RULES } from '../core/stances.ts';
 import type { GuideSection } from './sections.ts';
@@ -23,4 +24,13 @@ export const V28_SECTIONS: readonly GuideSection[] = [
       <li>交战时，敌方宝可梦站在对方领地内、没有完好改良的道路格上，可以「掠夺」拆掉这段道路，得 ${ROAD_RULES.pillageGold} 金币。</li>
       <li>道路是地图特征：自己的道路始终知道，别人的道路在视野里看得见，离开视野后按最后看见的样子记在纸上（墨线虚线）。移动范围和「前往」路线都按你知道的道路计算，AI 也一样。</li>
     </ul>` },
+  { id: 'v28-disasters', group: '世界', title: '自然灾害', badge: 'v28 实验', html: `
+    <p>v28 新游戏菜单的「自然灾害」可选关 / 低（每轮约 1/${DISASTER_RULES.chance.low} 的机会）/ 中（约 1/${DISASTER_RULES.chance.medium}），默认低。灾害由对局自己的随机数决定，重放一模一样。</p>
+    <p>灾害总是<strong>提前一轮预告</strong>：地图上受灾格画红色斜线，中心有红色圆标（火 / 洪 / 雪 / 沙），通知写明在第几轮结束时发生。看得见受灾区、或受灾区碰到你领地时才会收到预告。</p>
+    <ul>
+      <li><strong>火山喷发</strong>：${disasterEffectText('eruption')}</li>
+      <li><strong>河流泛滥</strong>：${disasterEffectText('flood')}</li>
+      <li><strong>暴风雪 / 沙暴</strong>：${disasterEffectText('blizzard')}</li>
+    </ul>
+    <p>沃土是地块的长期特征（同一格最多食物 +${DISASTER_RULES.soilCap}），地图上画成细密的灰点（火山灰）或棕点（河泥）。灾害伤害不会击倒单位。AI 会在预告期内撤出受灾区，选址时也会看沃土、河流和火山。</p>` },
 ];

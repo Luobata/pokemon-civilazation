@@ -5,8 +5,8 @@ import { applyDiplomacyAction, expirePeaceProposals, validateDiplomacyAction } f
 import { finishGame } from './victory.ts';
 import { applyCombatAction, validateCombatAction } from './combat.ts';
 import { resolveRecovery } from './recovery.ts';
-import { layTraderRoad, roadLookup } from './roads.ts';
-import type { RoadLookup } from './roads.ts';
+import { layTraderRoad, moveTerrain } from './roads.ts';
+import type { MoveTerrain } from './roads.ts';
 import { clearStanceAfter } from './stances.ts';
 import { resolveWild } from './wild.ts';
 import { isMapUnit } from './model.ts';
@@ -60,7 +60,7 @@ export function step(state: GameState, command: Command, content: Content = cont
   const action = command.action;
   const events: EventPayload[] = [];
   let path: { q: number; r: number }[] | undefined;
-  let moveRoads: RoadLookup | undefined;
+  let moveRoads: MoveTerrain | undefined;
   if (action.type === 'Move') {
     const unit = state.units[action.unitId];
     // Same response for absent units and other owners: no existence oracle.
@@ -68,7 +68,7 @@ export function step(state: GameState, command: Command, content: Content = cont
     if (!unit.actionLeft) return { ok: false, reason: 'no-action' };
     const target = hexToIndex(action.to, state.map);
     const moveView = observeForMove(state, command.actorId, content);
-    moveRoads = roadLookup(moveView);
+    moveRoads = moveTerrain(moveView);
     const planned = target === null ? undefined : reachablePaths(moveView, unit.id, content)[target];
     if (!planned) return { ok: false, reason: 'unreachable' };
     path = [planned[0]];

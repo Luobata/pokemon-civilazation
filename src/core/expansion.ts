@@ -36,6 +36,7 @@ import { initializeResearchTasks, recordResearchTasks } from './research-tasks.t
 import { applyRivalDuelAction, isRivalDuelAction, validateRivalDuelAction } from './rival-duels.ts';
 import { initializeRivals, recordRivals, resolveRivalRound } from './rivals.ts';
 import { initializeRoads, resolveRoadsRound } from './roads.ts';
+import { initializeDisasters, resolveDisasterRound } from './disasters.ts';
 import { applyStanceAction, isStanceAction, resolveStanceRound, validateStanceAction } from './stances.ts';
 import { initializeVictoryWatch, resolveVictoryWatchRound } from './victory-watch.ts';
 import { initializeWildEncounters } from './wild-encounters.ts';
@@ -271,6 +272,11 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
     id: 'roads', initOrder: 40, roundOrder: 22,
     init: state => initializeRoads(state),
     resolveRound: state => resolveRoadsRound(state),
+  },
+  {
+    id: 'disasters', initOrder: 41, roundOrder: 23,
+    init: state => initializeDisasters(state),
+    resolveRound: state => resolveDisasterRound(state),
   },
 ];
 

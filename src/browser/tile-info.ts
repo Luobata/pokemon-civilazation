@@ -36,11 +36,12 @@ import { civName as civLabel } from './civ-names.ts';
 import { rememberedCities, rememberedUnits } from './fog-memory.ts';
 import { stanceText } from '../core/stances.ts';
 import { roadText } from '../core/roads.ts';
+import { DISASTER_NAMES, DISASTER_RULES, SOIL_NAMES, disasterEffectText } from '../core/disasters.ts';
 
 /** own = yours; ally/peace/enemy = another civilization by relation; wild = wild Pokémon; neutral = no owner. */
 export type Tone = 'own' | 'peace' | 'enemy' | 'neutral' | 'wild' | 'info';
 /** `memory`: a city or another civilization's unit out of sight, as the viewer last saw it (never a live hidden position). */
-export type TileEntity = { kind: 'city' | 'unit' | 'resource' | 'luxury' | 'nest' | 'overlord' | 'sanctuary' | 'legend' | 'improvement' | 'district' | 'construction' | 'landmark' | 'gym' | 'rival' | 'memory';
+export type TileEntity = { kind: 'city' | 'unit' | 'resource' | 'luxury' | 'nest' | 'overlord' | 'sanctuary' | 'legend' | 'improvement' | 'district' | 'construction' | 'landmark' | 'gym' | 'rival' | 'memory' | 'road' | 'disaster';
   tone: Tone; title: string; subtitle: string; lines: string[]; hint?: string; unitId?: number; cityId?: number;
   /** v24: an order the inspector offers (null command = shown disabled with `reason`). */
   action?: { label: string; command: Command['action'] | null; reason?: string } };
@@ -244,9 +245,18 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
   }
   // v28 §1-B: a road on the tile (as last seen outside sight).
   const road = expansion?.roads?.tiles.find(item => item.tileIndex === index);
-  if (road) entities.push({ kind: 'improvement', tone: road.ownerId === view.playerId ? 'own' : 'info', title: roadText(road, id => id === view.playerId ? '你' : civName(view, id)), subtitle: '道路',
+  if (road) entities.push({ kind: 'road', tone: road.ownerId === view.playerId ? 'own' : 'info', title: roadText(road, id => id === view.playerId ? '你' : civName(view, id)), subtitle: '道路',
     lines: [`道路格之间（含城市）移动，地形消耗减半（向下取整，至少 1）。${road.tier >= 2 ? '2 级道路过河不加罚。' : '1 级道路过河仍加罚；主人进入第二世代后升为 2 级。'}`,
       '交战时，敌方宝可梦站在你领地内的道路上可以拆除它。'] });
+  // v28 §1-C: an announced disaster, a storm and fertile soil on the tile.
+  const disasters = expansion?.disasters;
+  for (const item of disasters?.pending.filter(pending => pending.tiles.includes(index)) ?? []) entities.push({ kind: 'disaster', tone: 'enemy', title: `${DISASTER_NAMES[item.kind]}预警`, subtitle: `第 ${item.strikeRound} 轮结束时发生`,
+    lines: [disasterEffectText(item.kind)], hint: '把单位撤出红色斜线区域；改良受损后由工匠修复。' });
+  for (const storm of disasters?.storms.filter(item => item.tiles.includes(index)) ?? []) entities.push({ kind: 'disaster', tone: 'enemy', title: DISASTER_NAMES[storm.kind], subtitle: `持续到第 ${storm.untilRound} 轮`,
+    lines: [`进入这一格的移动消耗 +${DISASTER_RULES.storm.moveCost}；每轮结束时这里的单位受 ${DISASTER_RULES.storm.damage} 点伤害（最低剩 1）。`] });
+  const soil = disasters?.soil[index];
+  if (soil) entities.push({ kind: 'disaster', tone: 'info', title: `${SOIL_NAMES[soil.source]} · 食物 +${soil.food}`, subtitle: soil.source === 'ash' ? '火山喷发留下的沃土' : '河流泛滥留下的沃土',
+    lines: [`耕作这一格永久多 ${soil.food} 点食物（同一格最多 +${DISASTER_RULES.soilCap}）。`] });
   const project = expansion?.improvements?.projects.find(item => item.tileIndex === index);
   if (project) entities.push({ kind: 'construction', tone: 'own', title: `${IMPROVEMENTS[project.kind].name}（施工中）`, subtitle: '你的改良工程', lines: [`进度 ${project.progress}/3`] });
   const district = expansion?.districts?.tiles.find(item => item.tileIndex === index);

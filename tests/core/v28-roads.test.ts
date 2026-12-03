@@ -11,7 +11,7 @@ import { step } from '../../src/core/step.ts';
 import { reachablePaths, tileStepCost } from '../../src/core/movement.ts';
 import { gameVersions } from '../../src/core/versions.ts';
 import { canonicalSerialize } from '../../src/core/snapshot.ts';
-import { layRoad, layRouteRoad, roadLookup } from '../../src/core/roads.ts';
+import { layRoad, layRouteRoad, moveTerrain } from '../../src/core/roads.ts';
 import { TECHS } from '../../src/content/economy.ts';
 import { eraDefinitions } from '../../src/content/eras.ts';
 import { viewPillage } from '../../src/core/pillage.ts';
@@ -56,7 +56,7 @@ test('road to road halves the forest cost (at least 1); a Pokémon on a road lin
   const state = forest(28);
   layRoad(state, 0, [at(state, 6, 6), at(state, 7, 6), at(state, 8, 6), at(state, 9, 6)]);
   refreshKnowledge(state);
-  const view = observe(state, 0), roads = roadLookup(view)!;
+  const view = observe(state, 0), roads = moveTerrain(view)!;
   const trader = { kind: 'logistics', role: 'trader' } as const;
   expect(tileStepCost(trader, view.map, at(state, 6, 6), at(state, 7, 6), GAME_CONTENT)).toBe(2);
   expect(tileStepCost(trader, view.map, at(state, 6, 6), at(state, 7, 6), GAME_CONTENT, roads)).toBe(1);

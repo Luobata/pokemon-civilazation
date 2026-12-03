@@ -33,6 +33,7 @@ import { latestReplayKey, replayKey, storedReplay } from './battle-replay.ts';
 import { depthToast } from './late-game-ui.ts';
 import { encounterToast } from './encounter-ui.ts';
 import { civName } from './civ-names.ts';
+import { DISASTER_NAMES, disasterEffectText } from '../core/disasters.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
 export type ToastTarget = { kind: 'screen'; screen: 'research' | 'legends' | 'era' | 'diplomacy' | 'world' | 'log' } | { kind: 'city'; cityId: number } | { kind: 'unit'; unitId: number }
@@ -155,6 +156,16 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       if (payload.playerId === me) return toast('war', '⚔', `掠夺了${name}`, pillageRewardLabel(payload.reward), payload.reward.cityId !== undefined ? { kind: 'city', cityId: payload.reward.cityId } : null);
       const city = [...view.economy.cities].sort((a, b) => hexDistance(a.position, payload.position, view.map) - hexDistance(b.position, payload.position, view.map) || a.id - b.id)[0];
       return toast('war', '⚔', `你的${name}被${civName(view, payload.playerId)}掠夺`, '改良已损坏，不再产出；派工匠站上去修复（不消耗次数）。', city ? { kind: 'city', cityId: city.id } : null, city ? '查看城市' : undefined);
+    }
+    // v28 §1-C: disasters that reach the viewer (projectEvents filters by sight and own land).
+    case 'DisasterWarned':
+      return strategic(toast('war', '⚠', `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`, disasterEffectText(payload.kind), { kind: 'tile', tileIndex: payload.tiles.includes(hexToIndex(payload.center, view.map) ?? -1) ? hexToIndex(payload.center, view.map)! : payload.tiles[0] }, '定位',
+        decision(undefined, `disaster:${payload.id}`)));
+    case 'DisasterStruck': {
+      const mine = payload.hurtUnitIds.filter(id => view.units.some(unit => unit.id === id && unit.ownerId === me)).length;
+      return toast('war', '⚠', `${DISASTER_NAMES[payload.kind]}${payload.kind === 'blizzard' || payload.kind === 'sandstorm' ? '来了' : '发生了'}`,
+        [payload.damagedImprovements ? `改良受损 ${payload.damagedImprovements} 处` : '', mine ? `你的单位受伤 ${mine} 只` : '', payload.kind === 'eruption' || payload.kind === 'flood' ? '受灾格留下沃土（食物 +1）' : '风暴持续 3 轮，移动消耗 +1'].filter(Boolean).join('；'),
+        { kind: 'tile', tileIndex: hexToIndex(payload.center, view.map) ?? payload.tiles[0] }, '定位');
     }
     case 'RoadPillaged':
       if (payload.ownerId !== me) return null; // the pillager's gold shows in its own panel

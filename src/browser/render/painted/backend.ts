@@ -448,6 +448,59 @@ function drawRoads(d: Ctx) {
   }
   g.restore();
 }
+/** v28 §1-C: fertile soil as fine speckles (ash grey / river-silt brown), drawn under the plates. */
+function drawSoil(d: Ctx) {
+  const { context: g, centers, radius, scene, squash } = d;
+  for (const item of scene.disasters?.soil ?? []) {
+    const p = centers[item.index];
+    if (!d.onscreen(p)) continue;
+    g.fillStyle = item.source === 'ash' ? 'rgba(52,46,42,.62)' : 'rgba(118,84,44,.62)';
+    for (let k = 0; k < 4 + item.food * 3; k++) {
+      const a = (item.index * 37 + k * 83) % 360 * Math.PI / 180, r = radius * (.2 + ((item.index * 13 + k * 29) % 50) / 100);
+      g.beginPath(); g.arc(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r * squash, Math.max(1, radius * .035), 0, Math.PI * 2); g.fill();
+    }
+  }
+}
+const DISASTER_GLYPHS = { eruption: '火', flood: '洪', blizzard: '雪', sandstorm: '沙' } as const;
+/** v28 §1-C: storms as a pale (snow) or ochre (sand) veil with flakes / streaks; announced disasters as red hatching with an alarm disc. */
+function drawDisasters(d: Ctx) {
+  const { context: g, centers, radius, scene, squash } = d;
+  const ledger = scene.disasters;
+  if (!ledger || (!ledger.storms.length && !ledger.warnings.length)) return;
+  g.save();
+  for (const item of ledger.storms) {
+    const p = centers[item.index];
+    if (!d.onscreen(p)) continue;
+    hexPath(g, p.x, p.y, radius * .98, squash); g.fillStyle = item.kind === 'blizzard' ? 'rgba(232,242,255,.42)' : 'rgba(214,168,92,.4)'; g.fill();
+    g.strokeStyle = item.kind === 'blizzard' ? 'rgba(255,255,255,.85)' : 'rgba(120,82,34,.6)'; g.lineWidth = Math.max(1, radius * .04); g.lineCap = 'round';
+    for (let k = 0; k < 5; k++) {
+      const x = p.x + radius * (((item.index * 17 + k * 41) % 100) / 100 - .5) * 1.2, y = p.y + radius * (((item.index * 29 + k * 53) % 100) / 100 - .5) * squash;
+      g.beginPath();
+      if (item.kind === 'blizzard') { const s = radius * .06; g.moveTo(x - s, y); g.lineTo(x + s, y); g.moveTo(x, y - s); g.lineTo(x, y + s); }
+      else { g.moveTo(x - radius * .14, y); g.lineTo(x + radius * .14, y - radius * .03); }
+      g.stroke();
+    }
+  }
+  for (const item of ledger.warnings) {
+    const p = centers[item.index];
+    if (!d.onscreen(p)) continue;
+    g.save(); hexPath(g, p.x, p.y, radius * .96, squash); g.clip();
+    g.fillStyle = 'rgba(214,58,46,.16)'; g.fillRect(p.x - radius, p.y - radius, radius * 2, radius * 2);
+    g.strokeStyle = 'rgba(196,42,34,.55)'; g.lineWidth = Math.max(1, radius * .05);
+    g.beginPath(); for (let k = -4; k <= 4; k++) { const o = k * radius * .28; g.moveTo(p.x + o - radius, p.y + radius); g.lineTo(p.x + o + radius, p.y - radius); } g.stroke();
+    g.restore();
+    hexPath(g, p.x, p.y, radius * .96, squash); g.strokeStyle = 'rgba(176,30,26,.85)'; g.lineWidth = Math.max(1.5, radius * .06); g.stroke();
+    if (item.center) {
+      const r = Math.max(9, radius * .3), x = p.x, y = p.y - radius * .2;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = '#D7443A'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 2; g.stroke();
+      g.font = `700 ${Math.round(r * 1.1)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#FFF4E0';
+      g.fillText(DISASTER_GLYPHS[item.kind], x, y + r * .05);
+      g.beginPath(); g.arc(x + r * .85, y - r * .8, r * .42, 0, Math.PI * 2); g.fillStyle = '#FFF4E0'; g.fill(); g.strokeStyle = '#8E1F18'; g.lineWidth = 1.5; g.stroke();
+      g.font = `800 ${Math.round(r * .6)}px ${SERIF}`; g.fillStyle = '#B4231B'; g.fillText('!', x + r * .85, y - r * .78);
+    }
+  }
+  g.restore();
+}
 /** Improvements as small parchment plates with their icon; districts as a tinted square with a large seal in the district colour. */
 function drawPlates(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d;
@@ -634,6 +687,7 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       if (frame.reveal?.length) drawRevealFades(context, scene, frame.reveal, copies.map(copy => copy.centers), onscreen, radius, squash);
       // Reused pixel-icon layers keep their crisp (unsmoothed) scaling.
       context.imageSmoothingEnabled = true;
+      for (const item of all) drawSoil(item);
       for (const item of all) drawRoads(item);
       context.imageSmoothingEnabled = false;
       const far = camera.zoom < FAR_ZOOM;
@@ -650,6 +704,7 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       for (const item of all) drawRememberedCities(item);
       if (!far) for (const item of all) drawYields(item);
       for (const item of all) drawWeather(item, frame);
+      for (const item of all) drawDisasters(item);
       const night = drawNight(all, frame);
       if (night > 0) for (const item of all) drawTownLights(item, night);
       for (const item of all) drawGhosts(item);

@@ -37,6 +37,7 @@ import { hexToIndex } from './hex.ts';
 import type { GameState, PlayerView, MapUnit, RecoveringUnit, GameEvent, VisibleEvent, Diplomacy } from './model.ts';
 import { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles } from './vision-query.ts';
 import { observeRoads } from './roads.ts';
+import { disasterEventReaches, observeDisasters } from './disasters.ts';
 export { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles };
 
 // Called only on the new authoritative state, never as a side effect of observe.
@@ -107,10 +108,12 @@ export function observeForMove(state: GameState, playerId: number, content: Cont
     }
   }
   return {
-    ...(state.expansion?.promotions || state.expansion?.roads ? { expansion: {
+    ...(state.expansion?.promotions || state.expansion?.roads || state.expansion?.disasters ? { expansion: {
       ...(state.expansion.promotions ? { promotions: state.expansion.promotions } : {}),
       // v28 §1-B: moves are priced on the roads the mover knows, as in its own view.
-      ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}) } as unknown as NonNullable<PlayerView['expansion']> } : {}),
+      ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}),
+      // v28 §1-C: storms the mover sees raise the move cost.
+      ...(state.expansion.disasters ? { disasters: observeDisasters(state, playerId, visible) } : {}) } as unknown as NonNullable<PlayerView['expansion']> } : {}),
     ...(state.setup.eraProgression ? { eraProgression: state.setup.eraProgression } : {}),
     ...(state.setup.gameplayVersion ? { gameplayVersion: state.setup.gameplayVersion } : {}),
     ...(state.setup.visionOcclusion && state.setup.visionOcclusion !== 'off' ? { visionOcclusion: state.setup.visionOcclusion } : {}),
@@ -150,6 +153,7 @@ export function observe(state: GameState, playerId: number, content: Content = c
       ...(state.expansion.cityNetwork ? { cityNetwork: observeCityNetwork(state, playerId) } : {}),
       ...(state.expansion.opening ? { opening: observeOpening(state, playerId, visible) } : {}),
       ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}),
+      ...(state.expansion.disasters ? { disasters: observeDisasters(state, playerId, visible) } : {}),
       ...(state.expansion.landmarks ? { landmarks: observeLandmarks(state, playerId) } : {}),
       ...(state.expansion.gymCircuit ? { gymCircuit: observeGymCircuit(state, playerId) } : {}),
       ...(state.expansion.rivals ? { rivals: observeRivals(state, playerId, visible, content) } : {}),
@@ -208,6 +212,11 @@ export function projectEvents(before: GameState, after: GameState, events: reado
     if (event.payload.type === 'ImprovementPillaged' || event.payload.type === 'ImprovementRepaired' || event.payload.type === 'RoadPillaged') {
       const payload = event.payload, involved = payload.playerId === playerId || (payload.type !== 'ImprovementRepaired' && payload.ownerId === playerId);
       if (involved || visible.has(payload.tileIndex)) projected.push({ seq: event.seq, payload: clonePlain(payload) });
+      continue;
+    }
+    // v28 §1-C: a disaster reaches whoever sees one of its tiles or has land under it.
+    if (event.payload.type === 'DisasterWarned' || event.payload.type === 'DisasterStruck') {
+      if (disasterEventReaches(after, playerId, visible, event.payload)) projected.push({ seq: event.seq, payload: clonePlain(event.payload) });
       continue;
     }
     if ('playerId' in event.payload && !('public' in event.payload && event.payload.public) && event.payload.playerId !== playerId) continue;

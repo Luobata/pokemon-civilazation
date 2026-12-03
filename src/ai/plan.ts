@@ -3,6 +3,7 @@ import { usesBuilders } from '../core/improvements.ts';
 import { pickBuilderEscort, pickEscort, traderPlan, wantsTrader } from './network-plan.ts';
 import { viewPillage } from '../core/pillage.ts';
 import { ROAD_RULES } from '../core/roads.ts';
+import { DISASTER_AI, dangerTiles, siteDisasterBonus } from './disaster-plan.ts';
 import { itemBallTargets, legendTraceTargets, planLegendWonder } from './legend-plan.ts';
 import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
 import { classTrainingBonus, nemesisTrainingBonus, rosterEvolution, typeCounterBonus } from './roster-plan.ts';
@@ -325,6 +326,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   const strikers = v24Ai ? view.units.filter(other => other.kind === 'pokemon' && (other.ownerId === null ? !wanderers.includes(other.speciesId) && !viewIsRivalUnit(view, other.id)
     && !isExhausted(other, view.round) : warEnemies.has(other.ownerId))) : [];
   const exposed = (position: MapUnit['position']) => strikers.some(other => hexDistance(other.position, position, view.map) <= (other.ownerId === null ? 1 : 3));
+  const danger = dangerTiles(view); // v28 §1-C (empty otherwise)
   // v24 AI (rival chasing): a response team — favourable matchups only, at most half of the Pokémon, none from another front (an enemy
   // at war within 3), escorts and the sanctuary team stay — goes after the own rival's Pokémon, under the personality's first of
   // economy / military so capture, garrison and gym moves do not pull it away. Empty before v24.
@@ -488,6 +490,8 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     const warTargetBefore = unit.kind === 'pokemon' ? warTargets.map(target => far(unit.position, target.position)) : [];
     const wildBefore = unit.kind === 'pokemon' ? catchableWild.map(target => far(unit.position, target.position)) : [];
     const unitExposed = unit.kind === 'logistics' && strikers.length > 0 && exposed(unit.position);
+    // v28 §1-C: leave an announced disaster area or a storm; never step into one.
+    const inDanger = danger.size > 0 && danger.has(hexToIndex(unit.position, view.map)!);
     const baseVision = unitDefinition(unit, content).vision;
     for (const [indexText, path] of Object.entries(paths)) {
       // A visible route cannot hit a hidden first-step blocker and be rejected.
@@ -497,6 +501,8 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
       const boarding = isBoarding(view, unit, to, content);
       if (boarding && !safeToBoard(view, unit, to, content)) continue;
       if (unit.kind === 'logistics' && strikers.length && exposed(to) && !(unit.role === 'settler' && (citySite(to) || escortedStep(unit.id, to)))) continue;
+      if (danger.has(index)) continue;
+      if (inDanger) add(action, unit.kind === 'pokemon' ? 'military' : unit.role === 'settler' ? 'found' : 'economy', DISASTER_AI.evacuate, unit.id, index);
       if (escort) {
         const before = hexDistance(unit.position, escort.position, view.map), after = hexDistance(to, escort.position, view.map);
         if (after === 0) add(action, 'found', 95, unit.id, index);
@@ -516,7 +522,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
           let bonus = 0;
           if (citySite(to)) {
             const nearIndices = ringTilesNear(to);
-            bonus = siteEssenceBonus(view, content, nearIndices.map(tile => view.map.tiles[tile])) + siteRareBerryBonus(view, new Set(nearIndices));
+            bonus = siteEssenceBonus(view, content, nearIndices.map(tile => view.map.tiles[tile])) + siteRareBerryBonus(view, new Set(nearIndices)) + siteDisasterBonus(view, nearIndices);
           }
           add(action, 'found', 100 - after + bonus, unit.id, index);
         }

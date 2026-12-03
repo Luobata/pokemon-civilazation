@@ -18,7 +18,7 @@ import type { Hex } from '../core/hex.ts';
 import type { MapUnit, PlayerView } from '../core/model.ts';
 import { isFlying, waterAccess } from '../core/movement.ts';
 import { featureMoveExtra, isDeep, isLandmarkTile, isPeak, riverCrossingExtra } from '../core/terrain.ts';
-import { roadLookup, roadStepCost } from '../core/roads.ts';
+import { moveTerrain, terrainStepCost } from '../core/roads.ts';
 
 /** How a unit crosses the map: what it may enter is decided by its kind and, for land units, its civilization's water access. */
 export type Mover = { kind: 'flying' | 'amphibious' | 'naval' | 'land'; access: 0 | 1 | 2 };
@@ -57,8 +57,8 @@ function stepCost(view: PlayerView, mover: Mover, from: number, to: number, cont
   if (mover.kind !== 'flying' && !water && biome === 'volcano' && !unitDefinition(sample, content).terrain.includes('volcano')) return INF;
   const base = content.moveCosts[biome] + featureMoveExtra(map, from, to, sample, content);
   // v28 §1-B: the roads the AI knows, priced as the authority does (src/core/movement.ts tileStepCost).
-  const roads = roadLookup(view);
-  return roads ? roadStepCost(base, roads, from, to, riverCrossingExtra(map, from, to, sample, content)) : base;
+  const roads = moveTerrain(view);
+  return roads ? terrainStepCost(base, roads, from, to, riverCrossingExtra(map, from, to, sample, content)) : base;
 }
 /** Forward shortest-path field from a single `origin` tile (exact dual of `travelDistance(view, unit, origin, target)` for every target). */
 export function forwardTravelField(view: PlayerView, unit: UnitIdentity, origin: Hex, content: Content = contentForView(view)): Int32Array | null {

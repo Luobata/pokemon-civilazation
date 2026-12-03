@@ -7,7 +7,7 @@
 // that has not moved this round may always enter one adjacent tile (v24), visible hostile zones of control end the move, and
 // no unit or foreign city may be entered. Unexplored tiles are assumed passable at the grassland cost (as §7.1 asks), so a
 // plan never reads hidden terrain; tiles occupied by visible units count only within this round's reach (they move).
-import { roadLookup } from '../core/roads.ts';
+import { moveTerrain } from '../core/roads.ts';
 import { contentForView } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
@@ -56,7 +56,7 @@ export function goToField(view: PlayerView, unitId: number, options: { blockAll?
   const origin = hexToIndex(unit.position, map)!, budget = movementBudget(view, unit, content);
   if (budget <= 0 || budget >= SCALE) return null;
   const features = Boolean(map.features), access = waterAccess(view.economy.player, content), harbors = harborTiles(map, view.cities, view.playerId, content);
-  const roads = roadLookup(view);
+  const roads = moveTerrain(view);
   const blocked = new Set<number>();
   for (const city of [...view.cities, ...Object.values(view.knowledge.lastKnownCities)]) if (city.ownerId !== view.playerId) blocked.add(hexToIndex(city.position, map)!);
   for (const other of view.units) if (other.id !== unit.id && (options.blockAll || hexDistance(other.position, unit.position, map) <= budget + 1)) blocked.add(hexToIndex(other.position, map)!);

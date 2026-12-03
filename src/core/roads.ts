@@ -15,8 +15,11 @@ export type RoadTier = 1 | 2;
 export type RoadTile = { ownerId: number; tier: RoadTier };
 export type RoadsState = { tiles: Record<number, RoadTile> };
 export type RoadView = { tiles: (RoadTile & { tileIndex: number; memory?: true })[] };
-/** Tile index → road tier the mover knows of (city tiles count as level-2 road ends). */
-export type RoadLookup = ReadonlyMap<number, RoadTier>;
+/**
+ * What the mover knows about the ground beyond the map itself (v28): road tiers by tile (city tiles count as level-2 road ends) and
+ * tiles under a storm (docs/design/civ-mechanics-v28.md §1-C, +1 to enter).
+ */
+export type MoveTerrain = { roads: ReadonlyMap<number, RoadTier>; storms: ReadonlySet<number> };
 export type RoadEvent = { type: 'RoadPillaged'; playerId: number; ownerId: number; unitId: number; tileIndex: number; position: Hex; gold: number };
 
 export const ROAD_RULES = { pillageGold: 10, upgradeEraIndex: 1, pillageScore: 120 } as const;
@@ -94,34 +97,36 @@ export function observeRoads(state: GameState, playerId: number, visible: Readon
   return { tiles };
 }
 
-const lookups = new WeakMap<object, RoadLookup>();
-/** The view's road lookup (cached per view): known roads plus every city the player sees or remembers. Undefined outside v28. */
-export function roadLookup(view: PlayerView): RoadLookup | undefined {
-  const roads = view.expansion?.roads;
-  if (!roads) return undefined;
+const lookups = new WeakMap<object, MoveTerrain>();
+/** The view's move terrain (cached per view): known roads plus every city it sees or remembers, and the storms it sees. Undefined outside v28. */
+export function moveTerrain(view: PlayerView): MoveTerrain | undefined {
+  const roads = view.expansion?.roads, disasters = view.expansion?.disasters;
+  if (!roads && !disasters) return undefined;
   let lookup = lookups.get(view);
   if (!lookup) {
     const map = new Map<number, RoadTier>();
-    for (const tile of roads.tiles) map.set(tile.tileIndex, tile.tier);
+    for (const tile of roads?.tiles ?? []) map.set(tile.tileIndex, tile.tier);
     for (const city of view.cities) map.set(hexToIndex(city.position, view.map)!, 2);
     for (const city of Object.values(view.knowledge.lastKnownCities)) map.set(hexToIndex(city.position, view.map)!, 2);
-    lookup = map;
+    lookup = { roads: map, storms: new Set((disasters?.storms ?? []).flatMap(storm => storm.tiles)) };
     lookups.set(view, lookup);
   }
   return lookup;
 }
 
 /**
- * The road-adjusted cost of one step whose plain cost is `base` (biome + hill + `river`, the river-crossing part): half of the terrain
- * part, rounded down, at least 1, when both ends are road (a city counts); a level-1 road still pays the river crossing on top.
+ * The cost of one step whose plain cost is `base` (biome + hill + `river`, the river-crossing part) on the mover's known terrain:
+ * road to road (a city counts) halves the terrain part, rounded down, at least 1 — a level-1 road still pays the river crossing on top;
+ * entering a storm tile costs 1 more (§1-C), after the road.
  */
-export function roadStepCost(base: number, roads: RoadLookup | undefined, from: number, to: number, river: number): number {
-  if (!roads) return base;
-  const a = roads.get(from), b = roads.get(to);
-  if (a === undefined || b === undefined) return base;
-  const halved = Math.max(1, Math.floor((base - river) / 2));
-  return Math.min(a, b) >= 2 ? halved : halved + river;
+export function terrainStepCost(base: number, terrain: MoveTerrain | undefined, from: number, to: number, river: number): number {
+  if (!terrain) return base;
+  const a = terrain.roads.get(from), b = terrain.roads.get(to);
+  const cost = a === undefined || b === undefined ? base : Math.max(1, Math.floor((base - river) / 2)) + (Math.min(a, b) >= 2 ? 0 : river);
+  return terrain.storms.has(to) ? cost + STORM_MOVE_COST : cost;
 }
+/** Kept here (not imported from disasters.ts) so the movement module graph stays acyclic; equals DISASTER_RULES.storm.moveCost. */
+export const STORM_MOVE_COST = 1;
 
 /** Road on the tile in words for the tile inspector ('' without one). */
 export function roadText(road: Pick<RoadTile, 'tier' | 'ownerId'> & { memory?: true }, ownerName: (id: number) => string): string {

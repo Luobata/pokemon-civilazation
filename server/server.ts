@@ -122,6 +122,7 @@ function buildSetup(request: ValidRoomCreateRequest): GameSetup {
     expansionVersion: request.expansionVersion,
     eraProgression: request.eraProgression,
     gameplayVersion: request.gameplayVersion,
+    ...(request.disasters ? { disasters: request.disasters } : {}),
     multiplayer: true,
     players,
   } as GameSetup;

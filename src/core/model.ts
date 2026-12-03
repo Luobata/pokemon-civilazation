@@ -29,6 +29,9 @@ export type DiplomacyEvent = { type: 'DiplomacyChanged'; relation: Diplomacy };
 /** Per-game sight-blocking rule; `off` (or absent) is the plain-radius sight every older game used. */
 export type VisionOcclusion = 'off' | 'peaks' | 'forest';
 export const VISION_OCCLUSIONS: readonly VisionOcclusion[] = ['off', 'peaks', 'forest'];
+/** v28 (docs/design/civ-mechanics-v28.md §1-C): how often natural disasters happen; a v28 setup without it plays `low`. */
+export type DisasterFrequency = 'off' | 'low' | 'medium';
+export const DISASTER_FREQUENCIES: readonly DisasterFrequency[] = ['off', 'low', 'medium'];
 export type GameSetup = GridSize & {
   seed: number;
   expansionVersion?: 1;
@@ -43,6 +46,8 @@ export type GameSetup = GridSize & {
    * also forests block sight past them (unless the viewer stands high: a mountain tile or a hill). Absent (= `off`): plain radius.
    */
   visionOcclusion?: VisionOcclusion;
+  /** Gameplay v28 only: natural disaster frequency (createGame fills in `low` for v28; never present in a v27 setup). */
+  disasters?: DisasterFrequency;
   players: (({ id: number; controller: 'human'; starterId: StarterId }
     | { id: number; controller: 'ai'; personality?: AiPersonality }) & { leaderId?: LeaderId })[];
 };

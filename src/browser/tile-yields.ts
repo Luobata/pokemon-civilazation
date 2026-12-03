@@ -1,3 +1,4 @@
+import { addSoil, viewSoilYield } from '../core/disasters.ts';
 import { applyFeatureYield, workableFeature } from '../core/terrain.ts';
 import { applyLandmarkYield } from '../core/landmarks.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
@@ -36,6 +37,7 @@ export function tileYieldReader(view: PlayerView): (index: number) => TileYieldI
     else if (resource?.kind === 'stone') yields.production += 1;
     // v24: feature and landmark yields, unworkable peaks / landmarks / polar ice (no change before v24).
     applyFeatureYield(view.map, index, yields); applyLandmarkYield(view.map, index, yields);
+    addSoil(yields, viewSoilYield(view, index)); // v28 §1-C
     return { yields, workable: (weather || (biome !== 'snow' && biome !== 'volcano')) && workableFeature(view.map, index) };
   };
 }

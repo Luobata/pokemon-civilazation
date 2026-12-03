@@ -17,6 +17,7 @@ import { leaderEffects } from '../content/leaders.ts';
 import type { Content } from '../content/units.ts';
 import type { Yield } from '../content/economy.ts';
 import { hexDistance, hexToIndex, indexToHex } from './hex.ts';
+import { addSoil, soilYield } from './disasters.ts';
 import type { CityState, GameState, PlayerState } from './model.ts';
 import { cityCounterAttack, createCity, growthThreshold, maxCityHp, productionCost, tileYield, workRadius } from './city-query.ts';
 export { cityCounterAttack, createCity, growthThreshold, maxCityHp, productionCost, tileYield, workRadius };
@@ -24,7 +25,8 @@ export { cityCounterAttack, createCity, growthThreshold, maxCityHp, productionCo
 export function workedTileYield(state: GameState, index: number, player: PlayerState, content: Content = GAME_CONTENT): Yield {
   const result = applyLandmarkYield(state.map, index, applyFeatureYield(state.map, index, tileYield(state.map.tiles[index], player, content))), bonus = tileImprovementYield(state, index, player);
   if (bonus) for (const key of ['food', 'production', 'gold', 'research'] as const) result[key] += bonus[key];
-  return result;
+  // v28 §1-C: fertile soil left by an eruption or a flood (none in v27).
+  return addSoil(result, soilYield(state, index));
 }
 // Best first; fixed row-major index is (r,q) order on this map.
 export function compareWorkTiles(state: GameState, city: CityState, a: number, b: number, content: Content = contentFor(state.setup)): number {

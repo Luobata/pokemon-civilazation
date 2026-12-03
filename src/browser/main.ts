@@ -36,7 +36,7 @@ import { clientTurnEnded, initialClientMode, installClient, saveFileViaShell, sy
 import { renderDiplomacyPanel, hasPendingPeace } from './diplomacy-panel.ts';
 import { renderOutcome } from './outcome-panel.ts';
 import { renderNeutralPanel } from './neutral-panel.ts';
-import type { AiPersonality, Command, GameSetup, PlayerView, VisibleEvent } from '../core/model.ts';
+import type { AiPersonality, Command, DisasterFrequency, GameSetup, PlayerView, VisibleEvent } from '../core/model.ts';
 import { GameSession } from '../app/session.ts';
 import type { PlayerSession } from '../app/session.ts';
 import { unitDefinition, contentForView, techOf, regionalDexDraw, GAME_CONTENT } from '../content/units.ts';
@@ -420,11 +420,13 @@ function controls() {
     : `<li>${ui.activityLog.length ? '本段时间没有重要事件' : '暂无动态'}</li>`;
   if (disabled) for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#economy button, #economy input, #economy select')) element.disabled = true;
   for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#controls button, #controls input, #controls select, #dev-drawer button, #dev-drawer input, #skip')) {
-    const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression, #vision-occlusion, #gameplay-version');
+    const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression, #vision-occlusion, #gameplay-version, #disasters');
     const transition = pendingPeace && !ended && (newGameSetting || ['new-game', 'load-game', 'import-save', 'replay', 'resume'].includes(element.id));
     const storage = ['load-game', 'export-save', 'import-save'].includes(element.id);
     element.disabled = element.id === 'skip' ? !busy()
       : element.id === 'new-game' || newGameSetting || storage ? busy() || transition : busy() || ended || transition;
+    // v28 §1-C: the disaster frequency only applies to a v28 game.
+    if (element.id === 'disasters' && requestedGameplayVersion() !== 28) element.disabled = true;
   }
   setDrawerOpen(ui.selected !== null || ui.selectedCity !== null || ui.neutralCity !== null || ui.inspectedTile !== null || ui.districtPlacement !== null);
   syncClient();
@@ -612,6 +614,10 @@ function requestedGameplayVersion(): GameplayVersion {
   const chosen = Number(document.querySelector<HTMLSelectElement>('#gameplay-version')?.value);
   return isGameplayVersion(chosen) ? chosen : LATEST_GAMEPLAY_VERSION;
 }
+/** v28 §1-C: the 自然灾害 menu only applies to v28 games. */
+const syncDisasterMenu = () => { const menu = document.querySelector<HTMLSelectElement>('#disasters'); if (menu) menu.disabled = requestedGameplayVersion() !== 28; };
+document.querySelector('#gameplay-version')?.addEventListener('change', syncDisasterMenu);
+syncDisasterMenu();
 
 document.querySelector<HTMLElement>('#opening-goals')?.addEventListener('click', event => {
   if (!(event.target as HTMLElement).closest('.goals-toggle')) return;
@@ -776,7 +782,9 @@ function pendingSetup(): GameSetup {
   const occlusion = document.querySelector<HTMLSelectElement>('#vision-occlusion')!.value;
   return { expansionVersion: 1, eraProgression, gameplayVersion: requestedGameplayVersion(), seed, ...size,
     roundLimit: Number(document.querySelector<HTMLSelectElement>('#round-limit')!.value) as GameSetup['roundLimit'],
-    ...(occlusion === 'peaks' || occlusion === 'forest' ? { visionOcclusion: occlusion } : {}), players };
+    ...(occlusion === 'peaks' || occlusion === 'forest' ? { visionOcclusion: occlusion } : {}),
+    // v28 §1-C: the disaster frequency belongs to v28 setups only.
+    ...(requestedGameplayVersion() === 28 ? { disasters: document.querySelector<HTMLSelectElement>('#disasters')!.value as DisasterFrequency } : {}), players };
 }
 function renderDexSummary() {
   const root = document.querySelector<HTMLElement>('#regional-dex-summary');
