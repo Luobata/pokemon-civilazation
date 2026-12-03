@@ -85,6 +85,8 @@ export type SceneWeather = { key: string; color: string; mark: string; tiles: nu
 
 export type MapScene = {
   width: number; height: number;
+  /** The game's seed: the 绘卷 blank paper's ornaments are placed from it and the map size only (painted/chart-decor.ts). */
+  seed: number;
   /** v22: the map wraps east-west; the renderer draws side-by-side copies. */
   wrap?: true;
   tiles: SceneTile[];
@@ -325,7 +327,7 @@ export function buildScene(input: MapRenderInput): MapScene {
       .flatMap((next, direction) => next !== null && (riverTiles.has(next) || view.map.tiles[next] === 'ocean') ? [direction] : []) })),
   } : undefined;
   return {
-    width: view.map.width, height: view.map.height, ...(view.map.wrap ? { wrap: true as const } : {}), tiles, ...(terrain ? { terrain } : {}), coastEdges, territoryEdges, improvements, faith, badges, districts, constructionSites,
+    width: view.map.width, height: view.map.height, seed: view.seed, ...(view.map.wrap ? { wrap: true as const } : {}), tiles, ...(terrain ? { terrain } : {}), coastEdges, territoryEdges, improvements, faith, badges, districts, constructionSites,
     cities, yields, workedTiles: focusCity ? [...focusCity.workedTileIds] : [],
     tradeRoutes: (expansion?.cityNetwork?.routes ?? []).flatMap(route => {
       const from = view.cities.find(city => city.id === route.fromCityId), to = view.cities.find(city => city.id === route.toCityId);

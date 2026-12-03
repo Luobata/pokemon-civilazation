@@ -245,7 +245,7 @@ export async function loadSvgArt(): Promise<MapArt> {
       // Dark outlines become firm ink lines; mid tones a light hatch-like wash; light fills almost vanish into the paper.
       const lum = (data[i] * .3 + data[i + 1] * .59 + data[i + 2] * .11) / 255, line = Math.min(1, Math.max(0, (.42 - lum) / .3)), t = Math.min(1, lum);
       data[i] = INK[0] + (PAPER[0] - INK[0]) * t * .5; data[i + 1] = INK[1] + (PAPER[1] - INK[1]) * t * .5; data[i + 2] = INK[2] + (PAPER[2] - INK[2]) * t * .5;
-      data[i + 3] = a * (.1 + .12 * (1 - t) + .62 * line);
+      data[i + 3] = a * (.1 + .18 * (1 - t) + .8 * line);
     }
     context.putImageData(image, 0, 0);
     return canvas;

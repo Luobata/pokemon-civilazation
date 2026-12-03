@@ -257,7 +257,7 @@ test('fullscreen map: on the painted map newly explored tiles fade in over about
   expect(errors).toEqual([]);
 });
 
-test('fullscreen map: at night the painted land in sight reads brighter than the remembered chart', async ({ page }) => {
+test('fullscreen map: at night the painted land in sight reads brighter than the remembered chart, and the chart than the blank paper', async ({ page }) => {
   test.setTimeout(300_000);
   // Before phase 3 the parchment chart came out brighter than the land in sight at night (≈108 against ≈92).
   const round = [45, 46, 47, 48].find(item => isNight(item))!;
@@ -285,13 +285,29 @@ test('fullscreen map: at night the painted land in sight reads brighter than the
       }
       (visible.has(index) ? seen : memory).push(sum / 25);
     }
+    // Unexplored tiles too (the blank paper).
+    const blank: number[] = [];
+    for (let index = 0; index < view.map.tiles.length; index++) {
+      if (view.map.tiles[index]) continue;
+      const p = toScreen(hexToWorld(indexToHex(index, view.map)), camera);
+      if (p.x < 30 || p.y < 30 || p.x > 1170 || p.y > 770) continue;
+      let sum = 0;
+      for (let dx = -6; dx <= 6; dx += 3) for (let dy = -6; dy <= 6; dy += 3) {
+        const o = (Math.round((p.y + dy) * k) * canvas.width + Math.round((p.x + dx) * k)) * 4;
+        sum += .2126 * data[o] + .7152 * data[o + 1] + .0722 * data[o + 2];
+      }
+      blank.push(sum / 25);
+    }
     canvas.remove();
     const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
-    return { night: view.expansion?.eraAbilities?.night, seen: mean(seen), memory: mean(memory), counts: [seen.length, memory.length] };
+    return { night: view.expansion?.eraAbilities?.night, seen: mean(seen), memory: mean(memory), blank: mean(blank), counts: [seen.length, memory.length, blank.length] };
   });
   expect(lum.night).toBe(true);
-  expect(Math.min(...lum.counts)).toBeGreaterThan(30);
+  expect(Math.min(...lum.counts)).toBeGreaterThan(20);
+  // Phase 6: in sight > remembered > blank paper, each a clear step (the night is never one black block either).
   expect(lum.seen - lum.memory).toBeGreaterThan(12);
+  expect(lum.memory - lum.blank).toBeGreaterThan(4);
+  expect(lum.blank).toBeGreaterThan(60);
 });
 
 test('fullscreen map: the fog remembers other civilizations\' units and cities with the round they were seen; hovering a reachable tile tells what moving there reveals', async ({ page }) => {
@@ -406,4 +422,83 @@ test('fullscreen map: the 视线遮挡 new-game option (off by default) reaches 
   await startNewGame(page);
   expect(await setupRule()).toBeNull();
   expect(errors).toEqual([]);
+});
+
+test('fullscreen map: the unexplored paper does not depend on the terrain; the sheet ends in a margin over the dark desk; the minimap shows paper', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto('/?seed=31&size=30x20');
+  await page.locator('#animate').uncheck();
+  const result = await page.evaluate(async () => {
+    const { session } = await import('/src/browser/main.ts' as string), { createMapRenderer } = await import('/src/browser/render/index.ts' as string);
+    const { hexToWorld, toScreen } = await import('/src/browser/camera.ts' as string), { indexToHex, hexDistance } = await import('/src/core/hex.ts' as string);
+    const view = session.getView();
+    // A second view of the same seed and size whose known land is entirely different terrain.
+    const other = { ...view, map: { ...view.map, tiles: view.map.tiles.map((biome: string | null) => biome && (biome === 'ocean' ? 'desert' : 'ocean')) } };
+    const draw = (input: unknown, camera: { x: number; y: number; zoom: number }) => {
+      const canvas = document.createElement('canvas'); canvas.style.width = '1000px'; canvas.style.height = '700px'; document.body.append(canvas);
+      const renderer = createMapRenderer(canvas, { mode: 'painted', cacheLayers: false }); renderer.render({ view: input, camera });
+      const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data, ratio = canvas.width / 1000; canvas.remove();
+      return { data, ratio, width: Math.round(1000 * ratio) };
+    };
+    const home = hexToWorld(view.units.find((unit: { ownerId: number }) => unit.ownerId === view.playerId).position), camera = { zoom: 1.2, x: 500 - home.x * 1.2, y: 350 - home.y * 1.2 };
+    const a = draw(view, camera), b = draw(other, camera);
+    // Compare every pixel of the unexplored tiles at least three tiles from anything known.
+    const known = view.map.tiles.flatMap((biome: string | null, index: number) => biome ? [indexToHex(index, view.map)] : []);
+    let compared = 0, differing = 0;
+    for (let index = 0; index < view.map.tiles.length; index++) {
+      if (view.map.tiles[index]) continue;
+      const hex = indexToHex(index, view.map);
+      if (known.some((item: { q: number; r: number }) => hexDistance(item, hex, view.map) < 3)) continue;
+      const p = toScreen(hexToWorld(hex), camera);
+      if (p.x < 20 || p.y < 20 || p.x > 980 || p.y > 680) continue;
+      for (let dx = -10; dx <= 10; dx += 2) for (let dy = -8; dy <= 8; dy += 2) {
+        const o = (Math.round((p.y + dy) * a.ratio) * a.width + Math.round((p.x + dx) * a.ratio)) * 4;
+        compared++;
+        if (Math.abs(a.data[o] - b.data[o]) + Math.abs(a.data[o + 1] - b.data[o + 1]) + Math.abs(a.data[o + 2] - b.data[o + 2]) > 3) differing++;
+      }
+    }
+    // The north edge: the margin just beyond the first row is paper, further out the dark desk.
+    const top = { zoom: 1.2, x: camera.x, y: 160 }, edge = draw(view, top), lum = (x: number, y: number) => {
+      const o = (Math.round(y * edge.ratio) * edge.width + Math.round(x * edge.ratio)) * 4;
+      return .2126 * edge.data[o] + .7152 * edge.data[o + 1] + .0722 * edge.data[o + 2];
+    };
+    const r = 22 * 1.2, sq = .8, row0 = top.y, margin = [200, 400, 600, 800].map(x => lum(x, row0 - r * sq * 1.1)), desk = [200, 400, 600, 800].map(x => lum(x, row0 - r * 3.2));
+    return { compared, differing, margin, desk };
+  });
+  expect(result.compared).toBeGreaterThan(2000);
+  expect(result.differing).toBe(0);
+  for (const value of result.margin) expect(value).toBeGreaterThan(80);
+  for (const value of result.desk) expect(value).toBeLessThan(50);
+  // The minimap's unexplored blocks are the paper colour (#968059).
+  const pixel = await page.locator('.minimap canvas').evaluate(element => {
+    const canvas = element as HTMLCanvasElement, data = canvas.getContext('2d')!.getImageData(1, 1, 1, 1).data;
+    return [data[0], data[1], data[2]];
+  });
+  expect(pixel).toEqual([0x96, 0x80, 0x59]);
+});
+
+test('fullscreen map: after a load, wheeling out, collapsing and reopening the panel, a wrapping map is never shown twice', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto('/?seed=1');
+  await page.locator('#animate').uncheck();
+  await page.locator('#import-save').setInputFiles({ name: 'turns.json', mimeType: 'application/json', buffer: Buffer.from(aiGameAt(5, 47).save) });
+  await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 240_000 });
+  const turns = () => page.evaluate(async () => {
+    const { camera, session } = await import('/src/browser/main.ts' as string), { mapSpan } = await import('/src/browser/camera.ts' as string);
+    return document.querySelector<HTMLCanvasElement>('#map')!.clientWidth / camera.zoom / mapSpan(session.getView().map) as number;
+  });
+  expect(await turns()).toBeLessThanOrEqual(1.0001);
+  const box = (await page.locator('#map').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let k = 0; k < 20; k++) await page.mouse.wheel(0, 600);
+  expect(await turns()).toBeLessThanOrEqual(1.0001);
+  await page.locator('#map').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.stage')).toHaveClass(/drawer-collapsed/);
+  expect(await turns()).toBeLessThanOrEqual(1.0001);
+  await page.locator('#city-select').selectOption({ index: 1 });
+  await expect(page.locator('.stage')).not.toHaveClass(/drawer-collapsed/);
+  expect(await turns()).toBeLessThanOrEqual(1.0001);
+  await page.keyboard.press('Home');
+  expect(await turns()).toBeLessThanOrEqual(1.0001);
 });

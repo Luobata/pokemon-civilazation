@@ -14,7 +14,9 @@ import { landmarkGlyph } from '../terrain-features.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { Base25d } from '../terrain25d.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, dab, darken, hexPath, lighten, makeCanvas, mix, noise, spriteCache, stream, stroke } from './kit.ts';
-import { cloudTexture, drawMist, mistSprite } from './mist.ts';
+import { chartDecor, drawChartDecor } from './chart-decor.ts';
+import type { ChartDecor } from './chart-decor.ts';
+import { PAPER, drawPaperRims, drawPaperUnder, drawSheetEdge, rimReach } from './paper.ts';
 import { mapArt, mapArtKey, mapArtVersion } from './map-art.ts';
 import type { ArtTile, CoastEnd, Shore } from './map-art.ts';
 
@@ -31,7 +33,8 @@ export const GROUND: Record<GroundKind, Palette> = {
   shallow: { base: '#3A9DB4', light: '#6CC7C8', dark: '#2A8299', tones: ['#46A9BC', '#3290AA', '#62BFC4', '#2F8BA3'] },
   deep: { base: '#1F5482', light: '#2E6E9A', dark: '#143B62', tones: ['#25608D', '#1A4A76', '#3678A2', '#184470'] },
   lake: { base: '#55BDC2', light: '#8EE0D8', dark: '#348F9F', tones: ['#66C8C6', '#45A9B2', '#9BE5DC', '#3F9EAA'] },
-  unknown: { base: '#241A13', light: '#30241A', dark: '#17110C', tones: ['#2B2017', '#1E160F', '#36291D', '#1A130D'] },
+  // Unknown tiles are covered by the blank paper (paper.ts); this palette only shows through anti-aliasing gaps.
+  unknown: { base: PAPER, light: PAPER, dark: PAPER, tones: [PAPER, PAPER, PAPER, PAPER] },
 };
 const WATER: ReadonlySet<GroundKind> = new Set(['ocean', 'shallow', 'deep', 'lake']);
 /** Feathered edge, in radii: solid to `solid`, fading out by `outer`. Water blends over a much wider band, so the sea reads as one surface. */
@@ -60,7 +63,7 @@ export function groundSprite(kind: GroundKind, variant: number, R: number, squas
       const x = cx + (rnd() - .5) * R * 2.2, y = cy + (rnd() - .5) * R * 2 * squash, size = R * (.25 + rnd() * .4);
       dab(g, x, y, size, size * squash * .8, pal.tones[k % pal.tones.length], .28 + rnd() * .22);
     }
-    detail(g, kind, rnd, cx, cy, R, squash, pal, variant);
+    detail(g, kind, rnd, cx, cy, R, squash, pal);
     g.restore();
     feather(g, cx, cy, R, squash, solid, outer);
     return canvas;
@@ -80,11 +83,10 @@ function feather(g: CanvasRenderingContext2D, cx: number, cy: number, R: number,
   }
   g.restore();
 }
-function detail(g: CanvasRenderingContext2D, kind: GroundKind, rnd: () => number, cx: number, cy: number, R: number, sq: number, pal: Palette, variant = 0) {
+function detail(g: CanvasRenderingContext2D, kind: GroundKind, rnd: () => number, cx: number, cy: number, R: number, sq: number, pal: Palette) {
   const at = () => ({ x: cx + (rnd() - .5) * R * 1.7, y: cy + (rnd() - .5) * R * 1.5 * sq });
   // A cloud scroll on about one unknown tile in four (variants are random per tile), so the motif does not tile.
-  if (kind === 'unknown') cloudTexture(g, cx, cy, R, sq, rnd, variant === 0);
-  else if (kind === 'grassland' || kind === 'forest') {
+  if (kind === 'grassland' || kind === 'forest') {
     // Grass flicks: little V tufts in light and dark greens.
     for (let k = 0; k < (kind === 'forest' ? 18 : 30); k++) {
       const { x, y } = at(), s = R * (.05 + rnd() * .05), tone = k % 3 ? lighten(pal.light, .1) : pal.dark;
@@ -551,16 +553,38 @@ export function drawBasePainted(args: Base25d): void {
     // Clip to the chunk's own hexes (a hair larger, so neighbouring chunks overlap instead of leaving an anti-aliased seam).
     g.beginPath();
     for (const item of own) addHex(g, item.p.x, item.p.y, radius + .8 / dpr, sq);
-    if (args.rows[0] === 0) for (const item of own) if (Math.floor(item.index / scene.width) === 0) g.rect(item.p.x - radius, item.p.y - radius * 3, radius * 2, radius * 3);
+    // Outer rows (and outer columns of a map that does not wrap) also own the sheet's margin beyond them (drawSheetEdge).
+    for (const item of own) {
+      const row = Math.floor(item.index / scene.width), col = item.index % scene.width;
+      if (row === 0) g.rect(item.p.x - radius, item.p.y - radius * 3, radius * 2, radius * 3);
+      if (row === scene.height - 1) g.rect(item.p.x - radius, item.p.y, radius * 2, radius * 3);
+      if (!scene.wrap && col === 0) g.rect(item.p.x - radius * 3, item.p.y - radius * 3, radius * 3, radius * 6);
+      if (!scene.wrap && col === scene.width - 1) g.rect(item.p.x, item.p.y - radius * 3, radius * 3, radius * 6);
+    }
     g.clip();
   }
+  // 0. The sheet: its blank margin beyond the outer rows, ending in a deckled edge over the dark desk.
+  // In the base, `scene.night` means "bake the night shade": backend.ts sets it only once the night has faded in.
+  drawSheetEdge(g, scene, args.copies[0][0], radius, sq, { left: -radius * 4, right: args.width + radius * 4, top: -radius * 4, bottom: args.height + radius * 4 }, scene.night);
   // In chunk mode only sprites that reach the chunk's own hexes are drawn: the ring is sized for tall props, and a flat sprite of a
   // tile two rows out would be clipped away entirely (skipping it changes no pixel).
   const reaches = cullTo(args, own, radius, sq);
-  // 1. Ground: each sprite is opaque over its own hex and bleeds softly over the tiles drawn before it.
-  // Unexplored tiles go down first, so explored land fades into the dark on every side instead of ending in a hex outline.
-  for (const pass of [false, true]) for (const { index, p } of items) {
-    if (Boolean(scene.tiles[index].biome) !== pass) continue;
+  // 0b. The unexplored map: one continuous sheet of blank paper with the chart's ornaments, laid under everything explored (paper.ts,
+  // chart-decor.ts). Baked into the chunks with the rest of the base.
+  const rim = rimReach(R, k, sq);
+  const frontier = (index: number) => { for (let direction = 0; direction < 6; direction++) { const other = neighbourIndexOf(scene, index, direction); if (other >= 0 && scene.tiles[other].biome) return true; } return false; };
+  const unknown = items.filter(item => !scene.tiles[item.index].biome && reaches(item.p, radius * 1.2, radius * 1.2 * sq));
+  const origin = args.copies[0][0], decor = decorFor(scene), area = paperArea(unknown, radius);
+  const paper = { scene, radius, squash: sq, R, k, origin, unknown: unknown.map(item => item.p),
+    rimmed: unknown.filter(item => reaches(item.p, rim.hx, rim.hy) && frontier(item.index)),
+    rows: [origin.y, origin.y + 1.5 * (scene.height - 1) * radius * sq] as const,
+    ...(scene.wrap ? {} : { cols: [origin.x - Math.sqrt(3) * radius * .5, origin.x + Math.sqrt(3) * radius * (scene.width - .5)] as const }),
+    decorate: (target: CanvasRenderingContext2D) => drawChartDecor(target, decor, origin, radius, sq, area), night: scene.night };
+  drawPaperUnder(g, paper);
+  // 1. Ground: each sprite is opaque over its own hex and bleeds softly over the tiles drawn before it (and over the paper). Unknown
+  // tiles get no ground: they are the paper.
+  for (const { index, p } of items) {
+    if (!scene.tiles[index].biome) continue;
     const kind = groundKind(scene, flags, index), sprite = groundSprite(kind, variantOf(index), R, sq);
     if (!reaches(p, sprite.width * k / 2, sprite.height * k / 2)) continue;
     g.drawImage(sprite, p.x - sprite.width * k / 2, p.y - sprite.height * k / 2, sprite.width * k, sprite.height * k);
@@ -606,13 +630,24 @@ export function drawBasePainted(args: Base25d): void {
   }
   // 6. Border ribbons on top.
   borders(g, args, items);
-  // 7. Where the explored map ends: a cloud puff over every unknown tile next to explored land, its rim fading about a tile into
-  // the explored side (mist.ts), so exploration ends in a soft cloud edge instead of a hex outline. Deeper unknown tiles need none
-  // (their ground sprite carries the same cloud texture). Baked into the chunks with the rest of the base.
-  const mist = mistSprite(0, R, sq), mx = mist.width * k / 2, my = mist.height * k / 2;
-  const shore = (index: number) => { for (let direction = 0; direction < 6; direction++) { const other = neighbourIndexOf(scene, index, direction); if (other >= 0 && scene.tiles[other].biome) return true; } return false; };
-  drawMist(g, items.filter(item => !scene.tiles[item.index].biome && reaches(item.p, mx, my) && shore(item.index)), R, k, sq);
+  // 7. Where the explored map ends, the blank paper laps back over the land with soft rims (step 0b laid it under the land).
+  drawPaperRims(g, paper);
   g.restore();
+}
+/** The CSS-px box the blank paper covers here (its tiles plus their rims): ornaments outside it are skipped. */
+function paperArea(unknown: readonly Item[], radius: number) {
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const { p } of unknown) { left = Math.min(left, p.x); right = Math.max(right, p.x); top = Math.min(top, p.y); bottom = Math.max(bottom, p.y); }
+  const pad = radius * 1.8;
+  return { left: left - pad, right: right + pad, top: top - pad, bottom: bottom + pad };
+}
+const decorCache = new Map<string, ChartDecor>();
+/** The map's ornaments (cached: they depend only on the seed and the map size). */
+function decorFor(scene: MapScene): ChartDecor {
+  const key = `${scene.seed}|${scene.width}|${scene.height}|${scene.wrap ? 1 : 0}`;
+  let decor = decorCache.get(key);
+  if (!decor) { if (decorCache.size > 8) decorCache.clear(); decor = chartDecor(scene.seed, scene.width, scene.height, Boolean(scene.wrap)); decorCache.set(key, decor); }
+  return decor;
 }
 /** Chunk mode: whether a sprite centred at `p` with half-size `hx` × `hy` (CSS px) can touch the chunk's own hexes. */
 function cullTo(args: Base25d, own: readonly Item[], radius: number, sq: number): (p: Point, hx: number, hy: number) => boolean {

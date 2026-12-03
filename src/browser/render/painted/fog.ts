@@ -4,13 +4,17 @@
 import type { Point } from '../../camera.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { MapScene } from '../scene.ts';
-import { DIRECTION_ANGLES, EDGE_CORNERS, addHex, alpha, bucket, corner, dab, darken, makeCanvas, spriteCache, stream, stroke } from './kit.ts';
-import { MIST } from './mist.ts';
+import { DIRECTION_ANGLES, EDGE_CORNERS, addHex, alpha, bucket, corner, dab, darken, lighten, makeCanvas, spriteCache, stream, stroke } from './kit.ts';
+import { paperPattern } from './paper.ts';
 import { flagsFor, groundKind, inkedProp, variantOf } from './terrain.ts';
 import type { GroundKind } from './terrain.ts';
 
 export const INK = '#4A3420';
-const PARCHMENT = '#E9D6A6';
+/**
+ * The remembered chart's paper (phase 6): a shade deeper than the blank paper of the unexplored map (paper.ts), so a drawn chart and
+ * an undrawn sheet tell apart at a glance; the terrain washes and firmer ink do the rest.
+ */
+const PARCHMENT = '#B39C70';
 
 let parchmentTile: HTMLCanvasElement | null = null;
 /** A seamless-enough 256 px parchment texture (blotches, fibres, speckles), baked once. */
@@ -26,14 +30,14 @@ function parchment(): HTMLCanvasElement {
     }
   };
   for (let k = 0; k < 40; k++) {
-    const x = rnd() * size, y = rnd() * size, r = 18 + rnd() * 46, tone = ['#D9BE86', '#F3E5C2', '#DCC48F', '#CDAF77'][k % 4];
+    const x = rnd() * size, y = rnd() * size, r = 18 + rnd() * 46, tone = [darken(PARCHMENT, .1), lighten(PARCHMENT, .1), darken(PARCHMENT, .05), darken(PARCHMENT, .15)][k % 4];
     wrapped(x, y, r, (px, py) => dab(g, px, py, r, r * (.6 + rnd() * .5), tone, .28));
   }
   for (let k = 0; k < 140; k++) {
     const x = rnd() * size, y = rnd() * size, length = 6 + rnd() * 22, angle = (rnd() - .5) * .8;
-    wrapped(x, y, length, (px, py) => stroke(g, px, py, length, angle, .15, .7, alpha(k % 3 ? '#B8955E' : '#FFF6DE', .3)));
+    wrapped(x, y, length, (px, py) => stroke(g, px, py, length, angle, .15, .7, alpha(k % 3 ? darken(PARCHMENT, .25) : lighten(PARCHMENT, .3), .3)));
   }
-  for (let k = 0; k < 260; k++) { const x = rnd() * size, y = rnd() * size; g.fillStyle = alpha('#8A6A3A', .12 + rnd() * .18); g.fillRect(x, y, 1, 1); }
+  for (let k = 0; k < 260; k++) { const x = rnd() * size, y = rnd() * size; g.fillStyle = alpha('#5E4626', .12 + rnd() * .18); g.fillRect(x, y, 1, 1); }
   parchmentTile = canvas;
   return canvas;
 }
@@ -44,7 +48,7 @@ const glyphs = spriteCache<HTMLCanvasElement | null>(120);
 function inkGlyph(kind: GroundKind, hill: boolean, peak: boolean, variant: number, R: number, sq: number): HTMLCanvasElement | null {
   return glyphs.get(`${kind}|${hill ? 1 : 0}${peak ? 1 : 0}|${variant}|${R}|${sq}`, () => {
     const w = R * 2, h = R * 2.4, { canvas, context: g } = makeCanvas(w, h), cx = w / 2, cy = h * .58, rnd = stream(kind.length * 131 + variant * 977 + (hill ? 7 : 0) + (peak ? 11 : 0));
-    const line = Math.max(1, R * .035), ink = alpha(INK, .78), soft = alpha(INK, .45);
+    const line = Math.max(1, R * .043), ink = alpha(INK, .92), soft = alpha(INK, .62);
     g.lineCap = 'round'; g.lineJoin = 'round';
     const wave = (x: number, y: number, size: number, color = ink) => {
       g.beginPath(); g.moveTo(x - size, y);
@@ -106,9 +110,40 @@ export type FogArgs = {
   copies: readonly Point[][];
   onscreen(p: Point): boolean;
   ownerColor(ownerId: number | null): string;
-  /** Night level 0..1: the chart darkens under the night sky more than the land in sight (backend.ts drawNight). */
+  /** Night level 0..1 (drawNightShade): everything out of sight darkens under the night sky more than the land in sight. */
   night?: number;
 };
+/** Night: the extra cool darkening of everything out of sight (on top of backend.ts drawNight's light wash over everything). */
+const NIGHT_SHADE = 'rgba(10,16,46,';
+export const NIGHT_SHADE_ALPHA = .23;
+/**
+ * Night (phase 6): one cool darkening over everything out of sight — the remembered chart, the blank paper of the unexplored map and
+ * the sheet's margins beyond the outer rows — so in sight > remembered > blank stays in that order (the blank paper is a shade darker
+ * than the chart by day) and the night never turns into one black block. Part of the cached fog layer.
+ */
+/**
+ * `unknown`: also shade the blank paper and the sheet's margins (while the night fades in or out); once the night has fully fallen,
+ * backend.ts bakes that part into the terrain chunks and only the remembered chart is shaded here.
+ */
+export function drawNightShade(f: FogArgs, unknown = true): void {
+  if (!f.night) return;
+  const { context: g, scene, radius, squash: sq } = f;
+  g.save();
+  g.beginPath();
+  const far = radius * 6;
+  for (const centres of f.copies) for (const tile of scene.tiles) {
+    const p = centres[tile.index];
+    if (!f.onscreen(p)) continue;
+    if (!tile.visible && (unknown || tile.biome)) addHex(g, p.x, p.y, radius + .6, sq);
+    if (!unknown) continue;
+    // Outer rows: the margin beyond them, from the hexes' outer corners out past the sheet's edge.
+    const row = Math.floor(tile.index / scene.width);
+    if (row === 0) { const a = corner(p, radius + .6, sq, 4), b = corner(p, radius + .6, sq, 0), top = corner(p, radius + .6, sq, 5); g.moveTo(a.x, p.y - far); g.lineTo(b.x, p.y - far); g.lineTo(b.x, b.y); g.lineTo(top.x, top.y); g.lineTo(a.x, a.y); g.closePath(); }
+    if (row === scene.height - 1) { const a = corner(p, radius + .6, sq, 3), b = corner(p, radius + .6, sq, 1), bottom = corner(p, radius + .6, sq, 2); g.moveTo(a.x, a.y); g.lineTo(bottom.x, bottom.y); g.lineTo(b.x, b.y); g.lineTo(b.x, p.y + far); g.lineTo(a.x, p.y + far); g.closePath(); }
+  }
+  g.fillStyle = `${NIGHT_SHADE}${(NIGHT_SHADE_ALPHA * f.night).toFixed(3)})`; g.fill('nonzero');
+  g.restore();
+}
 
 /**
  * Parchment over the given hex centres (one fill). The paper moves with the map: the pattern is anchored on `origin`, the first
@@ -135,13 +170,16 @@ export function drawFogPainted(f: FogArgs): void {
   for (const centres of f.copies) for (const index of scene.fog) if (f.onscreen(centres[index])) shown.push({ index, p: centres[index] });
   // 1. Parchment over the fogged hexes (one fill), with a faint tint by terrain so sea and land still read.
   fillChart(g, shown.map(item => item.p), radius, sq, f.copies[0][0]);
-  // Soft washes (overlapping dabs, no hex edges): the sea a little blue-grey, forests olive, mountains umber.
-  const washes: Partial<Record<string, string>> = { ocean: '#5E7F8C', shallow: '#6A8C8E', deep: '#4A6880', lake: '#6A8C8E', forest: '#6E7A3A', mountain: '#7A5E3C', volcano: '#6E3E30', snow: '#FFFFFF' };
+  // Soft watercolour washes (overlapping dabs, no hex edges), warm and clear so the chart reads as a coloured sketch, never a grey
+  // haze (phase 6): the sea a light teal-blue, grass a pale green, forests olive, desert ochre, mountains umber, snow a warm white.
+  const washes: Partial<Record<string, readonly [string, number]>> = {
+    ocean: ['#2F86B8', .4], shallow: ['#3A9CB4', .36], deep: ['#245E98', .48], lake: ['#3A9CB4', .4], grassland: ['#8AA23A', .2],
+    forest: ['#62862A', .34], desert: ['#D09A3C', .22], mountain: ['#8A5A2A', .26], volcano: ['#7A3A24', .3], snow: ['#F4EEDC', .22] };
   g.save();
   g.beginPath(); for (const { p } of shown) addHex(g, p.x, p.y, radius + .6, sq); g.clip();
   for (const { index, p } of shown) {
-    const kind = groundKind(scene, flags, index), color = washes[kind];
-    if (color) dab(g, p.x, p.y, radius * 1.25, radius * 1.25 * sq, color, kind === 'deep' ? .34 : kind === 'snow' ? .3 : .24);
+    const wash = washes[groundKind(scene, flags, index)];
+    if (wash) dab(g, p.x, p.y, radius * 1.25, radius * 1.25 * sq, wash[0], wash[1]);
   }
   g.restore();
   // 2. The land in ink: the map art's own props redrawn in brown ink when it covers the tile, else the procedural ink glyph.
@@ -158,10 +196,13 @@ export function drawFogPainted(f: FogArgs): void {
     const pa = corner(p, radius, sq, a), pb = corner(p, radius, sq, b), nx = Math.cos(angle) * offset * radius, ny = Math.sin(angle) * sq * offset * radius;
     return [{ x: pa.x + (pb.x - pa.x) * inset + nx, y: pa.y + (pb.y - pa.y) * inset + ny }, { x: pb.x + (pa.x - pb.x) * inset + nx, y: pb.y + (pa.y - pb.y) * inset + ny }];
   };
-  const strokeSegments = (segments: [Point, Point][], color: string, width: number, dash: number[] = []) => {
+  const strokeSegments = (segments: [Point, Point][], color: string | CanvasPattern, width: number, dash: number[] = [], opacity = 1) => {
     if (!segments.length) return;
     g.beginPath(); for (const [a, b] of segments) { g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); }
+    const before = g.globalAlpha;
+    g.globalAlpha = before * opacity;
     g.setLineDash(dash); g.strokeStyle = color; g.lineWidth = width; g.stroke(); g.setLineDash([]);
+    g.globalAlpha = before;
   };
   // 3. Inked coastline with two ripple lines on the water side; rivers as single ink lines.
   const coast: [Point, Point][] = [], ripple1: [Point, Point][] = [], ripple2: [Point, Point][] = [];
@@ -201,19 +242,20 @@ export function drawFogPainted(f: FogArgs): void {
   }
   strokeSegments(rim, 'rgba(120,80,36,.3)', Math.max(3, radius * .24));
   strokeSegments(rim, alpha(INK, .6), Math.max(.8, radius * .03));
-  // Night: the remembered chart sinks further into the dark than the land in sight (on top of the night wash over everything).
-  if (f.night) {
-    g.beginPath(); for (const { p } of shown) addHex(g, p.x, p.y, radius + .6, sq);
-    g.fillStyle = `rgba(10,16,46,${(.42 * f.night).toFixed(3)})`; g.fill();
-  }
-  // 6. Where the chart meets the unexplored map: a soft band of the cloud's colour along those edges (stacked strokes, widest and
-  // faintest first), so the parchment dissolves into the cloud instead of ending at a hard hex edge. Strokes, not the cloud puffs:
-  // this layer is painted every frame while the map pans, and the puffs' large blits cost far more.
+  // 6. Where the chart meets the unexplored map: the remembered chart fades back into the blank paper (stacked strokes of the same
+  // world-anchored sheet, widest and faintest first), so its ink thins out over about a tile instead of ending at a hex edge.
   const shore: [Point, Point][] = [];
   for (const { index, p } of shown) for (let direction = 0; direction < 6; direction++) {
     const other = neighbourIndexOf(scene, index, direction);
-    if (other >= 0 && !scene.tiles[other].biome) shore.push(edge(p, direction, .06));
+    if (other >= 0 && !scene.tiles[other].biome) shore.push(edge(p, direction, .0));
   }
-  for (const [width, a] of [[.95, .16], [.66, .22], [.4, .3], [.18, .38]] as const) strokeSegments(shore, alpha(MIST, a), Math.max(2, radius * width));
+  if (shore.length) {
+    // Inside the remembered tiles only: their unexplored neighbours are the paper already (and at night carry the baked shade).
+    g.save();
+    g.beginPath(); for (const { p } of shown) addHex(g, p.x, p.y, radius + .6, sq); g.clip();
+    const sheet = paperPattern(g, scene, radius, f.copies[0][0]);
+    for (const [width, a] of [[2.3, .3], [1.6, .4], [.96, .55], [.4, .8]] as const) strokeSegments(shore, sheet, Math.max(2, radius * width), [], a);
+    g.restore();
+  }
   g.restore();
 }

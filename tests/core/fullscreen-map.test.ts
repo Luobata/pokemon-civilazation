@@ -5,6 +5,7 @@ import { AmbientTransitions } from '../../src/browser/ambient-transitions.ts';
 import { REVEAL_FADE_MS } from '../../src/browser/render/animation.ts';
 import { rememberedCities, rememberedUnits, revealCount, sightRadius, sightTiles } from '../../src/browser/fog-memory.ts';
 import { buildScene } from '../../src/browser/render/scene.ts';
+import { chartDecor } from '../../src/browser/render/painted/chart-decor.ts';
 import { describeTile } from '../../src/browser/tile-info.ts';
 import { hexDistance, indexToHex } from '../../src/core/hex.ts';
 import { unitDefinition, contentForView } from '../../src/content/units.ts';
@@ -114,4 +115,27 @@ test('phase 4: remembered units and cities come only from the viewer\'s memory, 
   expect(tile.entities.filter(entity => entity.title.includes('残影'))).toHaveLength(2);
   // In sight, nothing is remembered: the inspector shows only what is there.
   expect(describeTile(memory, seenTile).entities.some(entity => entity.title.includes('残影') || entity.subtitle.includes('所见'))).toBe(false);
+});
+
+test('phase 6: the blank paper\'s ornaments are placed from the seed and the map size only (no terrain reaches them)', () => {
+  const a = chartDecor(31, 30, 20, true), b = chartDecor(31, 30, 20, true);
+  expect(a).toEqual(b);
+  expect(chartDecor(32, 30, 20, true)).not.toEqual(a);
+  expect(chartDecor(31, 40, 26, true)).not.toEqual(a);
+  // The function cannot see terrain at all: its only inputs are numbers.
+  expect(chartDecor.length).toBeLessThanOrEqual(4);
+  // The scene hands the renderer the seed, the same for two views of one game whatever they know.
+  const view = new GameSession(setup).getView(), known = { ...view, map: { ...view.map, tiles: view.map.tiles.map(biome => biome && 'desert') } } as PlayerView;
+  expect(buildScene({ view: known }).seed).toBe(buildScene({ view }).seed);
+  // Density: ornaments are a sprinkle, not wallpaper; all lie on the sheet.
+  const counts = (decor: ReturnType<typeof chartDecor>) => ({ roses: decor.items.filter(item => item.kind === 'rose').length,
+    vignettes: decor.items.filter(item => !['rose', 'stain', 'fold'].includes(item.kind)).length });
+  expect(counts(a).roses).toBe(1);
+  expect(counts(a).vignettes).toBeGreaterThanOrEqual(8);
+  expect(counts(a).vignettes).toBeLessThanOrEqual(14);
+  expect(counts(chartDecor(31, 40, 26, true)).roses).toBe(2);
+  for (const item of a.items) if ('x' in item) {
+    expect(item.x).toBeGreaterThanOrEqual(0); expect(item.x).toBeLessThanOrEqual(Math.sqrt(3) * 30);
+    expect(item.y).toBeGreaterThanOrEqual(0); expect(item.y).toBeLessThanOrEqual(1.5 * 19);
+  }
 });
