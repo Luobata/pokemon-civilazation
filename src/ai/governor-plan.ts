@@ -1,7 +1,7 @@
 // docs/design/civ-mechanics-v28.md §1-D: the AI posts governors by city type and upgrades them with spare points (v28 only). Frontier
 // cities (a civilization at war, or a foreign city, within 6) get 铁闪 (defence), the capital 灵雪 (research), the most productive city
 // 磐叔, the city with the most trade routes 汐澄, any other 苔衣. With nobody left to post, the lowest-level arrived governor is upgraded.
-import { GOVERNOR_IDS, GOVERNOR_RULES } from '../content/governors.ts';
+import { GOVERNOR_IDS, GOVERNOR_RULES, promoteCost } from '../content/governors.ts';
 import type { GovernorId } from '../content/governors.ts';
 import type { GovernorAction } from '../core/governors.ts';
 import { hexDistance } from '../core/hex.ts';
@@ -39,5 +39,5 @@ export function planGovernorAction(view: PlayerView): GovernorAction | null {
   }
   const upgradable = GOVERNOR_IDS.flatMap(id => { const item = ledger.governors[id]; return item && item.arrived && item.level < GOVERNOR_RULES.maxLevel ? [{ id, level: item.level }] : []; })
     .sort((a, b) => a.level - b.level || GOVERNOR_IDS.indexOf(a.id) - GOVERNOR_IDS.indexOf(b.id));
-  return upgradable.length && ledger.points >= GOVERNOR_RULES.promoteCost ? { type: 'PromoteGovernor', governorId: upgradable[0].id } : null;
+  return upgradable.length && ledger.points >= promoteCost(upgradable[0].level) ? { type: 'PromoteGovernor', governorId: upgradable[0].id } : null;
 }

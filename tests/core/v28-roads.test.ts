@@ -72,14 +72,17 @@ test('road to road halves the forest cost (at least 1); a Pokémon on a road lin
   expect(moved.state.units[9000].movesSpent).toBe(3);
 });
 
-test('roads upgrade to level 2 in the second era (river crossing waived); a trade route paves the path between the cities', () => {
+test('roads upgrade to level 2 in the third era, not the second (river crossing waived); a trade route paves the path between the cities', () => {
   const state = forest(28);
   layRoad(state, 0, [at(state, 6, 6)]);
   expect(state.expansion!.roads!.tiles[at(state, 6, 6)].tier).toBe(1);
   state.players[0].research.unlockedIds = Object.keys(TECHS).slice(0, eraDefinitions('simple-v1')[1].threshold) as never;
-  const next = endRound(state);
+  const inSecond = endRound(state);
+  expect(inSecond.expansion!.roads!.tiles[at(state, 6, 6)].tier).toBe(1);
+  inSecond.players[0].research.unlockedIds = Object.keys(TECHS).slice(0, eraDefinitions('simple-v1')[2].threshold) as never;
+  const next = endRound(inSecond);
   expect(next.expansion!.roads!.tiles[at(state, 6, 6)].tier).toBe(2);
-  // New roads of a second-era civilization start at level 2.
+  // New roads of a third-era civilization start at level 2.
   layRoad(next, 0, [at(next, 6, 7)]);
   expect(next.expansion!.roads!.tiles[at(next, 6, 7)].tier).toBe(2);
   // The route between (3,3) and a second city at (9,3) paves the land in between, never the city tiles.

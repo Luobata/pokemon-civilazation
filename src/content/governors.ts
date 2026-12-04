@@ -19,12 +19,16 @@ export const GOVERNORS: Record<GovernorId, GovernorDefinition> = {
 };
 export const GOVERNOR_RULES = {
   /** Points: a start point, +1 per adopted charter, +1 per era entered after the first. */
-  startPoints: 1, recruitCost: 1, promoteCost: 1, maxLevel: 3,
+  startPoints: 1, recruitCost: 1, maxLevel: 3,
+  /** Points to reach each level (index = the new level): level 1 costs 1, levels 2 and 3 cost 2. */
+  promoteCost: [0, 1, 2, 2] as readonly number[],
   /** Rounds to arrive: a new governor; a moved one takes 1 + 1 per `travelTiles` tiles between the cities. */
   newArrival: 2, moveBase: 1, travelTiles: 6,
   /** Bond pressure of a city with an arrived governor (on top of the governor's own bond effects). */
   seatedBond: 2,
 } as const;
+/** Points to promote a governor from `level` to the next one. */
+export const promoteCost = (level: number) => GOVERNOR_RULES.promoteCost[level + 1] ?? Infinity;
 
 const YIELD_NAMES: Record<keyof Yield, string> = { food: '食物', production: '生产', gold: '金币', research: '科研' };
 /** One level's effect in words (city panel, handbook). */

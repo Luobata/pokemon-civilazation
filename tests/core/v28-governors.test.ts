@@ -60,9 +60,14 @@ test('a recruited governor costs a point, takes effect on arrival, adds its yiel
   // Out of points: no second recruit, no upgrade.
   expect(act(state, { type: 'AppointGovernor', governorId: 'mind', cityId: state.players[0].headquartersCityId }).ok).toBe(false);
   expect(act(state, { type: 'PromoteGovernor', governorId: 'earth' }).ok).toBe(false);
-  // With points: up to level 3 (+2 more production, then +15%), never further.
+  // With points: level 1 costs 1, levels 2 and 3 cost 2 each; up to level 3 (+2 more production, then +15%), never further.
+  state.expansion!.governors!.players[0].earned += 2;
+  state = ok(state, { type: 'PromoteGovernor', governorId: 'earth' }).state;
+  expect(state.expansion!.governors!.players[0].spent).toBe(2);
+  expect(act(state, { type: 'PromoteGovernor', governorId: 'earth' }).ok).toBe(false);
   state.expansion!.governors!.players[0].earned += 3;
-  for (let k = 0; k < 3; k++) state = ok(state, { type: 'PromoteGovernor', governorId: 'earth' }).state;
+  for (let k = 0; k < 2; k++) state = ok(state, { type: 'PromoteGovernor', governorId: 'earth' }).state;
+  expect(state.expansion!.governors!.players[0].spent).toBe(6);
   expect(act(state, { type: 'PromoteGovernor', governorId: 'earth' }).ok).toBe(false);
   const flat = before + 4;
   expect(cityYield(state, city(), GAME_CONTENT).production).toBe(flat + Math.floor(flat * 15 / 100));

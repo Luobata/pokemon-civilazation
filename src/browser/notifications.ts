@@ -166,6 +166,9 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
     case 'WarDeclaredWithCause':
       if (payload.targetPlayerId === me || payload.playerId === me) return null; // the war toast covers the two sides
       return toast('info', '⚔', `${civName(view, payload.playerId)}以「${CASUS_BELLI_NAMES[payload.cause]}」向${civName(view, payload.targetPlayerId)}宣战`, `各文明对它的不满增加（受害方 +${payload.grievance}，旁观者减半）。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
+    case 'WearyTruce':
+      if (!payload.playerIds.includes(me)) return null;
+      return toast('info', '☁', `厌战停战：第 ${payload.untilRound} 轮前不能再宣战`, `双方因厌战停战，休战期内这一对文明不能互相宣战。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
     case 'WarWearinessChanged':
       if (payload.playerId !== me) return null;
       return toast(payload.penalty ? 'war' : 'growth', '☁', payload.penalty ? `厌战：满意度每轮 −${payload.penalty}` : '厌战消退，满意度不再额外下降', `厌战值 ${payload.weariness}。停战后每轮 −${WEARINESS_RULES.peaceRecovery}。`, { kind: 'screen', screen: 'diplomacy' }, '外交');

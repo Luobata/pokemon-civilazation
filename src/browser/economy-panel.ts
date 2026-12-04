@@ -1,4 +1,4 @@
-import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, governorEffectText } from '../content/governors.ts';
+import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, governorEffectText, promoteCost } from '../content/governors.ts';
 import type { GovernorId } from '../content/governors.ts';
 import { classTrainingBlocker, usesUnitClasses, viewBadges } from '../core/unit-classes.ts';
 import { bindGoldSinkButtons, cityGoldSinkMarkup, citySupplyMarkup } from './late-game-ui.ts';
@@ -174,7 +174,7 @@ function governorSection(view: PlayerView, cityId: number, disabled: boolean): s
   if (here) {
     const item = ledger.governors[here]!, definition = GOVERNORS[here];
     body = `<p class="governor-seat"><strong>${definition.name}</strong> · ${definition.role} · ${item.level} 级${item.arrived ? '' : ` · 第 ${item.arrivalRound} 轮到任`}</p><ul class="governor-levels">${levels(here, item.level)}</ul>
-      ${item.level < GOVERNOR_RULES.maxLevel ? button(`升到 ${item.level + 1} 级（1 点）`, { type: 'PromoteGovernor', governorId: here }, ledger.points >= GOVERNOR_RULES.promoteCost, governorEffectText(definition.levels[item.level + 1])) : ''}`;
+      ${item.level < GOVERNOR_RULES.maxLevel ? button(`升到 ${item.level + 1} 级（${promoteCost(item.level)} 点）`, { type: 'PromoteGovernor', governorId: here }, ledger.points >= promoteCost(item.level), governorEffectText(definition.levels[item.level + 1])) : ''}`;
   }
   const options = GOVERNOR_IDS.filter(id => id !== here).map(id => {
     const item = ledger.governors[id], definition = GOVERNORS[id];

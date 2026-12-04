@@ -22,7 +22,7 @@ export const V28_SECTIONS: readonly GuideSection[] = [
     <p>v28 对局里，<strong>商队</strong>走过的陆地格会留下道路；开通商路时，两座城市之间最省力的陆路会整条铺上道路。道路属于铺路的文明，城市格本身也算道路。</p>
     <ul>
       <li>从道路（或城市）走到相邻的道路（或城市），地形消耗减半，向下取整，至少 1：森林、山地、雪地 2 → 1，丘陵森林 3 → 1。草原和沙漠本来就是 1，幽灵系处处都是 1，不受影响。</li>
-      <li><strong>1 级道路</strong>过河仍加 1；铺路的文明进入第二世代后，回合结束时它的道路全部升为 <strong>2 级</strong>，过河不再加罚。</li>
+      <li><strong>1 级道路</strong>过河仍加 1；铺路的文明进入第三世代后，回合结束时它的道路全部升为 <strong>2 级</strong>，过河不再加罚。</li>
       <li>交战时，敌方宝可梦站在对方领地内、没有完好改良的道路格上，可以「掠夺」拆掉这段道路，得 ${ROAD_RULES.pillageGold} 金币。</li>
       <li>道路是地图特征：自己的道路始终知道，别人的道路在视野里看得见，离开视野后按最后看见的样子记在纸上（墨线虚线）。移动范围和「前往」路线都按你知道的道路计算，AI 也一样。</li>
     </ul>` },
@@ -36,7 +36,7 @@ export const V28_SECTIONS: readonly GuideSection[] = [
     </ul>
     <p>沃土是地块的长期特征（同一格最多食物 +${DISASTER_RULES.soilCap}），地图上画成细密的灰点（火山灰）或棕点（河泥）。灾害伤害不会击倒单位。AI 会在预告期内撤出受灾区，选址时也会看沃土、河流和火山。</p>` },
   { id: 'v28-governors', group: '文明发展', title: '馆主（总督）', badge: 'v28 实验', html: `
-    <p>v28 对局里，五位道馆馆主可以派驻到你的城市坐镇。<strong>任命点</strong>：开局 ${GOVERNOR_RULES.startPoints} 点，每采纳一部规章 +1，每进入一个新世代 +1。第一次派驻（招募）花 ${GOVERNOR_RULES.recruitCost} 点，升一级花 ${GOVERNOR_RULES.promoteCost} 点（最高 ${GOVERNOR_RULES.maxLevel} 级）。</p>
+    <p>v28 对局里，五位道馆馆主可以派驻到你的城市坐镇。<strong>任命点</strong>：开局 ${GOVERNOR_RULES.startPoints} 点，每采纳一部规章 +1，每进入一个新世代 +1。第一次派驻（招募）花 ${GOVERNOR_RULES.recruitCost} 点，升到 1 级花 ${GOVERNOR_RULES.promoteCost[1]} 点，升到 2 级、3 级各花 ${GOVERNOR_RULES.promoteCost[2]} 点（最高 ${GOVERNOR_RULES.maxLevel} 级）。</p>
     <p>一城一位。新任 ${GOVERNOR_RULES.newArrival} 轮到任；改派免费，路上要 ${GOVERNOR_RULES.moveBase} 轮再加每 ${GOVERNOR_RULES.travelTiles} 格 1 轮。到任后才生效，并让这座城的羁绊每轮 +${GOVERNOR_RULES.seatedBond}；城市易主时馆主回到待命。在城市面板「详情」里任命和升级；地图上城市旗帜右下角的红色印章就是馆主（半透明表示还在路上）。</p>
     <ul>${GOVERNOR_IDS.map(id => `<li><strong>${GOVERNORS[id].name}</strong>（${GOVERNORS[id].role}）：${GOVERNORS[id].levels.map((effect, k) => `${k === 0 ? '基础' : `${k} 级`} ${governorEffectText(effect)}`).join('；')}</li>`).join('')}</ul>
     <p>已到任的馆主对看得见这座城的人是公开的（攻城预览里写作「馆主坐镇」）；任命点和待命的馆主只有你自己知道。AI 会按前线、首都、产能、商路给城市派人。</p>` },
@@ -47,5 +47,6 @@ export const V28_SECTIONS: readonly GuideSection[] = [
       <li>占领城市 +${GRIEVANCE_RULES.capture}；背弃同盟 +${GRIEVANCE_RULES.betrayal}；谴责让被谴责方 +${GRIEVANCE_RULES.denounce}（同一个对象 ${GRIEVANCE_RULES.denounceCooldown} 轮内只能谴责一次，谴责是公开的）。</li>
     </ul>
     <p><strong>厌战</strong>：每场进行中的战争每轮 +${WEARINESS_RULES.perWar}，交战中自己的单位被击倒 +${WEARINESS_RULES.knockdown}，丢一座城 +${WEARINESS_RULES.cityLost}；完全和平时每轮 −${WEARINESS_RULES.peaceRecovery}。每 ${WEARINESS_RULES.satisfactionStep} 点厌战让满意度每轮多掉 1（最多 ${WEARINESS_RULES.satisfactionMax}）；厌战最高 ${WEARINESS_RULES.max}。</p>
+    <p>停战时任一方厌战 ≥ ${WEARINESS_RULES.truceAt}，算作厌战停战：此后 ${WEARINESS_RULES.truceRounds} 轮内这两个文明不能互相宣战（外交面板里显示为冷却）。</p>
     <p>AI 会先谴责再宣战；厌战到 ${WEARINESS_RULES.aiPeace} 时即使没丢城也愿意停战；对某个文明不满很深时，更愿意和它的敌人结盟。你只看得到和自己有关的不满；别人之间的不满看不到。</p>` },
 ];

@@ -90,12 +90,34 @@ test('grievances fade by 2 per round; weariness grows at war, costs satisfaction
   // The weariness cost comes on top of the usual satisfaction changes: compare with the same round without weariness.
   expect(next.expansion!.world.players[0].satisfaction).toBe(endRound(control).expansion!.world.players[0].satisfaction - 2);
   expect(observe(next, 0).expansion!.grievances!.wearinessPenalty).toBe(2);
-  expect(wearyOfWar(observe(next, 0))).toBe(true);
+  // The AI makes peace for weariness from 60 (not at 41).
+  expect(wearyOfWar(observe(next, 0))).toBe(false);
+  const tired = clonePlain(next); tired.expansion!.grievances!.weariness[0] = WEARINESS_RULES.aiPeace;
+  expect(wearyOfWar(observe(tired, 0))).toBe(true);
   // Capped at 100.
   const capped = clonePlain(next); capped.expansion!.grievances!.weariness[0] = 99;
   expect(endRound(capped).expansion!.grievances!.weariness[0]).toBe(WEARINESS_RULES.max);
   next.diplomacy.find(pair => pair.a === 0 && pair.b === 1)!.status = 'peace';
   expect(endRound(next).expansion!.grievances!.weariness[0]).toBe(41 - WEARINESS_RULES.peaceRecovery);
+});
+
+test('a peace made while weary (60+) blocks a new declaration between the two for 20 rounds; an ordinary peace keeps the usual cooldown', () => {
+  const peaceAfterWar = (weariness: number) => {
+    let state = ok(fresh(28), { type: 'DeclareWar', targetPlayerId: 1 }).state;
+    for (let k = 0; k < 5; k++) state = endRound(state);
+    state.expansion!.grievances!.weariness[0] = weariness;
+    state = ok(state, { type: 'MakePeace', targetPlayerId: 1 }).state;
+    state = ok(state, { type: 'EndTurn' }).state;
+    const result = ok(state, { type: 'RespondPeace', targetPlayerId: 0, accept: true });
+    return { state: result.state, events: result.events.map(event => event.payload) };
+  };
+  const weary = peaceAfterWar(WEARINESS_RULES.truceAt);
+  const pair = weary.state.diplomacy.find(item => item.a === 0 && item.b === 1)!;
+  expect(pair.cooldownUntilRound).toBe(weary.state.round + WEARINESS_RULES.truceRounds);
+  expect(weary.events).toContainEqual({ type: 'WearyTruce', playerIds: [0, 1], untilRound: pair.cooldownUntilRound, public: true });
+  const calm = peaceAfterWar(0);
+  expect(calm.state.diplomacy.find(item => item.a === 0 && item.b === 1)!.cooldownUntilRound).toBeLessThan(calm.state.round + WEARINESS_RULES.truceRounds);
+  expect(calm.events.some(event => event.type === 'WearyTruce')).toBe(false);
 });
 
 test('fog: each player sees grievances that involve it, never those between two others', () => {

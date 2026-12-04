@@ -1,7 +1,7 @@
 // docs/design/civ-mechanics-v28.md §1-B: roads (v28 only). Traders leave a road on the land tiles they walk; opening a trade route
 // paves the shortest land path between the two cities. A step from a road tile (or a city) onto a road tile (or a city) costs half
 // the terrain cost, rounded down, at least 1; a level-1 road still pays the river crossing, a level-2 road does not. A civilization's
-// roads become level 2 once it reaches its second era. Enemies at war pillage a road in their enemy's territory (+10 gold).
+// roads become level 2 once it reaches its third era. Enemies at war pillage a road in their enemy's territory (+10 gold).
 // Roads are map features: you know your own roads, see the others where you have sight and remember them as last seen.
 import { eraState } from '../content/eras.ts';
 import type { Content } from '../content/units.ts';
@@ -16,13 +16,13 @@ export type RoadTile = { ownerId: number; tier: RoadTier };
 export type RoadsState = { tiles: Record<number, RoadTile> };
 export type RoadView = { tiles: (RoadTile & { tileIndex: number; memory?: true })[] };
 /**
- * What the mover knows about the ground beyond the map itself (v28): road tiers by tile (city tiles count as level-2 road ends) and
- * tiles under a storm (docs/design/civ-mechanics-v28.md §1-C, +1 to enter).
+ * What the mover knows about the ground beyond the map itself (v28), as flat per-tile arrays (the travel fields read them on every edge):
+ * `roads[i]` the road tier the mover knows (city tiles count as level-2 road ends; 0 = none), `storms[i]` 1 under a storm it sees (§1-C).
  */
-export type MoveTerrain = { roads: ReadonlyMap<number, RoadTier>; storms: ReadonlySet<number> };
+export type MoveTerrain = { roads: Uint8Array; storms: Uint8Array };
 export type RoadEvent = { type: 'RoadPillaged'; playerId: number; ownerId: number; unitId: number; tileIndex: number; position: Hex; gold: number };
 
-export const ROAD_RULES = { pillageGold: 10, upgradeEraIndex: 1, pillageScore: 120 } as const;
+export const ROAD_RULES = { pillageGold: 10, upgradeEraIndex: 2, pillageScore: 120 } as const;
 
 export function initializeRoads(state: GameState): void {
   if (usesV28(state) && state.expansion) state.expansion.roads = { tiles: {} };
@@ -71,7 +71,7 @@ export function layRouteRoad(state: GameState, ownerId: number, fromCityId: numb
   layRoad(state, ownerId, path);
 }
 
-/** Round end: a civilization in its second era (or later) has level-2 roads. */
+/** Round end: a civilization in its third era (or later) has level-2 roads. */
 export function resolveRoadsRound(state: GameState): [] {
   const roads = state.expansion?.roads;
   if (!roads) return [];
@@ -98,32 +98,33 @@ export function observeRoads(state: GameState, playerId: number, visible: Readon
 }
 
 const lookups = new WeakMap<object, MoveTerrain>();
-/** The view's move terrain (cached per view): known roads plus every city it sees or remembers, and the storms it sees. Undefined outside v28. */
+/** The view's move terrain (built once per view): known roads plus every city it sees or remembers, and the storms it sees. Undefined outside v28. */
 export function moveTerrain(view: PlayerView): MoveTerrain | undefined {
   const roads = view.expansion?.roads, disasters = view.expansion?.disasters;
   if (!roads && !disasters) return undefined;
   let lookup = lookups.get(view);
   if (!lookup) {
-    const map = new Map<number, RoadTier>();
-    for (const tile of roads?.tiles ?? []) map.set(tile.tileIndex, tile.tier);
-    for (const city of view.cities) map.set(hexToIndex(city.position, view.map)!, 2);
-    for (const city of Object.values(view.knowledge.lastKnownCities)) map.set(hexToIndex(city.position, view.map)!, 2);
-    lookup = { roads: map, storms: new Set((disasters?.storms ?? []).flatMap(storm => storm.tiles)) };
+    const size = view.map.width * view.map.height, tiers = new Uint8Array(size), storms = new Uint8Array(size);
+    for (const tile of roads?.tiles ?? []) tiers[tile.tileIndex] = tile.tier;
+    for (const city of view.cities) tiers[hexToIndex(city.position, view.map)!] = 2;
+    for (const city of Object.values(view.knowledge.lastKnownCities)) tiers[hexToIndex(city.position, view.map)!] = 2;
+    for (const storm of disasters?.storms ?? []) for (const index of storm.tiles) storms[index] = 1;
+    lookup = { roads: tiers, storms };
     lookups.set(view, lookup);
   }
   return lookup;
 }
 
+/** The road tier a step from `from` to `to` runs on: the lower of the two ends, 0 unless both are road (a city counts). */
+export const roadStepTier = (terrain: MoveTerrain, from: number, to: number) => Math.min(terrain.roads[from], terrain.roads[to]);
 /**
- * The cost of one step whose plain cost is `base` (biome + hill + `river`, the river-crossing part) on the mover's known terrain:
- * road to road (a city counts) halves the terrain part, rounded down, at least 1 — a level-1 road still pays the river crossing on top;
- * entering a storm tile costs 1 more (§1-C), after the road.
+ * The cost of one step whose plain cost is `base` (biome + hill + `river`, the river-crossing part; callers compute `river` only when
+ * `tier` > 0) on the mover's known terrain: on a road (`tier` > 0) the terrain part is halved, rounded down, at least 1 — a level-1 road
+ * still pays the river crossing on top; entering a storm tile costs 1 more (§1-C), after the road.
  */
-export function terrainStepCost(base: number, terrain: MoveTerrain | undefined, from: number, to: number, river: number): number {
-  if (!terrain) return base;
-  const a = terrain.roads.get(from), b = terrain.roads.get(to);
-  const cost = a === undefined || b === undefined ? base : Math.max(1, Math.floor((base - river) / 2)) + (Math.min(a, b) >= 2 ? 0 : river);
-  return terrain.storms.has(to) ? cost + STORM_MOVE_COST : cost;
+export function terrainStepCost(base: number, terrain: MoveTerrain, to: number, tier: number, river: number): number {
+  const cost = tier ? Math.max(1, Math.floor((base - river) / 2)) + (tier >= 2 ? 0 : river) : base;
+  return terrain.storms[to] ? cost + STORM_MOVE_COST : cost;
 }
 /** Kept here (not imported from disasters.ts) so the movement module graph stays acyclic; equals DISASTER_RULES.storm.moveCost. */
 export const STORM_MOVE_COST = 1;

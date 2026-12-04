@@ -246,7 +246,7 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
   // v28 §1-B: a road on the tile (as last seen outside sight).
   const road = expansion?.roads?.tiles.find(item => item.tileIndex === index);
   if (road) entities.push({ kind: 'road', tone: road.ownerId === view.playerId ? 'own' : 'info', title: roadText(road, id => id === view.playerId ? '你' : civName(view, id)), subtitle: '道路',
-    lines: [`道路格之间（含城市）移动，地形消耗减半（向下取整，至少 1）。${road.tier >= 2 ? '2 级道路过河不加罚。' : '1 级道路过河仍加罚；主人进入第二世代后升为 2 级。'}`,
+    lines: [`道路格之间（含城市）移动，地形消耗减半（向下取整，至少 1）。${road.tier >= 2 ? '2 级道路过河不加罚。' : '1 级道路过河仍加罚；主人进入第三世代后升为 2 级。'}`,
       '交战时，敌方宝可梦站在你领地内的道路上可以拆除它。'] });
   // v28 §1-C: an announced disaster, a storm and fertile soil on the tile.
   const disasters = expansion?.disasters;

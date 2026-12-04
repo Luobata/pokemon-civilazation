@@ -9,7 +9,7 @@ import { hexDistance, hexToIndex, indexToHex, neighbors } from './hex.ts';
 import type { Hex } from './hex.ts';
 import type { MapUnit, PlayerView, GameState } from './model.ts';
 import { featureMoveExtra, isDeep, isLandmarkTile, isPeak, riverCrossingExtra } from './terrain.ts';
-import { moveTerrain, terrainStepCost } from './roads.ts';
+import { moveTerrain, roadStepTier, terrainStepCost } from './roads.ts';
 import type { MoveTerrain } from './roads.ts';
 import type { FeatureMap } from './terrain.ts';
 import { EMBARK_TECHS } from '../content/terrain.ts';
@@ -118,7 +118,9 @@ export const stepCost = (unit: UnitIdentity, biome: BiomeId, content: Content) =
  */
 export function tileStepCost(unit: UnitIdentity, map: FeatureMap, from: number, to: number, content: Content, roads?: MoveTerrain): number {
   const base = stepCost(unit, map.tiles[to]!, content) + featureMoveExtra(map, from, to, unit, content);
-  return roads ? terrainStepCost(base, roads, from, to, riverCrossingExtra(map, from, to, unit, content)) : base;
+  if (!roads || (roads.roads[to] | roads.storms[to]) === 0) return base;
+  const tier = roadStepTier(roads, from, to);
+  return terrainStepCost(base, roads, to, tier, tier ? riverCrossingExtra(map, from, to, unit, content) : 0);
 }
 /**
  * Movement points a path spends (its first entry is the start tile), starting from `spent` already used this round. An embarking or

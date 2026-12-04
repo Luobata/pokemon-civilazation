@@ -4,7 +4,7 @@
 // player sees (the combat preview needs its defence term); the points and the pool are private.
 import { eraState } from '../content/eras.ts';
 import type { Yield } from '../content/economy.ts';
-import { GOVERNORS, GOVERNOR_IDS, GOVERNOR_RULES } from '../content/governors.ts';
+import { GOVERNORS, GOVERNOR_IDS, GOVERNOR_RULES, promoteCost } from '../content/governors.ts';
 import type { GovernorEffect, GovernorId } from '../content/governors.ts';
 import { hexDistance, hexToIndex } from './hex.ts';
 import type { CityState, Command, EventPayload, GameState, PlayerView } from './model.ts';
@@ -51,7 +51,7 @@ export function validateGovernorAction(state: GameState, actorId: number, action
   const appointment = ledger.governors[action.governorId];
   if (action.type === 'PromoteGovernor') {
     if (!appointment || appointment.level >= GOVERNOR_RULES.maxLevel) return 'governor-unavailable';
-    return pointsLeft(ledger) >= GOVERNOR_RULES.promoteCost ? null : 'no-governor-points';
+    return pointsLeft(ledger) >= promoteCost(appointment.level) ? null : 'no-governor-points';
   }
   const city = state.cities[action.cityId];
   if (!city || city.ownerId !== actorId) return 'city-unavailable';
@@ -64,8 +64,8 @@ export function applyGovernorAction(state: GameState, actorId: number, action: G
   const ledger = ledgerOf(state, actorId)!;
   const appointment = ledger.governors[action.governorId];
   if (action.type === 'PromoteGovernor') {
+    ledger.spent += promoteCost(appointment!.level);
     appointment!.level = (appointment!.level + 1) as GovernorLevel;
-    ledger.spent += GOVERNOR_RULES.promoteCost;
     return [{ type: 'GovernorPromoted', playerId: actorId, governorId: action.governorId, level: appointment!.level }];
   }
   const arrivalRound = state.round + arrivalDelay(state, appointment, action.cityId);

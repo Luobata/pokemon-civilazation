@@ -344,7 +344,7 @@ export function buildScene(input: MapRenderInput): MapScene {
 
   const roadTiles = moveTerrain(view);
   const roads: MapScene['roads'] = roadTiles && view.expansion?.roads ? (view.expansion?.roads?.tiles ?? []).map(tile => ({ index: tile.tileIndex, tier: tile.tier, memory: Boolean(tile.memory),
-    links: neighbors(indexToHex(tile.tileIndex, view.map), view.map).map(indexOf).flatMap((next, direction) => next !== null && roadTiles.roads.has(next) ? [direction] : []) })) : undefined;
+    links: neighbors(indexToHex(tile.tileIndex, view.map), view.map).map(indexOf).flatMap((next, direction) => next !== null && roadTiles.roads[next] > 0 ? [direction] : []) })) : undefined;
   const ledger = view.expansion?.disasters;
   const disasters: MapScene['disasters'] = ledger ? {
     warnings: ledger.pending.flatMap(item => item.tiles.filter(index => view.map.tiles[index] !== null).map(index => ({ index, kind: item.kind, strikeRound: item.strikeRound, center: index === item.center }))),

@@ -299,6 +299,7 @@ export class PresentationController {
       case 'GameEnded': return '对局结束';
       case 'Denounced': return `文明 ${payload.playerId + 1} 谴责了文明 ${payload.targetPlayerId + 1}`;
       case 'WarDeclaredWithCause': return `文明 ${payload.playerId + 1} 以「${CASUS_BELLI_NAMES[payload.cause]}」宣战（不满 +${payload.grievance}）`;
+      case 'WearyTruce': return `文明 ${payload.playerIds[0] + 1} 与文明 ${payload.playerIds[1] + 1} 厌战停战，第 ${payload.untilRound} 轮前不能再宣战`;
       case 'WarWearinessChanged': return payload.penalty ? `厌战 ${payload.weariness}：满意度每轮 −${payload.penalty}` : `厌战 ${payload.weariness}：不再扣满意度`;
       case 'GovernorAppointed': return `${GOVERNORS[payload.governorId].name}前往城市 ${payload.cityId}（第 ${payload.arrivalRound} 轮到任）`;
       case 'GovernorPromoted': return `${GOVERNORS[payload.governorId].name}升到 ${payload.level} 级`;

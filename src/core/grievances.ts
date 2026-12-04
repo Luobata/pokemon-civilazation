@@ -31,7 +31,8 @@ export type GrievanceAction = { type: 'Denounce'; targetPlayerId: number };
 export type GrievanceEvent =
   | { type: 'Denounced'; playerId: number; targetPlayerId: number; public: true }
   | { type: 'WarDeclaredWithCause'; playerId: number; targetPlayerId: number; cause: CasusBelli; grievance: number; public: true }
-  | { type: 'WarWearinessChanged'; playerId: number; weariness: number; penalty: number };
+  | { type: 'WarWearinessChanged'; playerId: number; weariness: number; penalty: number }
+  | { type: 'WearyTruce'; playerIds: [number, number]; untilRound: number; public: true };
 
 export const GRIEVANCE_RULES = {
   declare: { surprise: 40, formal: 15, reclaim: 5, ally: 5 } as Record<CasusBelli, number>,
@@ -39,7 +40,9 @@ export const GRIEVANCE_RULES = {
   /** Rounds after a denouncement before a declaration counts as formal; rounds before the same target can be denounced again. */
   denounceWait: 3, denounceCooldown: 10,
 } as const;
-export const WEARINESS_RULES = { max: 100, perWar: 2, knockdown: 3, cityLost: 10, peaceRecovery: 4, satisfactionStep: 20, satisfactionMax: 5, aiPeace: 40 } as const;
+export const WEARINESS_RULES = { max: 100, perWar: 2, knockdown: 3, cityLost: 10, peaceRecovery: 4, satisfactionStep: 20, satisfactionMax: 5, aiPeace: 60,
+  /** A peace made while either side's weariness is at least `truceAt` blocks a new declaration between them for `truceRounds` rounds. */
+  truceAt: 60, truceRounds: 20 } as const;
 export const CASUS_BELLI_NAMES: Record<CasusBelli, string> = { reclaim: '夺回失城', ally: '保护盟友', formal: '正式宣战', surprise: '突袭' };
 
 export const isGrievanceAction = (action: Command['action']): action is GrievanceAction => action.type === 'Denounce';
@@ -116,6 +119,13 @@ export function recordGrievances(before: GameState, after: GameState, command: C
       addAll(after, ledger, target, actor, amount, `${CASUS_BELLI_NAMES[cause]}宣战`);
       delete ledger.denounced[key(actor, target)];
       output.push({ type: 'WarDeclaredWithCause', playerId: actor, targetPlayerId: target, cause, grievance: amount, public: true });
+    } else if (event.type === 'DiplomacyChanged' && event.relation.status === 'peace' && pairOf(before.diplomacy, event.relation.a, event.relation.b)?.status === 'war') {
+      // A peace made out of weariness holds longer: no new declaration between the two for `truceRounds` rounds.
+      const { a, b } = event.relation, pair = pairOf(after.diplomacy, a, b);
+      if (pair && Math.max(ledger.weariness[a] ?? 0, ledger.weariness[b] ?? 0) >= WEARINESS_RULES.truceAt) {
+        pair.cooldownUntilRound = Math.max(pair.cooldownUntilRound, after.round + WEARINESS_RULES.truceRounds);
+        output.push({ type: 'WearyTruce', playerIds: [a, b], untilRound: pair.cooldownUntilRound, public: true });
+      }
     } else if (event.type === 'BattleResolved') {
       if (event.capturedCity && event.target.kind === 'city') {
         const from = before.cities[event.target.id]?.ownerId, by = after.cities[event.target.id]?.ownerId;
