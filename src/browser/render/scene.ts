@@ -106,7 +106,7 @@ export type MapScene = {
   /** v28 §1-B: known roads; `links` are the directions to a neighbouring road or city, `memory` as last seen. */
   roads?: { index: number; tier: 1 | 2; memory: boolean; links: number[] }[];
   /** v28 §1-C: announced disaster areas (`center` carries the alarm), storms in sight and fertile soil of explored tiles. */
-  disasters?: { warnings: { index: number; kind: DisasterKind; strikeRound: number; center: boolean }[]; storms: { index: number; kind: StormKind }[];
+  disasters?: { warnings: { index: number; kind: DisasterKind; strikeRound: number; center: boolean }[]; storms: { index: number; kind: StormKind; center: boolean }[];
     soil: { index: number; source: 'ash' | 'silt'; food: number }[] };
   faith: { index: number; color: string; mark: string }[];
   badges: SceneBadge[];
@@ -348,7 +348,7 @@ export function buildScene(input: MapRenderInput): MapScene {
   const ledger = view.expansion?.disasters;
   const disasters: MapScene['disasters'] = ledger ? {
     warnings: ledger.pending.flatMap(item => item.tiles.filter(index => view.map.tiles[index] !== null).map(index => ({ index, kind: item.kind, strikeRound: item.strikeRound, center: index === item.center }))),
-    storms: ledger.storms.flatMap(storm => storm.tiles.map(index => ({ index, kind: storm.kind }))),
+    storms: ledger.storms.flatMap(storm => storm.tiles.map(index => ({ index, kind: storm.kind, center: index === storm.center }))),
     soil: Object.entries(ledger.soil).map(([index, soil]) => ({ index: Number(index), source: soil.source, food: soil.food })),
   } : undefined;
   const features = view.map.features, riverTiles = new Set(features?.rivers ?? []);

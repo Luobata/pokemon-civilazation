@@ -471,7 +471,7 @@ function drawSoil(d: Ctx) {
   }
 }
 const DISASTER_GLYPHS = { eruption: '火', flood: '洪', blizzard: '雪', sandstorm: '沙' } as const;
-/** v28 §1-C: storms as a pale (snow) or ochre (sand) veil with flakes / streaks; announced disasters as red hatching with an alarm disc. */
+/** v28 §1-C: storms as a pale (snow) or rust (sand) veil with flakes / wind streaks; announced disasters as red hatching. Under the units. */
 function drawDisasters(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d;
   const ledger = scene.disasters;
@@ -480,15 +480,19 @@ function drawDisasters(d: Ctx) {
   for (const item of ledger.storms) {
     const p = centers[item.index];
     if (!d.onscreen(p)) continue;
-    hexPath(g, p.x, p.y, radius * .98, squash); g.fillStyle = item.kind === 'blizzard' ? 'rgba(232,242,255,.42)' : 'rgba(214,168,92,.4)'; g.fill();
-    g.strokeStyle = item.kind === 'blizzard' ? 'rgba(255,255,255,.85)' : 'rgba(120,82,34,.6)'; g.lineWidth = Math.max(1, radius * .04); g.lineCap = 'round';
-    for (let k = 0; k < 5; k++) {
-      const x = p.x + radius * (((item.index * 17 + k * 41) % 100) / 100 - .5) * 1.2, y = p.y + radius * (((item.index * 29 + k * 53) % 100) / 100 - .5) * squash;
+    const snow = item.kind === 'blizzard';
+    g.save(); hexPath(g, p.x, p.y, radius * .98, squash); g.clip();
+    g.fillStyle = snow ? 'rgba(236,244,255,.58)' : 'rgba(176,104,38,.42)'; g.fillRect(p.x - radius, p.y - radius, radius * 2, radius * 2);
+    g.lineCap = 'round';
+    for (let k = 0; k < 10; k++) {
+      const x = p.x + radius * (((item.index * 17 + k * 41) % 100) / 100 - .5) * 1.7, y = p.y + radius * (((item.index * 29 + k * 53) % 100) / 100 - .5) * 1.5 * squash;
       g.beginPath();
-      if (item.kind === 'blizzard') { const s = radius * .06; g.moveTo(x - s, y); g.lineTo(x + s, y); g.moveTo(x, y - s); g.lineTo(x, y + s); }
-      else { g.moveTo(x - radius * .14, y); g.lineTo(x + radius * .14, y - radius * .03); }
+      if (snow) { const r = radius * .075; g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = Math.max(1.2, radius * .04); for (let a = 0; a < 3; a++) { const t = a * Math.PI / 3; g.moveTo(x - Math.cos(t) * r, y - Math.sin(t) * r); g.lineTo(x + Math.cos(t) * r, y + Math.sin(t) * r); } }
+      else { g.strokeStyle = k % 2 ? 'rgba(92,52,18,.7)' : 'rgba(246,214,160,.75)'; g.lineWidth = Math.max(1.4, radius * .05); g.moveTo(x - radius * .3, y + radius * .04); g.quadraticCurveTo(x, y - radius * .06, x + radius * .3, y - radius * .02); }
       g.stroke();
     }
+    g.restore();
+    hexPath(g, p.x, p.y, radius * .96, squash); g.strokeStyle = snow ? 'rgba(120,150,190,.85)' : 'rgba(120,64,20,.85)'; g.lineWidth = Math.max(1.2, radius * .05); g.stroke();
   }
   for (const item of ledger.warnings) {
     const p = centers[item.index];
@@ -499,11 +503,25 @@ function drawDisasters(d: Ctx) {
     g.beginPath(); for (let k = -4; k <= 4; k++) { const o = k * radius * .28; g.moveTo(p.x + o - radius, p.y + radius); g.lineTo(p.x + o + radius, p.y - radius); } g.stroke();
     g.restore();
     hexPath(g, p.x, p.y, radius * .96, squash); g.strokeStyle = 'rgba(176,30,26,.85)'; g.lineWidth = Math.max(1.5, radius * .06); g.stroke();
-    if (item.center) {
-      const r = Math.max(9, radius * .3), x = p.x, y = p.y - radius * .2;
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = '#D7443A'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 2; g.stroke();
-      g.font = `700 ${Math.round(r * 1.1)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#FFF4E0';
-      g.fillText(DISASTER_GLYPHS[item.kind], x, y + r * .05);
+  }
+  g.restore();
+}
+/** v28 §1-C: the alarm disc of an announced disaster and the glyph of a storm, on the centre tile, above the units (never hidden by one). */
+function drawDisasterMarks(d: Ctx) {
+  const { context: g, centers, radius, scene, squash } = d;
+  const ledger = scene.disasters;
+  if (!ledger) return;
+  const marks = [...ledger.warnings.filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: true })),
+    ...ledger.storms.filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: false }))];
+  g.save(); g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const mark of marks) {
+    const p = centers[mark.index];
+    if (!d.onscreen(p)) continue;
+    const r = Math.max(10, radius * .3), x = p.x - radius * .46, y = p.y - radius * .5 * squash;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+    g.fillStyle = mark.alarm ? '#D7443A' : mark.kind === 'blizzard' ? '#5E86B8' : '#A2602A'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 2; g.stroke();
+    g.font = `700 ${Math.round(r * 1.1)}px ${SERIF}`; g.fillStyle = '#FFF4E0'; g.fillText(DISASTER_GLYPHS[mark.kind], x, y + r * .05);
+    if (mark.alarm) {
       g.beginPath(); g.arc(x + r * .85, y - r * .8, r * .42, 0, Math.PI * 2); g.fillStyle = '#FFF4E0'; g.fill(); g.strokeStyle = '#8E1F18'; g.lineWidth = 1.5; g.stroke();
       g.font = `800 ${Math.round(r * .6)}px ${SERIF}`; g.fillStyle = '#B4231B'; g.fillText('!', x + r * .85, y - r * .78);
     }
@@ -718,6 +736,7 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       if (night > 0) for (const item of all) drawTownLights(item, night);
       for (const item of all) drawGhosts(item);
       for (const item of all) drawUnits(item, frame, camera);
+      for (const item of all) drawDisasterMarks(item);
       // City banners over the flags (city names stay readable); they sit low enough to cover only the rim of a flag above.
       for (const item of all) drawBanners(item);
       for (const item of all) drawInteraction(item);
