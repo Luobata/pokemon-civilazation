@@ -35,6 +35,7 @@ import { encounterToast } from './encounter-ui.ts';
 import { civName } from './civ-names.ts';
 import { DISASTER_NAMES, disasterEffectText } from '../core/disasters.ts';
 import { GOVERNORS } from '../content/governors.ts';
+import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
 export type ToastTarget = { kind: 'screen'; screen: 'research' | 'legends' | 'era' | 'diplomacy' | 'world' | 'log' } | { kind: 'city'; cityId: number } | { kind: 'unit'; unitId: number }
@@ -158,6 +159,16 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       const city = [...view.economy.cities].sort((a, b) => hexDistance(a.position, payload.position, view.map) - hexDistance(b.position, payload.position, view.map) || a.id - b.id)[0];
       return toast('war', '⚔', `你的${name}被${civName(view, payload.playerId)}掠夺`, '改良已损坏，不再产出；派工匠站上去修复（不消耗次数）。', city ? { kind: 'city', cityId: city.id } : null, city ? '查看城市' : undefined);
     }
+    // v28 §1-E: denouncements, the cause of a declaration, war weariness.
+    case 'Denounced':
+      if (payload.targetPlayerId !== me) return null;
+      return toast('war', '✋', `${civName(view, payload.playerId)}谴责了你`, `${GRIEVANCE_RULES.denounceWait} 轮后它对你宣战算正式宣战。你对它的不满 +${GRIEVANCE_RULES.denounce}。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
+    case 'WarDeclaredWithCause':
+      if (payload.targetPlayerId === me || payload.playerId === me) return null; // the war toast covers the two sides
+      return toast('info', '⚔', `${civName(view, payload.playerId)}以「${CASUS_BELLI_NAMES[payload.cause]}」向${civName(view, payload.targetPlayerId)}宣战`, `各文明对它的不满增加（受害方 +${payload.grievance}，旁观者减半）。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
+    case 'WarWearinessChanged':
+      if (payload.playerId !== me) return null;
+      return toast(payload.penalty ? 'war' : 'growth', '☁', payload.penalty ? `厌战：满意度每轮 −${payload.penalty}` : '厌战消退，满意度不再额外下降', `厌战值 ${payload.weariness}。停战后每轮 −${WEARINESS_RULES.peaceRecovery}。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
     // v28 §1-D: governors.
     case 'GovernorPointsEarned':
       if (payload.playerId !== me) return null;

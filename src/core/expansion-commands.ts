@@ -54,6 +54,7 @@ export function expansionActionFields(content: Content = GAME_CONTENT): Record<E
   // v28 (docs/design/civ-mechanics-v28.md): each module refuses its commands before v28.
   SetStance: { unitId: 'id', stance: ['fortify', 'alert', 'sleep', 'none'] },
   AppointGovernor: { governorId: ['earth', 'mind', 'tide', 'spark', 'sylvan'], cityId: 'id' }, PromoteGovernor: { governorId: ['earth', 'mind', 'tide', 'spark', 'sylvan'] },
+  Denounce: { targetPlayerId: 'id' },
   };
 }
 export const EXPANSION_ACTION_FIELDS: Record<ExpansionAction['type'], Fields> = expansionActionFields();

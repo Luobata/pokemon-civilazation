@@ -37,6 +37,7 @@ import { applyRivalDuelAction, isRivalDuelAction, validateRivalDuelAction } from
 import { initializeRivals, recordRivals, resolveRivalRound } from './rivals.ts';
 import { initializeRoads, resolveRoadsRound } from './roads.ts';
 import { initializeDisasters, resolveDisasterRound } from './disasters.ts';
+import { applyGrievanceAction, initializeGrievances, isGrievanceAction, recordGrievances, resolveGrievanceRound, validateGrievanceAction } from './grievances.ts';
 import { applyGovernorAction, initializeGovernors, isGovernorAction, resolveGovernorRound, validateGovernorAction } from './governors.ts';
 import { applyStanceAction, isStanceAction, resolveStanceRound, validateStanceAction } from './stances.ts';
 import { initializeVictoryWatch, resolveVictoryWatchRound } from './victory-watch.ts';
@@ -284,6 +285,13 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
     init: state => initializeGovernors(state),
     action: actionHandler(isGovernorAction, (s, a, act) => validateGovernorAction(s, a, act), (s, a, act) => applyGovernorAction(s, a, act)),
     resolveRound: state => resolveGovernorRound(state),
+  },
+  {
+    id: 'grievances', initOrder: 43, roundOrder: 25, recordOrder: 90, recordMode: 'base-only',
+    init: state => initializeGrievances(state),
+    action: actionHandler(isGrievanceAction, (s, a, act) => validateGrievanceAction(s, a, act), (s, a, act) => applyGrievanceAction(s, a, act)),
+    resolveRound: state => resolveGrievanceRound(state),
+    record: (before, after, command, events) => recordGrievances(before, after, command, events),
   },
 ];
 

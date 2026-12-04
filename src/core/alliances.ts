@@ -144,7 +144,9 @@ export function planRelationAction(view: CivilizationView, content: Civilization
     && relation.tradeProposal?.proposerId === relation.targetPlayerId);
   if (tradeResponse) return { type: 'RespondTrade', targetPlayerId: tradeResponse.targetPlayerId, accept: true };
 
-  const allianceTarget = view.relations.find(relation => relationEligible(relation)
+  const preferred = policy?.preferredAllianceTargetPlayerIds ?? [];
+  const allianceCandidates = preferred.length ? [...view.relations].sort((a, b) => Number(!preferred.includes(a.targetPlayerId)) - Number(!preferred.includes(b.targetPlayerId))) : view.relations;
+  const allianceTarget = allianceCandidates.find(relation => relationEligible(relation)
     && relation.allianceSinceRound === null
     && relation.allianceProposal === null
     && proposalRoundAvailable(relation.allianceLastProposalRound)

@@ -38,6 +38,7 @@ import { designatedWorkers, improvementSuggestions, wantsBuilder } from './impro
 import { usesTactics } from '../core/tactics.ts';
 import { planPolicyAction } from './policy-plan.ts';
 import { planGovernorAction } from './governor-plan.ts';
+import { preferredAllies, warStep, wearyOfWar } from './grievance-plan.ts';
 import { planEssenceAction, siteEssenceBonus } from './essence-plan.ts';
 import { planEraAbilityAction } from './era-ability-plan.ts';
 import { planPromotionAction } from './promotion-plan.ts';
@@ -129,6 +130,10 @@ export function siegeObjectives(view: PlayerView, ai: AiThresholds = AI_THRESHOL
     && (strategy.siege.kind === 'minimum' ? canSiege(view, null, ai) : enemies.some(enemy => canSiege(view, enemy, ai)));
   return { hqs, searching };
 }
+/** v28 §1-E: alliance targets at war with a civilization we hold a strong grievance against come first (no change without any). */
+function withPreferredAllies<P extends { maximumAllies: number; blockedAllianceTargetPlayerIds: readonly number[] }>(policy: P | undefined, preferred: readonly number[]): P | undefined {
+  return policy && preferred.length ? { ...policy, preferredAllianceTargetPlayerIds: preferred } : policy;
+}
 export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, memory: readonly RejectedCitySite[] = []): Command {
   const actorId = view.playerId, player = view.economy.player, content = query.content === GAME_CONTENT ? contentForView(view) : query.content, ai = query.ai ?? AI_THRESHOLDS;
   const strategy = AI_STRATEGIES[player.personality], declaration = strategy.declareWar;
@@ -176,7 +181,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   const worldAction = planWorldAction(view, { base: content, world: WORLD_DEFINITIONS });
   if (worldAction) return result(worldAction);
   const civilizationAction = view.expansion
-    ? planCivilizationAction(view.expansion.civilization, { ...CIVILIZATION_CONTENT, world: content }, eraCivilizationPolicy(view), view.map)
+    ? planCivilizationAction(view.expansion.civilization, { ...CIVILIZATION_CONTENT, world: content }, withPreferredAllies(eraCivilizationPolicy(view), preferredAllies(view)), view.map)
     : null;
   if (civilizationAction) return result(civilizationAction);
   // v26 P3: a rival duel (null before v26).
@@ -220,21 +225,27 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     if (view.civilizations.find(civ => civ.id === enemy)?.eliminated) continue;
     const lost = pair.citiesLostSinceWar[actorId] ?? 0;
     const relationCampaign = eraCampaign?.target.ownerId === enemy ? eraCampaign : null;
-    if (pair.proposal?.recipientId === actorId) add({ type: 'RespondPeace', targetPlayerId: enemy, accept: relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost]) }, 'diplomacy', 1000, actorId, enemy);
+    // v28 §1-E: a weary AI makes peace without having lost a city (wearyOfWar is false otherwise).
+    const weary = wearyOfWar(view);
+    if (pair.proposal?.recipientId === actorId) add({ type: 'RespondPeace', targetPlayerId: enemy, accept: relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary) }, 'diplomacy', 1000, actorId, enemy);
     else if (pair.status === 'war' && !pair.proposal && view.round - pair.changedAtRound >= 5
       && (pair.rejectedAtRound[actorId] === undefined || view.round - pair.rejectedAtRound[actorId] >= 5)
       && relationCampaign === null
-      && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost])) add({ type: 'MakePeace', targetPlayerId: enemy }, 'diplomacy', 100, actorId, enemy);
+      && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary)) add({ type: 'MakePeace', targetPlayerId: enemy }, 'diplomacy', 100, actorId, enemy);
     else if (pair.status === 'peace' && !view.expansion?.civilization.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null) && view.round >= pair.cooldownUntilRound && declaration !== null && (declaration.enabled === null || ai[declaration.enabled])
       && combat.length * 1000 >= knownCombatCount(view, enemy) * ai[declaration.strength]
       && known.some(city => city.ownerId === enemy && units.some(unit => hexDistance(unit.position, city.position, view.map) <= ai[declaration.borderDistance]))) {
-      add({ type: 'DeclareWar', targetPlayerId: enemy }, 'diplomacy', 10, actorId, enemy);
+      // v28 §1-E: denounce first when the war would have no cause (always a plain declaration in v27).
+      const step = warStep(view, enemy);
+      if (step) add(step, 'diplomacy', 10, actorId, enemy);
     } else if (pair.status === 'peace' && !view.expansion?.civilization.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null)
       && hasEraProgression(view) && declaration === null && player.personality === 'expansion'
       && view.round >= pair.cooldownUntilRound
       && combat.length * 1000 >= ai.expansionSiegeStrength * knownCombatCount(view, enemy)
       && known.some(city => city.ownerId === enemy && units.some(unit => hexDistance(unit.position, city.position, view.map) <= ai.expansionBorderDistance))) {
-      add({ type: 'DeclareWar', targetPlayerId: enemy }, 'diplomacy', 10, actorId, enemy);
+      // v28 §1-E: denounce first when the war would have no cause (always a plain declaration in v27).
+      const step = warStep(view, enemy);
+      if (step) add(step, 'diplomacy', 10, actorId, enemy);
     }
   }
   if (player.research.techId === null) for (const [i, techId] of (Object.keys(content.techs) as TechId[]).entries()) {

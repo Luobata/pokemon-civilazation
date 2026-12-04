@@ -1,4 +1,5 @@
 // Event presentation, animation timeline, battle/activity formatting, audio/music cues, and evolution/wonder reveals.
+import { CASUS_BELLI_NAMES } from '../../core/grievances.ts';
 import { GOVERNORS } from '../../content/governors.ts';
 import { DISASTER_NAMES } from '../../core/disasters.ts';
 import type { PlayerSession } from '../../app/session.ts';
@@ -296,6 +297,9 @@ export class PresentationController {
       case 'UnitTrained': return `文明 ${payload.playerId + 1} 训练单位`;
       case 'CivilizationEliminated': return `文明 ${payload.eliminatedPlayerId + 1} 出局`;
       case 'GameEnded': return '对局结束';
+      case 'Denounced': return `文明 ${payload.playerId + 1} 谴责了文明 ${payload.targetPlayerId + 1}`;
+      case 'WarDeclaredWithCause': return `文明 ${payload.playerId + 1} 以「${CASUS_BELLI_NAMES[payload.cause]}」宣战（不满 +${payload.grievance}）`;
+      case 'WarWearinessChanged': return payload.penalty ? `厌战 ${payload.weariness}：满意度每轮 −${payload.penalty}` : `厌战 ${payload.weariness}：不再扣满意度`;
       case 'GovernorAppointed': return `${GOVERNORS[payload.governorId].name}前往城市 ${payload.cityId}（第 ${payload.arrivalRound} 轮到任）`;
       case 'GovernorPromoted': return `${GOVERNORS[payload.governorId].name}升到 ${payload.level} 级`;
       case 'DisasterWarned': return `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`;

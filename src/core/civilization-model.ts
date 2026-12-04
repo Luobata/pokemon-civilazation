@@ -194,6 +194,8 @@ export type CivilizationRelationView = CivilizationRelation & {
 export type CivilizationPlanningPolicy = {
   maximumAllies: number;
   blockedAllianceTargetPlayerIds: readonly number[];
+  /** v28 §1-E: alliance targets to try first (absent before v28). */
+  preferredAllianceTargetPlayerIds?: readonly number[];
 };
 /** v26: a conference NPC team (an original trainer name, Pokémon of two themed types from the regional Pokédex). */
 export type ChampionshipNpc = { entrantId: string; name: string; roster: BattleCombatant[] };

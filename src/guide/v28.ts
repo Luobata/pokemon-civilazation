@@ -2,6 +2,7 @@
 // here applies only to such games.
 import { DISASTER_RULES, disasterEffectText } from '../core/disasters.ts';
 import { ROAD_RULES } from '../core/roads.ts';
+import { GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, governorEffectText } from '../content/governors.ts';
 import { STANCE_RULES } from '../core/stances.ts';
 import type { GuideSection } from './sections.ts';
@@ -39,4 +40,12 @@ export const V28_SECTIONS: readonly GuideSection[] = [
     <p>一城一位。新任 ${GOVERNOR_RULES.newArrival} 轮到任；改派免费，路上要 ${GOVERNOR_RULES.moveBase} 轮再加每 ${GOVERNOR_RULES.travelTiles} 格 1 轮。到任后才生效，并让这座城的羁绊每轮 +${GOVERNOR_RULES.seatedBond}；城市易主时馆主回到待命。在城市面板「详情」里任命和升级；地图上城市旗帜右下角的红色印章就是馆主（半透明表示还在路上）。</p>
     <ul>${GOVERNOR_IDS.map(id => `<li><strong>${GOVERNORS[id].name}</strong>（${GOVERNORS[id].role}）：${GOVERNORS[id].levels.map((effect, k) => `${k === 0 ? '基础' : `${k} 级`} ${governorEffectText(effect)}`).join('；')}</li>`).join('')}</ul>
     <p>已到任的馆主对看得见这座城的人是公开的（攻城预览里写作「馆主坐镇」）；任命点和待命的馆主只有你自己知道。AI 会按前线、首都、产能、商路给城市派人。</p>` },
+  { id: 'v28-grievances', group: '文明发展', title: '不满值、宣战理由与厌战', badge: 'v28 实验', html: `
+    <p><strong>不满值</strong>：伤害别人的行为会让受害方对你积累不满，其他文明也会记一半。每轮结束每条不满 −${GRIEVANCE_RULES.decay}。外交面板每一行写着对方对你、你对对方的不满，鼠标悬停可以看来源。</p>
+    <ul>
+      <li>宣战：突袭 +${GRIEVANCE_RULES.declare.surprise}；先<strong>谴责</strong>、满 ${GRIEVANCE_RULES.denounceWait} 轮后再宣战算正式宣战 +${GRIEVANCE_RULES.declare.formal}；对方占着你的失城（夺回失城）或正在和你的盟友交战（保护盟友）+${GRIEVANCE_RULES.declare.reclaim}。宣战按钮上会写明这次算哪一种。</li>
+      <li>占领城市 +${GRIEVANCE_RULES.capture}；背弃同盟 +${GRIEVANCE_RULES.betrayal}；谴责让被谴责方 +${GRIEVANCE_RULES.denounce}（同一个对象 ${GRIEVANCE_RULES.denounceCooldown} 轮内只能谴责一次，谴责是公开的）。</li>
+    </ul>
+    <p><strong>厌战</strong>：每场进行中的战争每轮 +${WEARINESS_RULES.perWar}，交战中自己的单位被击倒 +${WEARINESS_RULES.knockdown}，丢一座城 +${WEARINESS_RULES.cityLost}；完全和平时每轮 −${WEARINESS_RULES.peaceRecovery}。每 ${WEARINESS_RULES.satisfactionStep} 点厌战让满意度每轮多掉 1（最多 ${WEARINESS_RULES.satisfactionMax}）；厌战最高 ${WEARINESS_RULES.max}。</p>
+    <p>AI 会先谴责再宣战；厌战到 ${WEARINESS_RULES.aiPeace} 时即使没丢城也愿意停战；对某个文明不满很深时，更愿意和它的敌人结盟。你只看得到和自己有关的不满；别人之间的不满看不到。</p>` },
 ];

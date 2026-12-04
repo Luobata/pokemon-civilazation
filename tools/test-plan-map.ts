@@ -73,7 +73,7 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/ui-icons.ts', 'src/browser/effect-icons.ts', 'src/browser/ui-tip.ts'], specs: ['ui-icons.spec.ts', 'ui-painted.spec.ts', 'tile-info.spec.ts'],
     why: 'icons and tooltips' },
   // docs/design/civ-mechanics-v28.md: the v28 mechanics (rules, AI and their page).
-  { files: ['src/core/v28.ts', 'src/core/stances.ts', 'src/core/roads.ts', 'src/core/disasters.ts', 'src/core/governors.ts', 'src/content/governors.ts', 'src/ai/governor-plan.ts', 'src/ai/disaster-plan.ts', 'src/ai/stance-plan.ts', 'src/guide/v28.ts'], specs: ['v28-*.spec.ts'], why: 'v28 mechanics' },
+  { files: ['src/core/v28.ts', 'src/core/stances.ts', 'src/core/roads.ts', 'src/core/disasters.ts', 'src/core/governors.ts', 'src/content/governors.ts', 'src/ai/governor-plan.ts', 'src/core/grievances.ts', 'src/ai/grievance-plan.ts', 'src/ai/disaster-plan.ts', 'src/ai/stance-plan.ts', 'src/guide/v28.ts'], specs: ['v28-*.spec.ts'], why: 'v28 mechanics' },
   { files: ['src/browser/audit.ts', 'src/audit/**', 'audit.html', 'src/audit.css'], specs: ['audit.spec.ts'], why: 'audit page' },
   { files: ['src/browser/editor.ts', 'src/editor/**', 'editor.html', 'src/editor.css'], specs: ['entrypoints.spec.ts', 'expansion.spec.ts'], why: 'editor page' },
   { files: ['src/browser/multiplayer.ts', 'src/network/**', 'server/**', 'multiplayer.html', 'src/multiplayer.css'], specs: [...NETWORK, 'mobile-client.spec.ts'], why: 'multiplayer page and server' },
