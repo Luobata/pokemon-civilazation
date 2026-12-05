@@ -21,7 +21,7 @@ import { createChunkCache } from '../chunks25d.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { MapScene, SceneCity, SceneUnit, UnitMarkIdentity } from '../scene.ts';
 import { lensToneColor } from '../lens.ts';
-import { districtArt, improvementArt } from './works.ts';
+import { districtArt, improvementArt, nestArt } from './works.ts';
 import type { WorkArt } from './works.ts';
 import type { SceneLens } from '../lens.ts';
 import { drawAmbientSky, drawWaterShimmer } from './ambient.ts';
@@ -553,6 +553,26 @@ function drawPlates(d: Ctx) {
     if (item.damaged) drawIcon(g, 'damaged', x, y, r * 1.2);
     g.restore();
   }
+  // Phase 4 (G5, v28): 3-tier painted rampaging nests directly on the ground when no lens is active.
+  if (painted) {
+    for (const item of scene.badges) {
+      if (item.kind !== 'sprite' || item.nestTier === undefined) continue;
+      const p = centers[item.index];
+      if (!d.onscreen(p)) continue;
+      const den = nestArt(item.nestTier, R, squash);
+      g.save();
+      art(den, p);
+      // Small perched species preview on the front-left of the nest + tier Roman badge.
+      const spriteSize = Math.round(Math.max(14, radius * .62));
+      g.imageSmoothingEnabled = false;
+      drawSpeciesSprite(g, item.speciesId, Math.round(p.x - spriteSize * .52), Math.round(p.y + radius * .08 * squash - spriteSize * .55), spriteSize);
+      g.imageSmoothingEnabled = true;
+      const roman = item.nestTier === 1 ? 'I' : item.nestTier === 2 ? 'II' : 'III';
+      disc(g, p.x + radius * .44, p.y - radius * .36 * squash, Math.max(6.5, radius * .2), item.nestTier === 3 ? '#A6233E' : item.nestTier === 2 ? '#B54236' : '#7A4C36', roman);
+      if (item.warning) disc(g, p.x - radius * .44, p.y - radius * .38 * squash, Math.max(6.5, radius * .2), '#D7443A', '!', '#FFF4E0');
+      g.restore();
+    }
+  }
 }
 /**
  * docs/design/art-gameplay-next.md phase 1, an information lens (render/lens.ts): a paper veil fades the map under it, then each tone
@@ -759,8 +779,9 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       context.imageSmoothingEnabled = false;
       const far = camera.zoom < FAR_ZOOM;
       if (!far) {
-        // Improvements and districts get painted into the ground; resource badges, faith marks and construction signs are reused.
-        const rest = { ...scene, improvements: [], districts: [] };
+        // Improvements, districts and v28 3-tier nests get painted into the ground; resource badges, faith marks and construction signs are reused.
+        const rest = { ...scene, improvements: [], districts: [],
+          badges: scene.lens ? scene.badges : scene.badges.filter(b => !(b.kind === 'sprite' && b.nestTier !== undefined)) };
         for (const item of all) drawFeatures({ ...item, scene: rest });
         context.imageSmoothingEnabled = true;
         for (const item of all) drawPlates(item);

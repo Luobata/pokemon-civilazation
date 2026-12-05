@@ -794,3 +794,107 @@ export function districtArt(kind: DistrictId, color: string, R: number, sq: numb
     return { canvas, ox, oy };
   });
 }
+
+/**
+ * Phase 4 (G5, v28): 3-tier rampaging Pokémon nest painted directly on the ground.
+ * Tier 1: mossy wild burrow; Tier 2: briar-wrapped twin-hollow lair; Tier 3: craggy glowing boss cavern.
+ */
+export function nestArt(tier: 1 | 2 | 3, R: number, sq: number): WorkArt {
+  return cache.get(`nest|t${tier}|${R}|${sq}`, () => {
+    const w = R * 2.4, h = R * 2.4, ox = w / 2, oy = h * .62;
+    const { canvas, context: g } = makeCanvas(w, h);
+    const scale = tier === 1 ? .74 : tier === 2 ? .92 : 1.08;
+    // Scorched / churned earthen den clearing with faint crimson-violet wild aura.
+    g.beginPath();
+    g.ellipse(ox, oy + R * .1 * sq, R * .74 * scale, R * .5 * sq * scale, 0, 0, Math.PI * 2);
+    const soil = g.createRadialGradient(ox, oy + R * .06 * sq, R * .08, ox, oy + R * .1 * sq, R * .76 * scale);
+    soil.addColorStop(0, tier === 3 ? '#3A1C24' : tier === 2 ? '#4E2C26' : '#5E4632');
+    soil.addColorStop(.68, tier === 3 ? '#6E323A' : '#7C5D40');
+    soil.addColorStop(1, alpha('#5E4632', 0));
+    g.fillStyle = soil; g.fill();
+
+    if (tier >= 2) {
+      // Wild miasma ring around mature nests.
+      g.beginPath();
+      g.ellipse(ox, oy + R * .08 * sq, R * .66 * scale, R * .44 * sq * scale, 0, 0, Math.PI * 2);
+      g.strokeStyle = tier === 3 ? alpha('#D94B64', .68) : alpha('#C85448', .48);
+      g.lineWidth = Math.max(1.5, R * (tier === 3 ? .06 : .04));
+      g.stroke();
+    }
+
+    // Back rock / briar mound silhouette.
+    const mw = R * .54 * scale, mh = R * (tier === 1 ? .34 : tier === 2 ? .48 : .64);
+    dab(g, ox + R * .06, oy + R * .12 * sq, mw * 1.12, R * .18 * sq, '#160E0B', .46);
+    g.beginPath();
+    g.moveTo(ox - mw, oy + R * .1 * sq);
+    if (tier === 3) {
+      g.lineTo(ox - mw * .82, oy - mh * .72);
+      g.lineTo(ox - mw * .38, oy - mh * 1.08);
+      g.lineTo(ox - mw * .06, oy - mh * .86);
+      g.lineTo(ox + mw * .26, oy - mh * 1.14);
+      g.lineTo(ox + mw * .72, oy - mh * .68);
+      g.lineTo(ox + mw, oy + R * .1 * sq);
+    } else if (tier === 2) {
+      g.quadraticCurveTo(ox - mw * .8, oy - mh * .92, ox - mw * .12, oy - mh * .95);
+      g.quadraticCurveTo(ox + mw * .68, oy - mh * .9, ox + mw, oy + R * .1 * sq);
+    } else {
+      g.quadraticCurveTo(ox - mw * .55, oy - mh * 1.02, ox, oy - mh * .98);
+      g.quadraticCurveTo(ox + mw * .6, oy - mh * .95, ox + mw, oy + R * .1 * sq);
+    }
+    g.closePath();
+    const rock = g.createLinearGradient(ox - mw * .5, oy - mh, ox + mw * .5, oy + R * .1 * sq);
+    rock.addColorStop(0, tier === 3 ? '#5E4B56' : tier === 2 ? '#786250' : '#8A7358');
+    rock.addColorStop(1, tier === 3 ? '#2B1F28' : '#463529');
+    g.fillStyle = rock; g.fill();
+    g.strokeStyle = OUTLINE; g.lineWidth = Math.max(1.1, R * .028); g.lineJoin = 'round'; g.stroke();
+
+    // Dark cavern mouth.
+    const cw = mw * (tier === 3 ? .52 : .44), ch = mh * (tier === 3 ? .54 : .52);
+    g.beginPath();
+    g.arc(ox, oy + R * .08 * sq, cw, Math.PI, 0);
+    g.lineTo(ox + cw, oy + R * .1 * sq);
+    g.lineTo(ox - cw, oy + R * .1 * sq);
+    g.closePath();
+    g.fillStyle = '#180E12'; g.fill();
+    g.strokeStyle = tier === 3 ? '#B4384E' : OUTLINE; g.lineWidth = Math.max(1, R * .024); g.stroke();
+
+    // Tier-specific landmarks: twigs (T1), twisting briars + side den (T2), glowing eyes + violet crystals (T3).
+    if (tier === 1) {
+      g.strokeStyle = '#4B321E'; g.lineWidth = Math.max(1, R * .025); g.lineCap = 'round';
+      for (const [x1, y1, x2, y2] of [[-.52, .12, -.28, -.06], [.32, -.04, .54, .1], [-.18, -.26, .16, -.3]] as const) {
+        g.beginPath(); g.moveTo(ox + x1 * R, oy + y1 * R * sq); g.lineTo(ox + x2 * R, oy + y2 * R * sq); g.stroke();
+      }
+    } else if (tier === 2) {
+      g.strokeStyle = '#3B2028'; g.lineWidth = Math.max(1.3, R * .032); g.lineCap = 'round';
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(ox + side * mw * .95, oy + R * .16 * sq);
+        g.bezierCurveTo(ox + side * mw * .65, oy - mh * .3, ox + side * mw * .9, oy - mh * .72, ox + side * mw * .35, oy - mh * .94);
+        g.stroke();
+      }
+      // Small crimson thorn buds
+      g.fillStyle = '#D9534F';
+      for (const [bx, by] of [[-.58, -.12], [.55, -.16], [-.28, -.42], [.34, -.38]] as const) {
+        g.beginPath(); g.arc(ox + bx * R, oy + by * R, Math.max(1.4, R * .04), 0, Math.PI * 2); g.fill();
+      }
+    } else {
+      // Glowing eyes deep inside the Tier 3 boss cavern
+      const ey = oy - ch * .32;
+      g.fillStyle = '#FF5A52';
+      g.beginPath(); g.ellipse(ox - cw * .32, ey, Math.max(1.8, R * .055), Math.max(1.2, R * .035), .2, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(ox + cw * .32, ey, Math.max(1.8, R * .055), Math.max(1.2, R * .035), -.2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#FFF3B0';
+      g.beginPath(); g.arc(ox - cw * .3, ey, Math.max(1, R * .022), 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(ox + cw * .3, ey, Math.max(1, R * .022), 0, Math.PI * 2); g.fill();
+      // Jagged crimson-violet energy shards flanking the cavern
+      g.fillStyle = '#C94468'; g.strokeStyle = OUTLINE; g.lineWidth = Math.max(1, R * .022);
+      for (const [sx, sh] of [[-.58, .38], [.56, .42], [0, .52]] as const) {
+        const bx = ox + sx * R, by = oy - mh * (sx === 0 ? .88 : .1);
+        g.beginPath(); g.moveTo(bx - R * .07, by); g.lineTo(bx, by - sh * R); g.lineTo(bx + R * .07, by); g.closePath();
+        g.fill(); g.stroke();
+      }
+    }
+    return { canvas, ox, oy };
+  });
+}
+

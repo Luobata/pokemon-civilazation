@@ -4,7 +4,9 @@ import { stableSeed } from '../content/stable-seed.ts';
 import { contentFor, techOf } from '../content/units.ts';
 import { civilization, isPokemon, ownedCity } from './civilization-model.ts';
 import type { CivilizationAction, CivilizationEvent, CivilizationHost, CivilizationPlayerState, CivilizationView } from './civilization-model.ts';
-import type { EventPayload } from './model.ts';
+import { grantOfferingGreatPersonPoints } from './great-people.ts';
+import type { EventPayload, GameState } from './model.ts';
+import { usesV28 } from './v28.ts';
 
 type OfferingOrPhantomAction = Extract<CivilizationAction, { type: 'MakeOffering' | 'SummonPhantom' | 'ActivatePhantom' }>;
 
@@ -56,6 +58,7 @@ export function validateOfferingOrPhantom(state: CivilizationHost, actorId: numb
     return player.gold >= content.offering.goldCost ? null : 'insufficient-gold';
   }
   if (action.type === 'SummonPhantom') {
+    if (usesV28(state as GameState)) return 'phantom-unavailable';
     if (!content.phantoms.definitions.some(definition => definition.id === action.category)) return 'phantom-unavailable';
     if (expansionPlayer.summonedPhantomIds.includes(action.category) || expansionPlayer.hallOfFame.includes(action.category)) return 'phantom-already-summoned';
     return expansionPlayer.offeringPoints >= phantomCost(expansionPlayer, content) ? null : 'insufficient-offering';
@@ -92,6 +95,7 @@ export function applyOfferingOrPhantom(state: CivilizationHost, actorId: number,
     player.offeringPoints += content.offering.points;
     player.lifetimeOfferings += content.offering.points;
     player.offeredThisRoundByCity[action.cityId] = action.resource;
+    grantOfferingGreatPersonPoints(state as GameState, actorId);
     events.push({ type: 'OfferingMade', playerId: actorId, cityId: action.cityId, resource: action.resource, points: content.offering.points });
   } else if (action.type === 'SummonPhantom') {
     const cost = phantomCost(player, content);
@@ -144,10 +148,10 @@ export function consumeCivilizationProduction(state: CivilizationHost, cityId: n
   return pending.amount;
 }
 
-export function planOfferingOrPhantom(view: CivilizationView, content: CivilizationContent): CivilizationAction | null {
+export function planOfferingOrPhantom(view: CivilizationView, content: CivilizationContent, disablePhantoms = false): CivilizationAction | null {
   const own = view.planning;
   const summoned = new Set([...view.player.summonedPhantomIds, ...view.player.hallOfFame]);
-  const allPhantomsSummoned = content.phantoms.definitions.every(definition => summoned.has(definition.id));
+  const allPhantomsSummoned = !disablePhantoms && content.phantoms.definitions.every(definition => summoned.has(definition.id));
   const offeringCity = own.cities.find(city => city.food >= content.offering.foodCost
       && view.player.offeredThisRoundByCity[city.id] === undefined)
     ?? own.cities.find(city => own.gold >= content.offering.goldCost + 100
@@ -159,6 +163,7 @@ export function planOfferingOrPhantom(view: CivilizationView, content: Civilizat
       resource: offeringCity.food >= content.offering.foodCost ? 'food' : 'gold',
     };
   }
+  if (disablePhantoms) return null;
   const category = content.phantoms.definitions.map(definition => definition.id).find(id => !summoned.has(id));
   if (category && view.player.offeringPoints >= content.phantoms.firstSummonCost
     + content.phantoms.summonCostStep * view.player.summonedPhantomIds.length) return { type: 'SummonPhantom', category };

@@ -1297,3 +1297,37 @@ img[src*="/sprites/gen6/"], img[src*="/sprites/gen7/"], img[src*="/sprites/gen8/
 .outcome-chronicle { margin-top: 14px; text-align: left; max-height: 260px; overflow: auto; padding-top: 10px; border-top: 1px solid var(--border); }
 .outcome-chronicle h3 { margin: 0 0 6px; font-size: var(--text-sm); color: #F0D28B; }
 
+/* Phase 4 (art-gameplay-next G5, v28): Named Great People competitive cards. */
+.gp-offering-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: rgb(0 0 0 / 16%); font-size: var(--text-xs); }
+.gp-owned-section { margin: 8px 0 14px; padding: 10px; border: 1px solid #C89F4F; border-radius: 8px; background: rgb(215 174 88 / 8%); }
+.gp-owned-section h4 { margin: 0 0 8px; font-size: var(--text-sm); color: #F6D888; }
+.gp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(182px, 1fr)); gap: 10px; margin: 8px 0; }
+.gp-owned-section .gp-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 260px)); }
+.gp-card {
+  display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--border); border-top: 3px solid var(--gp-accent, #C89F4F); border-radius: 8px;
+  background: rgb(0 0 0 / 20%);
+}
+.gp-card.is-ready, .gp-card.is-owned { border-color: #E2BE68; box-shadow: 0 0 0 1px rgb(226 190 104 / 45%); }
+.gp-art { margin: 0; line-height: 0; background: #EFE2C4; border-bottom: 1px solid rgb(215 174 88 / 35%); }
+.gp-art img { width: 100%; height: auto; display: block; }
+.gp-body { display: flex; flex-direction: column; gap: 6px; padding: 10px; flex: 1; }
+.gp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
+.gp-cat { padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; color: #FFF8E6; background: var(--gp-accent, #7A6338); }
+.gp-head strong { font-size: var(--text-sm); color: #FAF0D8; }
+.gp-head small { font-size: var(--text-xs); color: var(--ink-muted); }
+.gp-bio { margin: 0; font-size: var(--text-xs); color: var(--ink-secondary); line-height: 1.45; }
+.gp-effect { margin: 0; padding: 5px 7px; border-radius: 5px; background: rgb(0 0 0 / 22%); font-size: var(--text-xs); color: #F4DC9A; line-height: 1.4; }
+.gp-meter { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.gp-meter-bar { flex: 1; height: 7px; border-radius: 999px; background: rgb(255 255 255 / 12%); overflow: hidden; }
+.gp-meter-bar span { display: block; height: 100%; background: var(--gp-accent, #D4A843); }
+.gp-meter small { font-size: var(--text-xs); color: var(--ink-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gp-standings { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px; color: var(--ink-muted); }
+.gp-standings span { padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / 24%); }
+.gp-standings span.is-me { color: #F6DE9B; border: 1px solid rgb(215 174 88 / 45%); }
+.gp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.gp-actions button { flex: 1; }
+.gp-hall { margin-top: 10px; font-size: var(--text-xs); }
+.gp-hall ul { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 3px; }
+
+

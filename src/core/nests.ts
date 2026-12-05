@@ -14,6 +14,8 @@ import { createMapUnit } from './unit.ts';
 import { visibleTiles } from './vision-query.ts';
 import { WORLD, actorUnit, occupiedIndexes, requireWorld, specialPlacementCandidates, takePlacement } from './world-model.ts';
 import type { NestSite, PokemonMapUnit, WorldAction, WorldEvent, WorldState } from './world-model.ts';
+import { initNestGrowth, nestClearReward, nestMaxActive, nestSpawnHpPercent, nestTier, resolveNestGrowthRound } from './nest-growth.ts';
+import { usesV28 } from './v28.ts';
 
 function representativeNestSpecies(state: GameState, tileIndex: number, content: Content): SpeciesId {
   const biome = state.map.tiles[tileIndex];
@@ -38,11 +40,13 @@ export function initializeNests(state: GameState, world: WorldState, used: Set<n
   const nestTiles = takePlacement(state, specialPlacementCandidates(state, 4), used, definitions.nests.count);
   for (const tileIndex of nestTiles) {
     const id = state.nextEntityId++;
-    world.nests[id] = {
+    const nest: NestSite = {
       id, tileIndex, position: indexToHex(tileIndex, state.map), speciesId: representativeNestSpecies(state, tileIndex, content),
       hp: definitions.nests.hp, maxHp: definitions.nests.hp, nextSpawnRound: state.round + definitions.nests.spawnIntervalRounds,
       activeUnitIds: [],
     };
+    initNestGrowth(state, nest);
+    world.nests[id] = nest;
   }
 }
 
@@ -77,11 +81,14 @@ export function applyClearNest(state: GameState, actorId: number, action: Extrac
     hpBefore, hpAfter: nest.hp, counterDamage,
   }];
   if (nest.hp === 0) {
-    state.players[actorId].gold += definitions.nests.clearGoldReward;
-    playerState.satisfaction = Math.min(definitions.satisfaction.maximum, playerState.satisfaction + definitions.nests.clearSatisfactionReward);
+    const reward = nestClearReward(state, nest);
+    state.players[actorId].gold += reward.gold;
+    playerState.satisfaction = Math.min(definitions.satisfaction.maximum, playerState.satisfaction + reward.satisfaction);
+    if (reward.xp > 0) unit.xp += reward.xp;
     events.push({
       type: 'WorldNestCleared', playerId: actorId, nestId: nest.id, position: { ...nest.position },
-      goldReward: definitions.nests.clearGoldReward, satisfactionReward: definitions.nests.clearSatisfactionReward,
+      goldReward: reward.gold, satisfactionReward: reward.satisfaction,
+      ...(usesV28(state) ? { xpReward: reward.xp, tier: nestTier(nest) } : {}),
     });
     delete world.nests[nest.id];
   }
@@ -126,15 +133,16 @@ export function resolveNestRound(state: GameState, world: WorldState, content: C
   const definitions = WORLD();
   const events: EventPayload[] = [];
   cleanupRampagers(world, state);
+  events.push(...resolveNestGrowthRound(state, world, content));
 
   for (const nest of Object.values(world.nests).sort((a, b) => a.id - b.id)) {
-    if (state.round < nest.nextSpawnRound || nest.activeUnitIds.length >= definitions.nests.maxActivePerNest) continue;
+    if (state.round < nest.nextSpawnRound || nest.activeUnitIds.length >= nestMaxActive(state, nest)) continue;
     const identity = { kind: 'pokemon' as const, speciesId: nest.speciesId };
     const position = freeSpawnTile(state, nest, identity, content);
     if (!position) continue;
     const id = state.nextEntityId++;
     const unit = createMapUnit(identity, id, null, position, content);
-    unit.hp = Math.max(1, Math.floor(unit.hp * definitions.nests.spawnHpPercent / 100));
+    unit.hp = Math.max(1, Math.floor(unit.hp * nestSpawnHpPercent(state, nest) / 100));
     unit.actionLeft = 0;
     state.units[id] = unit;
     nest.activeUnitIds.push(id);

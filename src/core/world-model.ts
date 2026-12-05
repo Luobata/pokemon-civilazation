@@ -44,6 +44,11 @@ export type NestSite = {
   maxHp: number;
   nextSpawnRound: number;
   activeUnitIds: number[];
+  /** Gameplay v28 only (art-gameplay-next phase 4): nest growth tier, progress, spread & scout tracking. */
+  tier?: 1 | 2 | 3;
+  growth?: number;
+  nextSpreadRound?: number;
+  scoutUnitId?: number | null;
 };
 
 export type OverlordSite = {
@@ -98,7 +103,9 @@ export type WorldAction =
 export type WorldSystemEvent =
   | { type: 'WorldNestSpawned'; nestId: number; unitId: number; position: Hex }
   | { type: 'WorldNestStruck'; playerId: number; unitId: number; nestId: number; hpBefore: number; hpAfter: number; counterDamage: number }
-  | { type: 'WorldNestCleared'; playerId: number; nestId: number; position: Hex; goldReward: number; satisfactionReward: number }
+  | { type: 'WorldNestCleared'; playerId: number; nestId: number; position: Hex; goldReward: number; satisfactionReward: number; xpReward?: number; tier?: 1 | 2 | 3 }
+  | { type: 'WorldNestGrew'; nestId: number; tileIndex: number; position: Hex; tier: 2 | 3; speciesId: SpeciesId }
+  | { type: 'WorldNestSpread'; parentNestId: number; nestId: number; tileIndex: number; position: Hex; speciesId: SpeciesId }
   | { type: 'WorldOverlordOffered'; playerId: number; overlordId: number; cityId: number; currency: 'food' | 'gold'; bondBefore: number; bondAfter: number }
   | { type: 'WorldResourceHarvested'; playerId: number; unitId: number; resourceTileIndex: number; position: Hex; resourceKind: 'berry' | 'stone'; definitionId: BerryId | StoneId; amount: number }
   | { type: 'WorldBerryRegrown'; resourceTileIndex: number; position: Hex; definitionId: BerryId }

@@ -155,6 +155,27 @@
 - **巢穴成长**：巢穴会派侦察、在附近建新巢、长大后刷出更强的暴走宝可梦；巢穴插画分 3 档。清掉巢穴有奖励。AI 会清附近的巢。
 - **具名伟人**：用伟人点数竞争替换「幻影各一次」：学者、工程师、商人、将军、艺术家五类，每类一个原创人物池（名字、头衔、一句介绍、一张原创绘卷风卡面，不用立绘），每个人物一个独特效果；先到先得，别的文明招走就没了。AI 会招募。
 
+### 阶段 4 执行记录（2026-12-06，分支 `feat/art-gameplay`）
+
+**状态：已完成。** 巢穴成长与具名伟人竞争池均严格挂在 v28（`usesV28`）下；v27 规则、状态、UI（仍保留原幻影卡）与 smoke 保持完全不变。
+
+- **巢穴成长（G5，`src/core/nest-growth.ts`、`nests.ts`、`src/ai/nest-plan.ts`、`src/browser/render/painted/works.ts`、`backend.ts`、`tile-info.ts`、`world-cards.ts`）**：
+  - 3 档成长阶梯：`1 级 · 初生野巢`（HP 52）→ `2 级 · 蔓延棘巢`（成长 ≥ 12，HP 74，刷出 90% HP 暴走怪并开始繁衍）→ `3 级 · 巨型狂暴巢`（成长 ≥ 28，HP 98，刷出满血暴走怪、并发上限升至 4）。
+  - 巢穴定期派出野生侦察怪；侦察怪抵近文明城市会加速母巢成长，2 级以上巢穴可在距母巢 2–3 格处繁衍新 1 级巢（全图硬上限 10 座），同时发出迷雾过滤的 `WorldNestGrew` / `WorldNestSpread` 事件。清巢奖励随档位提升（金币 24/45/75、满意度 +10/14/18、清巢单位经验 +20/35/55）。
+  - AI 新增 `planNestApproach`（`src/ai/nest-plan.ts`）：v28 下无紧急交战时，邻近满编/高血量战斗单位会沿安全可见路径主动逼近并清理己城 7 格内成长中的巢穴。
+  - 绘卷地面美术新增 `nestArt(tier, R, sq)`：3 档独立地面笔触（土丘洞穴 → 蔓延红芽荆棘巢 → 暗红裂石尖塔狂暴巢），配居巢物种精灵、罗马档位徽章（`I / II / III`）与即将刷新红标 `!`；开启透镜时自动退回圆徽保持清晰。
+- **具名伟人竞争池（G5，`src/content/great-people.ts`、`src/core/great-people.ts`、`src/ai/great-people-plan.ts`、`src/browser/great-people-art.ts`、`great-people-panel.ts`）**：
+  - 5 类（学者 / 工程师 / 商人 / 将军 / 艺术家）× 每类 4 位 = 20 位 100% 原创具名伟人（递增阈值 40 / 70 / 105 / 145，含原创姓名、头衔、简介、独立效果与 20 张离屏 Canvas 绘卷风羊皮纸卡面，不复用任何领袖立绘）。
+  - 严格替代 v28 的「幻影各一次」（`disablePhantoms` 策略标志在 v28 停用 `SummonPhantom`，供奉仍可用且每次供奉额外给全 5 类伟人点 +3；各类点数另来自对应建筑、设施区、商路与华丽大赛馆）。全局先到先得，支持 `RecruitGreatPerson`、`PassGreatPerson`、`ActivateGreatPerson`，含 AI 自动招募与发动（`planGreatPeople`）。
+  - 世界屏在 v28 以「具名伟人竞争池（v28）」替换旧幻影卡，同屏展示供奉条、已招募待发动卡、五列并排竞争池（含各文明点数排行与招募/略过按钮）及全局「伟人名人堂」；手册 `src/guide/v28.ts` 同步补齐 `#v28-nests` 与 `#v28-great-people` 两节。
+- **测试、截图与门禁**：
+  - 新增 `tests/core/phase4-v28.test.ts` 与 `tests/browser/phase4-v28-systems.spec.ts`，全部新模块与 spec 已登记至 `tools/test-plan-map.ts`。
+  - 绘卷 1920×1080 截图存于 `.claude/tmp-shots/art-gameplay/phase4/`（`1-sheet-nests-and-great-people.png`、`2-world-great-people-panel.png`、`3-map-3tier-nests.png`）。
+  - 门禁：`E2E_PORT=4193 E2E_PROD_PORT=4245 npm run check:full -- --pw-workers 3 --smoke-workers 4` 通过（日志 `/tmp/pcv-art-p4-check-full.log`）：`tsc` ×2、`eslint` 全量、`vitest` 142/142 文件（1026/1026 用例）、`vite build`、`Playwright` 267 通过 / 0 失败 / 3 跳过、`prod e2e` 2/2 通过；全量 48 局 smoke：`v27` 48/48 完成且与基线 `8b42857` 逐字节一致（49/49 文件，0 缺陷拒绝），`v28` 48/48 完成（0 异常，0 缺陷类非法命令，仅 34 次迷雾内 `invalid-city-site`）。
+- **取舍**：
+  - 巢穴成长、繁衍与侦察触发全部为纯确定性计算（仅通过 `nextRandom` 选择合法候补格），不改变 v27 的初始巢穴布局与刷怪节奏；`WorldNestGrew` / `WorldNestSpread` 复用 `vision.ts` 现有的 `World*` + `position` 迷雾过滤规则，不会暴露未探明区域的巢穴。
+  - 具名伟人「略过」仅跳过当前在场伟人并保留点数等待下一位登场，最后一位（第 4 位）不可略过，避免永久卡死。
+
 ## 7. 验收和汇报
 
 - 每个阶段：`npm run check` 通过后本地提交；新 spec 在 `tools/test-plan-map.ts` 登记；绘卷 1920×1080 截图放到 `.claude/tmp-shots/art-gameplay/phaseN/`，和改动前对比。

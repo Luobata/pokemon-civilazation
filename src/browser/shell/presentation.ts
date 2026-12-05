@@ -1,6 +1,8 @@
 // Event presentation, animation timeline, battle/activity formatting, audio/music cues, and evolution/wonder reveals.
 import { CASUS_BELLI_NAMES } from '../../core/grievances.ts';
 import { GOVERNORS } from '../../content/governors.ts';
+import { GREAT_PEOPLE_BY_ID } from '../../content/great-people.ts';
+import { NEST_TIER_NAMES } from '../../core/nest-growth.ts';
 import { DISASTER_NAMES } from '../../core/disasters.ts';
 import type { PlayerSession } from '../../app/session.ts';
 import { discoveryText } from '../../content/discoveries.ts';
@@ -311,6 +313,10 @@ export class PresentationController {
       case 'WarWearinessChanged': return payload.penalty ? `厌战 ${payload.weariness}：满意度每轮 −${payload.penalty}` : `厌战 ${payload.weariness}：不再扣满意度`;
       case 'GovernorAppointed': return `${GOVERNORS[payload.governorId].name}前往${cityName(view, payload.cityId)}（第 ${payload.arrivalRound} 轮到任）`;
       case 'GovernorPromoted': return `${GOVERNORS[payload.governorId].name}升到 ${payload.level} 级`;
+      case 'GreatPersonRecruited': return `文明 ${payload.playerId + 1} 招募了伟人「${GREAT_PEOPLE_BY_ID[payload.personId]?.name ?? payload.personId}」`;
+      case 'GreatPersonActivated': return `文明 ${payload.playerId + 1} 发动伟人「${GREAT_PEOPLE_BY_ID[payload.personId]?.name ?? payload.personId}」：${payload.summary}`;
+      case 'WorldNestGrew': return `暴走巢穴成长为 ${payload.tier} 级「${NEST_TIER_NAMES[payload.tier]}」`;
+      case 'WorldNestSpread': return '暴走巢穴向周围荒野分出了一座新巢';
       case 'DisasterWarned': return `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`;
       case 'DisasterStruck': return `${DISASTER_NAMES[payload.kind]}：改良受损 ${payload.damagedImprovements} 处，单位受伤 ${payload.hurtUnitIds.length} 只`;
       case 'RoadPillaged': return `文明 ${payload.playerId + 1} 拆毁了文明 ${payload.ownerId + 1} 的道路（金币 +${payload.gold}）`;

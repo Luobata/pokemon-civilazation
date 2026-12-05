@@ -78,7 +78,7 @@ export type UnitMarkIdentity = UnitIdentity & { id: number; ownerId: number | nu
 export type SceneTile = { index: number; biome: BiomeId | null; world: Point; visible: boolean };
 export type SceneEdge = { index: number; direction: number; ownerId?: number };
 export type SceneBadge = { index: number; ring: string; luxury: boolean; dim: boolean }
-  & ({ kind: 'icon'; icon: string } | { kind: 'sprite'; speciesId: SpeciesId; fallback: string; crown: boolean; warning?: true } | { kind: 'legend'; path: string } | { kind: 'itemBall' });
+  & ({ kind: 'icon'; icon: string } | { kind: 'sprite'; speciesId: SpeciesId; fallback: string; crown: boolean; warning?: true; nestTier?: 1 | 2 | 3 } | { kind: 'legend'; path: string } | { kind: 'itemBall' });
 export type SceneDistrict = { index: number; kind: DistrictId; ownerId: number | null; memory: boolean; progress?: number };
 export type SceneCity = { id: number; index: number; ownerId: number | null; selected: boolean; buildings: BuildingId[];
   name: string; population?: number; capital: boolean; hp?: { current: number; max: number };
@@ -235,8 +235,9 @@ export function buildScene(input: MapRenderInput): MapScene {
       badges.push({ kind: 'icon', index: site.tileIndex, icon: site.kind === 'stone' && !site.remaining ? 'depleted' : site.definitionId,
         ring: site.kind === 'berry' ? '#8FD07A' : '#D4DED5', luxury: false, dim: site.remaining === 0 });
     }
-    // Threat warning (all versions): a nest about to send rampaging Pokémon next round gets a red alarm mark.
+    // Threat warning (all versions); v28 adds 3-tier nest growth art (`nestTier`).
     for (const site of expansion.world.nests) badges.push({ kind: 'sprite', index: site.tileIndex, speciesId: site.speciesId, fallback: '巢', crown: false, ring: '#D3655C', luxury: false, dim: false,
+      ...(site.tier !== undefined ? { nestTier: site.tier } : {}),
       ...(site.nextSpawnRound <= view.round + 1 ? { warning: true as const } : {}) });
     for (const ball of expansion.opening?.itemBalls ?? []) badges.push({ kind: 'itemBall', index: ball.tileIndex, ring: '#E5554A', luxury: false, dim: !visible.has(ball.tileIndex) });
     for (const site of expansion.world.overlords) badges.push({ kind: 'sprite', index: site.tileIndex, speciesId: site.speciesId, fallback: '霸', crown: true, ring: '#E6B85C', luxury: false, dim: false });

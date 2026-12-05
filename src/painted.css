@@ -274,6 +274,20 @@ html.theme-painted .era-review-card {
 }
 html.theme-painted .outcome-chronicle { border-top-color: var(--brass-lo); }
 
+/* ---------- Phase 4: Named Great People cards (绘卷 walnut & brass) ---------- */
+html.theme-painted .gp-card {
+  border-color: var(--brass-lo);
+  border-top: 3px solid var(--gp-accent, var(--brass));
+  background: linear-gradient(180deg, #3A2A1C, #251A11);
+  box-shadow: inset 0 0 0 1px rgb(215 174 88 / 20%), 0 2px 0 #0E0905;
+}
+html.theme-painted .gp-card.is-ready,
+html.theme-painted .gp-card.is-owned {
+  border-color: var(--brass-hi);
+  box-shadow: inset 0 0 0 1px rgb(246 222 152 / 42%), 0 3px 12px rgb(0 0 0 / 45%);
+}
+html.theme-painted .gp-offering-bar { border-color: var(--brass-lo); background: rgb(22 14 8 / 48%); }
+
 /* ---------- Reduced motion and contrast ---------- */
 @media (prefers-reduced-motion: reduce) {
   html.theme-painted * { transition-duration: 0s !important; }

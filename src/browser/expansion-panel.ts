@@ -34,6 +34,8 @@ import { regionalDexMarkup } from './regional-dex-panel.ts';
 import { bracketMarkup, worldCards, worldCardsMarkup } from './world-cards.ts';
 import { installDataTips } from './ui-tip.ts';
 import { cityName } from './city-names.ts';
+import { greatPeopleCardMarkup } from './great-people-panel.ts';
+import { NEST_TIER_NAMES, nestTier } from '../core/nest-growth.ts';
 import { openLineupPicker } from './lineup-picker.ts';
 import { leagueRosterMarkup, trainerChip, trainerDisplayName, viewLeagueRoster, viewLeagueTrainer, viewNemesis } from './trainer-card.ts';
 import type { PickerKind } from './lineup-picker.ts';
@@ -75,8 +77,8 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   const world = exp.world, records = Object.values(world.player?.pokedex ?? {});
   if (CONTENT.regionalDex) html += card('s22-pokedex', '地区图鉴与探索胜利', `${regionalDexMarkup(view, CONTENT)}${researchBookMarkup(view, CONTENT)}`);
   else html += card('s22-pokedex', '图鉴与探索胜利', `<p class="world-stats">${statChip('pokedex', `${records.filter(record => record.observed && (record.battled || record.captured)).length}/${world.victory?.targetDocumentedSpecies ?? 18}`, '完整记录')}${statChip('class:scout', records.filter(record => record.observed).length, '观察')}${statChip('swords', records.filter(record => record.battled).length, '对战')}${statChip('pokeBall', dexCaptureCounts(view, records).caught, '捕捉')}${dexCaptureCounts(view, records).owned ? statChip('star', dexCaptureCounts(view, records).owned, '拥有（初始伙伴，非捕捉）') : ''}</p><p class="unit-note">已观察且战斗或捕捉的物种计入完整记录。</p><div class="dex-strip">${records.filter(record => record.observed).map(record => `<span class="dex-entry${record.battled || record.captured ? ' documented' : ''}">${artImage(pokemonSpritePath(record.speciesId), { size: 40, label: `${CONTENT.species[record.speciesId].name}${isStarterRecord(view, record) ? ' · 拥有（初始伙伴）' : record.captured ? ' · 已捕捉' : record.battled ? ' · 已对战' : ' · 已观察'}` })}${isStarterRecord(view, record) ? uiIcon('star', { size: 12, className: 'dex-mark' }) : record.captured ? uiIcon('pokeBall', { size: 12, className: 'dex-mark' }) : record.battled ? uiIcon('swords', { size: 12, className: 'dex-mark' }) : ''}</span>`).join('') || '<p>尚未观察</p>'}</div>${researchBookMarkup(view, CONTENT)}`);
-  html += card('s18-nests', `暴走巢穴 ${civHint('nest')}`, '<p>靠近巢穴后派宝可梦清剿，消耗行动点；巢穴会周期性派出敌对野生单位。</p>'
-    + world.nests.map(nest => `<p class="world-row">${uiIcon('nest', { size: 28 })}<span class="world-row-name">巢穴 #${nest.id} <small>(${nest.position.q},${nest.position.r})</small></span><span class="hp-bar" role="img" aria-label="HP ${nest.hp}/${nest.maxHp}" title="HP ${nest.hp}/${nest.maxHp}"><span style="width:${Math.round(nest.hp * 100 / Math.max(1, nest.maxHp))}%"></span></span>${statChip('heart', `${nest.hp}/${nest.maxHp}`, 'HP')}${statChip('turns', nest.nextSpawnRound, '下次刷新（轮）')}</p>`
+  html += card('s18-nests', `暴走巢穴 ${civHint('nest')}`, '<p>靠近巢穴后派宝可梦清剿，消耗行动点；巢穴会周期性派出敌对野生单位。v28 巢穴会随回合升级（1→3 级）、派出侦察并分巢，清剿高阶巢穴奖励更高。</p>'
+    + world.nests.map(nest => `<p class="world-row">${uiIcon('nest', { size: 28 })}<span class="world-row-name">${nest.tier !== undefined ? `${NEST_TIER_NAMES[nestTier(nest)]}（${nest.tier} 级）` : `巢穴 #${nest.id}`} <small>(${nest.position.q},${nest.position.r})</small></span><span class="hp-bar" role="img" aria-label="HP ${nest.hp}/${nest.maxHp}" title="HP ${nest.hp}/${nest.maxHp}"><span style="width:${Math.round(nest.hp * 100 / Math.max(1, nest.maxHp))}%"></span></span>${statChip('heart', `${nest.hp}/${nest.maxHp}`, 'HP')}${statChip('turns', nest.nextSpawnRound, '下次刷新（轮）')}</p>`
       + (unit ? button(`以 #${unit.id} 清剿`, { type: 'ClearNest', unitId: unit.id, nestId: nest.id }, Boolean(unit.actionLeft) && hexDistance(unit.position, nest.position, view.map) <= (unit.kind === 'pokemon' ? CONTENT.species[unit.speciesId].range : 1)) : '')).join(''));
   html += card('s19-overlords', `霸主与羁绊 ${civHint('overlord')}`, '<p>附近城市可用 10 食物或 20 金币供奉，每轮一次。羁绊 15/40/75 解锁视野与本地产出。</p>'
     + world.overlords.map(site => `<p class="world-row">${artImage(pokemonSpritePath(site.speciesId), { size: 40 })}<span class="world-row-name">${escape(CONTENT.species[site.speciesId].name)} <small>#${site.id}</small></span><span class="bond-track" role="img" aria-label="羁绊 ${site.bond}（15/40/75 解锁）" title="羁绊 ${site.bond}（15/40/75 解锁）"><span style="width:${Math.min(100, site.bond)}%"></span>${[15, 40, 75].map(mark => `<i class="${site.bond >= mark ? 'met' : ''}" style="left:${mark}%"></i>`).join('')}</span>${statChip('heart', site.bond, '羁绊')}</p>`
@@ -135,19 +137,23 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
     html += card('s40-faith', `传说信仰${mineFaith ? ` · ${LEGENDS[mineFaith.legend].name}` : ''} ${civHint('faith')}`, body);
   }
   const civ = exp.civilization, faith = civ.player;
-  html += card('s23-faith', `供奉与幻影（传奇训练家） ${civHint('phantom')}`, `<p>供奉点 ${faith.offeringPoints} · 下次召唤 ${faith.nextPhantomCost}。控制圣所后，每城每轮可用 10 食物或 20 金币换 5 点。</p>`
-    + (city ? button('供奉食物', { type: 'MakeOffering', cityId: city.id, resource: 'food' }, city.food >= 10 && !faith.offeredThisRoundByCity[city.id] && civ.sanctuaries.some(site => site.ownerId === player.id))
-      + button('供奉金币', { type: 'MakeOffering', cityId: city.id, resource: 'gold' }, player.gold >= 20 && !faith.offeredThisRoundByCity[city.id] && civ.sanctuaries.some(site => site.ownerId === player.id)) : '')
-    + '<p>幻影仅能使用一次，召唤费用每次 +15；效果与名人堂可在审计台逐项查看。</p>'
-    + CIVILIZATION_CONTENT.phantoms.definitions.filter(definition => !faith.summonedPhantomIds.includes(definition.id)).map(definition =>
-      button(`召唤${definition.name}`, { type: 'SummonPhantom', category: definition.id }, faith.offeringPoints >= faith.nextPhantomCost)).join('')
-    + faith.activePhantoms.map(phantomId => {
-      const action: Command['action'] = { type: 'ActivatePhantom', phantomId,
-        ...((phantomId === 'engineer' || phantomId === 'artist') && city ? { cityId: city.id } : {}),
-        ...(phantomId === 'general' ? { unitIds: own.slice(0, 6).map(unit => unit.id) } : {}) };
-      return button(`发动${CIVILIZATION_CONTENT.phantoms.definitions.find(definition => definition.id === phantomId)?.name ?? phantomId}`, action,
-        phantomId !== 'scientist' || player.research.techId !== null);
-    }).join('') + `<p>名人堂：${escape(faith.hallOfFame.join('、') || '暂无')}</p>`);
+  if (exp.greatPeople) {
+    html += greatPeopleCardMarkup(view, selectedCityId, button, card);
+  } else {
+    html += card('s23-faith', `供奉与幻影（传奇训练家） ${civHint('phantom')}`, `<p>供奉点 ${faith.offeringPoints} · 下次召唤 ${faith.nextPhantomCost}。控制圣所后，每城每轮可用 10 食物或 20 金币换 5 点。</p>`
+      + (city ? button('供奉食物', { type: 'MakeOffering', cityId: city.id, resource: 'food' }, city.food >= 10 && !faith.offeredThisRoundByCity[city.id] && civ.sanctuaries.some(site => site.ownerId === player.id))
+        + button('供奉金币', { type: 'MakeOffering', cityId: city.id, resource: 'gold' }, player.gold >= 20 && !faith.offeredThisRoundByCity[city.id] && civ.sanctuaries.some(site => site.ownerId === player.id)) : '')
+      + '<p>幻影仅能使用一次，召唤费用每次 +15；效果与名人堂可在审计台逐项查看。</p>'
+      + CIVILIZATION_CONTENT.phantoms.definitions.filter(definition => !faith.summonedPhantomIds.includes(definition.id)).map(definition =>
+        button(`召唤${definition.name}`, { type: 'SummonPhantom', category: definition.id }, faith.offeringPoints >= faith.nextPhantomCost)).join('')
+      + faith.activePhantoms.map(phantomId => {
+        const action: Command['action'] = { type: 'ActivatePhantom', phantomId,
+          ...((phantomId === 'engineer' || phantomId === 'artist') && city ? { cityId: city.id } : {}),
+          ...(phantomId === 'general' ? { unitIds: own.slice(0, 6).map(unit => unit.id) } : {}) };
+        return button(`发动${CIVILIZATION_CONTENT.phantoms.definitions.find(definition => definition.id === phantomId)?.name ?? phantomId}`, action,
+          phantomId !== 'scientist' || player.research.techId !== null);
+      }).join('') + `<p>名人堂：${escape(faith.hallOfFame.join('、') || '暂无')}</p>`);
+  }
   html += card('s24-sanctuaries', '圣所挑战与起源胜利', '<p>派单位抵达圣所，支付 80 金币建立。部署最多三只宝可梦在两格内挑战守卫，队伍消耗行动并承受战损；集齐四块石板获得起源胜利。</p>'
     + civ.sanctuaries.map(site => {
       const onSite = own.find(unit => hexDistance(unit.position, site.position, view.map) === 0);

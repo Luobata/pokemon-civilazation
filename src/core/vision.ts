@@ -41,6 +41,7 @@ import { disasterEventReaches, observeDisasters } from './disasters.ts';
 import { observeGovernors } from './governors.ts';
 import { observeGrievances } from './grievances.ts';
 import { cityRenamedReaches, observeCityNames } from './city-names.ts';
+import { observeGreatPeople } from './great-people.ts';
 export { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles };
 
 // Called only on the new authoritative state, never as a side effect of observe.
@@ -160,6 +161,7 @@ export function observe(state: GameState, playerId: number, content: Content = c
       ...(state.expansion.governors ? { governors: observeGovernors(state, playerId, visible) } : {}),
       ...(state.expansion.grievances ? { grievances: observeGrievances(state, playerId, content) } : {}),
       ...(state.expansion.cityNames ? { cityNames: observeCityNames(state, playerId, visible) } : {}),
+      ...(state.expansion.greatPeople ? { greatPeople: observeGreatPeople(state, playerId) } : {}),
       ...(state.expansion.landmarks ? { landmarks: observeLandmarks(state, playerId) } : {}),
       ...(state.expansion.gymCircuit ? { gymCircuit: observeGymCircuit(state, playerId) } : {}),
       ...(state.expansion.rivals ? { rivals: observeRivals(state, playerId, visible, content) } : {}),

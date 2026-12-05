@@ -29,6 +29,7 @@ import { maxUnitHp } from '../core/unit.ts';
 import type { Yield } from '../content/economy.ts';
 import { BIOME_DISPLAY } from './canvas.ts';
 import { cityName } from './city-names.ts';
+import { NEST_GROWTH_RULES, NEST_TIER_NAMES, nestTier } from '../core/nest-growth.ts';
 import { tileYieldReader } from './tile-yields.ts';
 import { rivalUnitNote, v24TileEntities } from './gym-panel.ts';
 import { rivalTrailEntities } from './rival-tracker.ts';
@@ -201,9 +202,20 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
       lines: [`用途：${uses.join('、')}`, '城市耕作这一格：生产 +1'], hint: resource.remaining ? '宝可梦站在上面可以采集，只能采一次。' : undefined });
   }
   const nest = expansion?.world.nests.find(item => item.tileIndex === index);
-  if (nest) entities.push({ kind: 'nest', tone: 'wild', title: `${SPECIES_NAMES[nest.speciesId]}巢穴`, subtitle: `威胁${civAside('nest')}`,
-    lines: [...(nest.nextSpawnRound <= view.round + 1 ? ['⚠ 下一轮就会派出暴走宝可梦！把开拓队和工匠撤离，或派宝可梦守住。'] : []), `HP ${nest.hp}/${nest.maxHp} · 第 ${nest.nextSpawnRound} 轮刷出下一只`, `每 ${WORLD_DEFINITIONS.nests.spawnIntervalRounds} 轮刷出暴走宝可梦，它们会攻击所有文明。`],
-    hint: `宝可梦在射程内攻击巢穴可清除，奖励 ${WORLD_DEFINITIONS.nests.clearGoldReward} 金 + ${WORLD_DEFINITIONS.nests.clearSatisfactionReward} 满意度。` });
+  if (nest) {
+    const isV28Nest = nest.tier !== undefined;
+    const tier = nestTier(nest);
+    const reward = isV28Nest ? NEST_GROWTH_RULES.clearReward[tier] : { gold: WORLD_DEFINITIONS.nests.clearGoldReward, satisfaction: WORLD_DEFINITIONS.nests.clearSatisfactionReward, xp: 0 };
+    const nextGrowth = tier === 1 ? NEST_GROWTH_RULES.tier2Growth : tier === 2 ? NEST_GROWTH_RULES.tier3Growth : null;
+    entities.push({ kind: 'nest', tone: 'wild', title: `${SPECIES_NAMES[nest.speciesId]}${isV28Nest ? `${NEST_TIER_NAMES[tier]}（${tier} 级）` : '巢穴'}`, subtitle: `威胁${civAside('nest')}`,
+      lines: [
+        ...(nest.nextSpawnRound <= view.round + 1 ? ['⚠ 下一轮就会派出暴走宝可梦！把开拓队和工匠撤离，或派宝可梦守住。'] : []),
+        `HP ${nest.hp}/${nest.maxHp} · 第 ${nest.nextSpawnRound} 轮刷出下一只`,
+        ...(isV28Nest ? [nextGrowth !== null ? `成长进度 ${nest.growth ?? 0}/${nextGrowth}（满额后升级并进化刷出的暴走宝可梦；2 级起会向荒野分巢）` : '已成长至最高 3 级：会派出更强的进化体并向周围空地分巢！'] : []),
+        `每 ${WORLD_DEFINITIONS.nests.spawnIntervalRounds} 轮刷出暴走宝可梦，它们会攻击所有文明。`,
+      ],
+      hint: `宝可梦在射程内攻击巢穴可清除，奖励 ${reward.gold} 金 + ${reward.satisfaction} 满意度${reward.xp ? ` + ${reward.xp} 经验` : ''}。` });
+  }
   const ball = expansion?.opening?.itemBalls.find(item => item.tileIndex === index);
   if (ball) entities.push({ kind: 'resource', tone: 'info', title: '道具球', subtitle: `探索奖励${civAside('itemBall')}`,
     lines: ['里面装着一件随机道具：金币、科研、精灵球、树果或学习装置。'], hint: '任何己方单位走到这一格就会捡起来，先到先得。' });

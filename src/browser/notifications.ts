@@ -36,6 +36,8 @@ import { civName } from './civ-names.ts';
 import { cityName } from './city-names.ts';
 import { DISASTER_NAMES, disasterEffectText } from '../core/disasters.ts';
 import { GOVERNORS } from '../content/governors.ts';
+import { GREAT_PEOPLE_BY_ID } from '../content/great-people.ts';
+import { NEST_TIER_NAMES } from '../core/nest-growth.ts';
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
@@ -183,6 +185,27 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
     case 'GovernorRecalled':
       if (payload.playerId !== me) return null;
       return toast('war', '印', `${GOVERNORS[payload.governorId].name}失去了驻地`, '城市易主，馆主回到待命，可以改派到别的城市。', null);
+    // v28 phase 4: named Great People & growing nests.
+    case 'GreatPersonRecruited': {
+      const person = GREAT_PEOPLE_BY_ID[payload.personId];
+      if (!person) return null;
+      return payload.playerId === me
+        ? strategic(toast('wonder', '★', `招募了伟人「${person.name}」`, `${person.title}：${person.effectText} 打开「世界」页即可发动。`, { kind: 'screen', screen: 'world' }, '查看伟人', decision()))
+        : toast('info', '★', `${civName(view, payload.playerId)}招募了伟人「${person.name}」`, `${person.title}已被该文明抢先招走，下一位候选已入池。`, { kind: 'screen', screen: 'world' }, '查看');
+    }
+    case 'GreatPersonActivated': {
+      if (payload.playerId !== me) return null;
+      const person = GREAT_PEOPLE_BY_ID[payload.personId];
+      return toast('wonder', '✦', `${person?.name ?? payload.personId}发动了伟人能力`, payload.summary, { kind: 'screen', screen: 'world' }, '查看');
+    }
+    case 'WorldNestGrew':
+      return toast('war', '!', `暴走巢穴成长为 ${payload.tier} 级「${NEST_TIER_NAMES[payload.tier]}」`, '刷出的暴走宝可梦更强，2 级起还会向荒野分巢；尽早派宝可梦清剿。', { kind: 'tile', tileIndex: payload.tileIndex }, '定位');
+    case 'WorldNestSpread':
+      return toast('war', '!', '暴走巢穴向荒野分出了新巢', '发现了一座新生成的初生野巢，清剿可获金币、满意度与经验。', { kind: 'tile', tileIndex: payload.tileIndex }, '定位');
+    case 'WorldNestCleared':
+      if (payload.playerId !== me) return null;
+      return toast('growth', '✔', `清剿了${payload.tier ? `${payload.tier} 级${NEST_TIER_NAMES[payload.tier]}` : '暴走巢穴'}`,
+        `获得金币 +${payload.goldReward}、满意度 +${payload.satisfactionReward}${payload.xpReward ? `、参战宝可梦经验 +${payload.xpReward}` : ''}。`, null);
     // v28 §1-C: disasters that reach the viewer (projectEvents filters by sight and own land).
     case 'DisasterWarned':
       return strategic(toast('war', '⚠', `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`, disasterEffectText(payload.kind), { kind: 'tile', tileIndex: payload.tiles.includes(hexToIndex(payload.center, view.map) ?? -1) ? hexToIndex(payload.center, view.map)! : payload.tiles[0] }, '定位',

@@ -4,8 +4,10 @@ import { DISASTER_RULES, disasterEffectText } from '../core/disasters.ts';
 import { ROAD_RULES } from '../core/roads.ts';
 import { GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, governorEffectText } from '../content/governors.ts';
+import { GREAT_PEOPLE_RULES, GREAT_PERSON_CATEGORIES, GREAT_PERSON_CATEGORY_INFO } from '../content/great-people.ts';
 import { AGENDA_RULES, LEADER_AGENDAS } from '../content/leader-agendas.ts';
 import { LEADER_IDS, LEADERS } from '../content/leaders.ts';
+import { NEST_GROWTH_RULES, NEST_TIER_NAMES } from '../core/nest-growth.ts';
 import { STANCE_RULES } from '../core/stances.ts';
 import type { GuideSection } from './sections.ts';
 
@@ -53,4 +55,16 @@ export const V28_SECTIONS: readonly GuideSection[] = [
     <p>AI 会先谴责再宣战；厌战到 ${WEARINESS_RULES.aiPeace} 时即使没丢城也愿意停战；对某个文明不满很深时，更愿意和它的敌人结盟。你只看得到和自己有关的不满；别人之间的不满看不到。</p>
     <p><strong>领袖议程与外交会面</strong>：每位领袖都有一项公开议程，从第 ${AGENDA_RULES.startRound} 轮起每 ${AGENDA_RULES.intervalRounds} 轮检视一次——违背会令该 AI 领袖对你的不满 +${AGENDA_RULES.violatedGrievance}，满足则缓和 ${AGENDA_RULES.satisfiedRelief} 点。初次会面、宣战、谴责、停战与结盟时，领袖会出场对话并按关系展现友好 / 冷淡 / 愤怒神态（可在菜单关闭）。此外，v28 允许在城市面板里为己方城市<strong>改名</strong>。</p>
     <ul>${LEADER_IDS.map(id => `<li><strong>${LEADERS[id].name} · ${LEADER_AGENDAS[id].name}</strong>：${LEADER_AGENDAS[id].summary}</li>`).join('')}</ul>` },
+  { id: 'v28-nests', group: '世界', title: '巢穴成长与分巢', badge: 'v28 实验', html: `
+    <p>v28 对局里的暴走巢穴不再停在原地不变：它们会随回合累积成长、派出侦察单位，并按三档外观和威胁度演化：</p>
+    <ul>
+      <li><strong>1 级 · ${NEST_TIER_NAMES[1]}</strong>（HP ${NEST_GROWTH_RULES.tierHp[1]}）：初始状态；清剿奖励 ${NEST_GROWTH_RULES.clearReward[1].gold} 金 + ${NEST_GROWTH_RULES.clearReward[1].satisfaction} 满意度 + ${NEST_GROWTH_RULES.clearReward[1].xp} 经验。</li>
+      <li><strong>2 级 · ${NEST_TIER_NAMES[2]}</strong>（成长满 ${NEST_GROWTH_RULES.tier2Growth}，HP ${NEST_GROWTH_RULES.tierHp[2]}）：刷出的暴走宝可梦进化且更耐打，并开始向周围 ${NEST_GROWTH_RULES.spreadMinDist}–${NEST_GROWTH_RULES.spreadMaxDist} 格空地分出新巢（全图上限 ${NEST_GROWTH_RULES.maxMapNests} 座）；清剿奖励 ${NEST_GROWTH_RULES.clearReward[2].gold} 金 + ${NEST_GROWTH_RULES.clearReward[2].satisfaction} 满意度 + ${NEST_GROWTH_RULES.clearReward[2].xp} 经验。</li>
+      <li><strong>3 级 · ${NEST_TIER_NAMES[3]}</strong>（成长满 ${NEST_GROWTH_RULES.tier3Growth}，HP ${NEST_GROWTH_RULES.tierHp[3]}）：可同时维持最多 ${NEST_GROWTH_RULES.maxActiveByTier[3]} 只满血高阶暴走宝可梦；清剿奖励 ${NEST_GROWTH_RULES.clearReward[3].gold} 金 + ${NEST_GROWTH_RULES.clearReward[3].satisfaction} 满意度 + ${NEST_GROWTH_RULES.clearReward[3].xp} 经验。</li>
+    </ul>
+    <p>巢穴派出的侦察宝可梦若逼近任一文明城市 ${NEST_GROWTH_RULES.scoutCityRadius} 格内，会加快母巢成长（每轮额外 +${NEST_GROWTH_RULES.scoutGrowthBonus}）。AI 也会主动派宝可梦清剿家门口的成长巢穴。</p>` },
+  { id: 'v28-great-people', group: '文明发展', title: '具名伟人竞争池', badge: 'v28 实验', html: `
+    <p>v28 用五类<strong>具名伟人竞争池</strong>取代「每类幻影各一次」。每类 4 位原创伟人，各自拥有独特的一次性效果；<strong>先到先得</strong>，被其他文明招走后便退出竞争池，由下一位候补顶上。</p>
+    <ul>${GREAT_PERSON_CATEGORIES.map(cat => `<li><strong>${GREAT_PERSON_CATEGORY_INFO[cat].name}</strong>：${GREAT_PERSON_CATEGORY_INFO[cat].sourceHint}。</li>`).join('')}</ul>
+    <p>控制圣所后，在世界页供奉食物或金币除获得供奉点外，还会令全五类伟人点各 +${GREAT_PEOPLE_RULES.offeringBonusPoints}。点数达到要求后可「招募」进入待命再随时「发动」，或点击「略过」留待下一位人选。AI 也会按点数竞争招募并发动伟人。</p>` },
 ];

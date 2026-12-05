@@ -38,6 +38,8 @@ import { designatedWorkers, improvementSuggestions, wantsBuilder } from './impro
 import { usesTactics } from '../core/tactics.ts';
 import { planPolicyAction } from './policy-plan.ts';
 import { planGovernorAction } from './governor-plan.ts';
+import { planGreatPeopleAction } from './great-people-plan.ts';
+import { planNestApproach } from './nest-plan.ts';
 import { preferredAllies, warStep, wearyOfWar } from './grievance-plan.ts';
 import { planEssenceAction, siteEssenceBonus } from './essence-plan.ts';
 import { planEraAbilityAction } from './era-ability-plan.ts';
@@ -149,6 +151,8 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   if (policyAction) return result(policyAction);
   const governorAction = planGovernorAction(view); // v28 §1-D (null otherwise)
   if (governorAction) return result(governorAction);
+  const greatPersonAction = planGreatPeopleAction(view); // v28 phase 4 (null otherwise)
+  if (greatPersonAction) return result(greatPersonAction);
   const essenceAction = planEssenceAction(view, content);
   if (essenceAction) return result(essenceAction);
   const eraAction = planEraAbilityAction(view, content);
@@ -180,8 +184,13 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   if (leaderAction) return result(leaderAction);
   const worldAction = planWorldAction(view, { base: content, world: WORLD_DEFINITIONS });
   if (worldAction) return result(worldAction);
+  const civPolicy = withPreferredAllies(eraCivilizationPolicy(view), preferredAllies(view));
   const civilizationAction = view.expansion
-    ? planCivilizationAction(view.expansion.civilization, { ...CIVILIZATION_CONTENT, world: content }, withPreferredAllies(eraCivilizationPolicy(view), preferredAllies(view)), view.map)
+    ? planCivilizationAction(view.expansion.civilization, { ...CIVILIZATION_CONTENT, world: content },
+      view.expansion.greatPeople
+        ? { maximumAllies: civPolicy?.maximumAllies ?? 2, blockedAllianceTargetPlayerIds: civPolicy?.blockedAllianceTargetPlayerIds ?? [], ...(civPolicy?.preferredAllianceTargetPlayerIds ? { preferredAllianceTargetPlayerIds: civPolicy.preferredAllianceTargetPlayerIds } : {}), disablePhantoms: true }
+        : civPolicy,
+      view.map)
     : null;
   if (civilizationAction) return result(civilizationAction);
   // v26 P3: a rival duel (null before v26).
@@ -507,6 +516,11 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     // v28 §1-C: leave an announced disaster area or a storm; never step into one.
     const inDanger = danger.size > 0 && danger.has(hexToIndex(unit.position, view.map)!);
     const baseVision = unitDefinition(unit, content).vision;
+    // v28 phase 4: march nearby combat Pokémon toward growing nests near own cities.
+    if (unit.kind === 'pokemon') {
+      const nestStep = planNestApproach(view, unit, paths, visible, danger, content);
+      if (nestStep) add({ type: 'Move', unitId: unit.id, to: nestStep.to }, 'military', nestStep.benefit, unit.id, nestStep.nestId);
+    }
     for (const [indexText, path] of Object.entries(paths)) {
       // A visible route cannot hit a hidden first-step blocker and be rejected.
       if (!path.every(position => visible.has(hexToIndex(position, view.map)!))) continue;
