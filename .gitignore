@@ -5,3 +5,8 @@ playwright-report/
 dist-e2e/
 # Device E2E evidence (screenshots show game sprites): keep it local, never in this public repository.
 reports/
+
+# Local agent artifacts: design screenshots (contain game sprites), Playwright scratch and the playtest worktree.
+.claude/tmp-shots/
+.claude/pw/
+.claude/worktrees/
