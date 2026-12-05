@@ -42,7 +42,7 @@ export function applyTheme(theme: Theme): void {
 // only (nothing is bundled or hotlinked): a CJK face comes first so Latin letters and numerals render from the same family as the
 // Chinese around them instead of falling back to a different face; "UI Latin Marks" (an @font-face in styles.css) only narrows
 // "·" and "×".
-/** UI sans: PingFang (macOS / iOS), Microsoft YaHei (Windows), Noto Sans CJK / Source Han Sans (Linux, Android). */
-export const FONT_UI = '"UI Latin Marks", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", system-ui, sans-serif';
-/** Display role of the 绘卷 (painted) theme — titles, medallion numbers, map banners: a book serif for numerals, 楷书 for Chinese (base.css --font-brush). */
-export const FONT_DISPLAY = '"UI Latin Marks", "Iowan Old Style", "Palatino", "Palatino Linotype", "Book Antiqua", "TeX Gyre Pagella", "URW Palladio L", "P052", "Kaiti SC", "STKaiti", "KaiTi", "KaiTi_GB2312", "AR PL UKai CN", "LXGW WenKai", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", serif';
+/** Rounded system font stack (base.css --font-rounded): SF Pro Rounded + Yuanti SC on macOS, clean sans fallbacks elsewhere. */
+export const FONT_UI = '"UI Latin Marks", ui-rounded, "SF Pro Rounded", "Yuanti SC", "STYuanti-SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", system-ui, sans-serif';
+/** Display role of the 绘卷 (painted) theme — titles, medallion numbers, map banners: same rounded system stack (base.css --font-rounded). */
+export const FONT_DISPLAY = FONT_UI;

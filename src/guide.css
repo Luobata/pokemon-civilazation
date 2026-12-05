@@ -14,7 +14,7 @@
   --danger: #E07A6D;
   --info: #83BCD0;
   color-scheme: dark;
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: ui-rounded, "SF Pro Rounded", "Yuanti SC", "STYuanti-SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--app-bg); color: var(--ink); font-size: 15px; line-height: 1.7; }
