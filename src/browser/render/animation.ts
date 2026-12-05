@@ -61,7 +61,9 @@ export type WeatherFade = { key: string; alpha: number; field?: SceneWeather };
  */
 export type RevealFade = { explored: readonly number[]; visible: readonly number[]; alpha: number };
 export type AnimationFrame = { poses: UnitPose[]; effects: MapEffect[]; shake?: Point; night?: number; weather?: WeatherFade[];
-  camera?: { x: number; y: number; zoom: number }; reveal?: RevealFade[] };
+  camera?: { x: number; y: number; zoom: number }; reveal?: RevealFade[];
+  /** docs/design/art-gameplay-next.md phase 2 (A6): ambient clock (ms) for the animated 绘卷 map; omitted when motion is off. */
+  ambient?: number };
 export const EMPTY_FRAME: AnimationFrame = { poses: [], effects: [] };
 
 /** Live lookups a track may need while it plays (e.g. where a captured unit now stands). */

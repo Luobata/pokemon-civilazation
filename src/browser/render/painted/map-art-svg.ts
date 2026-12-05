@@ -4,8 +4,8 @@
 // blitted, so a tile costs a handful of drawImage calls. Tiles vary by the stable per-tile variant (terrain.ts variantOf) and, for
 // woods, by which neighbours are wooded; nothing is random at draw time. Fogged tiles get the same composition in brown ink (inked()).
 import type { LandmarkId } from '../../../content/terrain.ts';
-import { dab, darken, lighten, makeCanvas, spriteCache, stream } from './kit.ts';
-import type { ArtProp, ArtTile, ArtTown, ArtTownLook, CoastEnd, MapArt, Shore } from './map-art.ts';
+import { alpha, dab, darken, lighten, makeCanvas, spriteCache, stream } from './kit.ts';
+import type { ArtProp, ArtTile, ArtTown, ArtTownLook, CoastEnd, MapArt, Shore, TownEra } from './map-art.ts';
 
 const BASE = '/map-art/painted/';
 const PIECES = [
@@ -21,8 +21,13 @@ type Name = typeof PIECES[number];
 type Piece = { image: HTMLImageElement; x: number; y: number; w: number; h: number; windows: readonly (readonly [number, number])[] };
 /** Owner colours a town can take (canvas2d.ts FACTIONS, wild and unknown). */
 const TOWN_COLORS = ['#3BA68A', '#D3655C', '#9B83D0', '#D59A45', '#855000', '#5F6E66'];
-/** Plain roofs (tile red, burnt orange, weathered brown) with their lit eave colour. */
-const ROOFS: readonly (readonly [string, string])[] = [['#C4553A', '#E58A5E'], ['#B5643C', '#D98A5C'], ['#8E6A4A', '#B48A62']];
+/** Era roof palettes (art-gameplay-next.md phase 2 A7): early thatch/clay, middle terracotta/slate, late cobalt/verdigris/slate. */
+const ERA_ROOFS: Record<TownEra, readonly (readonly [string, string])[]> = {
+  early: [['#B88448', '#DAB272'], ['#A85D3B', '#CF865C'], ['#876442', '#AC8962']],
+  middle: [['#C44B36', '#E8845C'], ['#B5643C', '#DB8E5E'], ['#4A7186', '#729CB2']],
+  late: [['#3C6E8C', '#74AED0'], ['#3E8A78', '#74C0AC'], ['#586480', '#8E9CB8']],
+};
+const ALL_ROOFS: readonly (readonly [string, string])[] = [...ERA_ROOFS.early, ...ERA_ROOFS.middle, ...ERA_ROOFS.late];
 const HOUSES = ['house-cottage', 'house-tall', 'house-long'] as const;
 type House = typeof HOUSES[number];
 /** Pieces whose look depends on the owner colour (CSS variables on the root element). */
@@ -65,8 +70,8 @@ export async function loadSvgArt(): Promise<MapArt> {
   }));
   const pieces = new Map<string, Piece>();
   const jobs: Promise<void>[] = PIECES.map(name => decode(texts.get(name)!).then(piece => { pieces.set(name, piece); }));
-  // Houses in each plain roof, and every owner-coloured piece in each owner colour.
-  for (const house of HOUSES) for (const [roof, edge] of ROOFS) jobs.push(decode(recolour(texts.get(house)!, { '--roof': roof, '--roof-edge': edge })).then(piece => { pieces.set(`${house}@${roof}`, piece); }));
+  // Houses in each era roof, and every owner-coloured piece in each owner colour.
+  for (const house of HOUSES) for (const [roof, edge] of ALL_ROOFS) jobs.push(decode(recolour(texts.get(house)!, { '--roof': roof, '--roof-edge': edge })).then(piece => { pieces.set(`${house}@${roof}`, piece); }));
   for (const color of TOWN_COLORS) {
     const vars = accentVars(color);
     for (const house of HOUSES) jobs.push(decode(recolour(texts.get(house)!, { '--roof': color, '--roof-edge': vars['--accent-light'] })).then(piece => { pieces.set(`${house}@${color}`, piece); }));
@@ -251,32 +256,114 @@ export async function loadSvgArt(): Promise<MapArt> {
     return canvas;
   };
 
-  // ---------- Towns ----------
+  // ---------- Towns (art-gameplay-next.md phase 2 A7: 4 pop tiers × 3 eras + capital landmark + damage) ----------
   type Place = { id: string; x: number; y: number; s: number };
-  function townPlan(look: ArtTownLook): { places: Place[]; walled: boolean; plaza: number } {
-    const accent = look.color, roof = (k: number) => ROOFS[k % ROOFS.length][0];
+  const popTier = (pop: number): 0 | 1 | 2 | 3 => pop >= 12 ? 3 : pop >= 7 ? 2 : pop >= 4 ? 1 : 0;
+  function townPlan(look: ArtTownLook): { places: Place[]; tier: 0 | 1 | 2 | 3; era: TownEra; walled: boolean; palisade: boolean; plaza: number } {
+    const accent = look.color, era: TownEra = look.era ?? 'early', roofs = ERA_ROOFS[era];
+    const roof = (k: number) => roofs[k % roofs.length][0];
     const house = (kind: House, x: number, y: number, s: number, colour: string): Place => ({ id: `${kind}@${colour}`, x, y, s });
     const civic = (x: number, y: number, s: number): Place => ({ id: `${look.capital ? 'keep' : 'town-hall'}@${accent}`, x, y, s });
-    const pop = look.population, walled = look.capital || pop >= 8;
+    const tier = popTier(look.population), walled = tier >= 2, palisade = !walled && look.capital;
     let places: Place[];
-    if (walled) {
-      places = [house('house-tall', -42, -34, 1.02, accent), house('house-cottage', 2, -44, 1.05, roof(1)), house('house-tall', 44, -32, 1, roof(0)),
+    if (tier === 3) {
+      // 大城 (Pop 12+): grand multi-ring metropolis with tall manors, civic core, twin market plazas and stately skyline.
+      places = [
+        house('house-tall', -58, -42, 1.08, roof(0)), house('house-tall', -18, -50, 1.1, accent), house('house-tall', 24, -48, 1.06, roof(2)), house('house-cottage', 62, -36, 1.02, roof(1)),
+        house('house-long', -76, -8, 1.02, roof(2)), house('house-tall', -42, -12, 1.08, roof(1)), civic(0, -6, 1.2), house('house-tall', 44, -10, 1.08, accent), house('house-long', 74, 4, .98, roof(0)),
+        house('house-cottage', -58, 28, 1.06, accent), house('house-tall', -22, 34, 1.06, roof(0)), { id: 'market', x: 8, y: 34, s: 1.15 }, house('house-tall', 44, 30, 1.06, roof(2)),
+        house('house-cottage', -4, 48, 1.0, roof(1)),
+      ];
+      if (look.wonders) places[3] = { id: 'wonder', x: 60, y: -36, s: 1.14 };
+    } else if (tier === 2) {
+      // 城市 (Pop 7–11): walled city with dense houses, market and central hall/keep.
+      places = [
+        house('house-tall', -44, -34, 1.04, accent), house('house-cottage', 2, -44, 1.04, roof(1)), house('house-tall', 44, -32, 1.02, roof(0)),
         house('house-long', -70, -4, .98, roof(2)), civic(-2, -2, 1.12), house('house-cottage', 56, 0, 1.08, accent),
-        house('house-cottage', -40, 26, 1.08, roof(0)), house('house-tall', 34, 28, 1.02, accent), { id: 'market', x: -4, y: 30, s: 1.1 }];
-      if (look.wonders) places[2] = { id: 'wonder', x: 44, y: -30, s: 1.05 };
-    } else if (pop >= 4) {
-      places = [house('house-cottage', -50, -28, 1.22, accent), house('house-tall', 44, -32, 1.16, roof(0)), civic(0, -8, 1.2),
-        house('house-long', -70, 14, 1.08, roof(1)), house('house-cottage', 54, 12, 1.2, accent), house('house-tall', -20, 40, 1.14, roof(2)),
-        house('house-cottage', 26, 44, 1.14, roof(0)), { id: 'market', x: 2, y: 22, s: 1.15 }, { id: 'tree-oak', x: 74, y: -6, s: .5 }];
-      if (look.wonders) places[1] = { id: 'wonder', x: 46, y: -32, s: 1.1 };
+        house('house-cottage', -40, 26, 1.08, roof(0)), house('house-tall', 34, 28, 1.04, roof(2)), { id: 'market', x: -4, y: 30, s: 1.1 },
+      ];
+      if (look.wonders) places[2] = { id: 'wonder', x: 44, y: -30, s: 1.06 };
+    } else if (tier === 1) {
+      // 城镇 (Pop 4–6): open town square with civic hall, market stalls and half a dozen varied houses.
+      places = [
+        house('house-cottage', -48, -26, 1.18, roof(0)), house('house-tall', 42, -30, 1.12, roof(2)), civic(0, -8, 1.14),
+        house('house-long', -66, 14, 1.06, roof(1)), house('house-cottage', 52, 12, 1.16, accent), house('house-cottage', -18, 38, 1.12, roof(2)),
+        { id: 'market', x: 18, y: 34, s: 1.1 }, { id: 'tree-oak', x: 74, y: -6, s: .48 },
+      ];
+      if (look.wonders) places[1] = { id: 'wonder', x: 46, y: -32, s: 1.06 };
     } else {
-      places = [house('house-cottage', -6, -22, 1.5, accent), house('house-long', -52, 8, 1.36, roof(1)), house('house-tall', 40, 0, 1.4, roof(0)),
-        house('house-cottage', 2, 36, 1.42, roof(2)), { id: 'tree-oak', x: -60, y: -26, s: .56 }, { id: 'tree-linden', x: 62, y: -28, s: .52 },
-        { id: 'bush', x: -36, y: 46, s: .9 }, { id: 'flowers', x: 44, y: 44, s: 1 }];
-      if (look.capital) places[0] = civic(-6, -20, 1.25);
-      if (look.wonders) places.push({ id: 'wonder', x: 58, y: -36, s: 1 });
+      // 小村 (Pop 1–3): compact hamlet of 3 cottages nestled among trees and wildflowers (capitals add their keep & palisade).
+      places = [
+        look.capital ? civic(-4, -14, 1.06) : house('house-cottage', -4, -18, 1.38, accent),
+        house('house-long', -46, 12, 1.24, roof(1)), house('house-cottage', 38, 10, 1.28, roof(0)),
+        { id: 'tree-oak', x: -58, y: -24, s: .54 }, { id: 'tree-linden', x: 56, y: -24, s: .5 },
+        { id: 'bush', x: -30, y: 40, s: .86 }, { id: 'flowers', x: 38, y: 38, s: .96 },
+      ];
+      if (look.wonders) places.push({ id: 'wonder', x: 54, y: -32, s: .98 });
     }
-    return { places: places.sort((a, b) => a.y - b.y), walled, plaza: walled ? 84 : pop >= 4 ? 80 : 70 };
+    const plaza = tier === 3 ? 96 : tier === 2 ? 85 : tier === 1 ? 74 : 60;
+    return { places: places.sort((a, b) => a.y - b.y), tier, era, walled, palisade, plaza };
+  }
+  /** Draws the capital landmark (golden crest finial, proud tall banner standard & imperial seal ring) so capitals stand out at any pop. */
+  function paintCapitalLandmark(g: CanvasRenderingContext2D, cx: number, cy: number, unit: number, color: string, tier: number, era: TownEra) {
+    const sx = cx + (tier >= 2 ? 26 : 22) * unit, sy = cy - (tier >= 3 ? 44 : tier >= 2 ? 36 : 24) * unit;
+    const h = (tier >= 3 ? 62 : tier >= 2 ? 52 : 44) * unit;
+    // Tall gilded banner mast rising above the skyline.
+    g.strokeStyle = '#2B1E10'; g.lineWidth = Math.max(1.5, 3.2 * unit); g.lineCap = 'round';
+    g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx, sy - h); g.stroke();
+    g.strokeStyle = '#E8C262'; g.lineWidth = Math.max(1, 1.8 * unit);
+    g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx, sy - h); g.stroke();
+    // Proud swallowtail banner in the civ colour with a cream sunburst disc.
+    const bw = 28 * unit, bh = 16 * unit, by = sy - h + 4 * unit;
+    g.beginPath(); g.moveTo(sx + 1 * unit, by); g.lineTo(sx + bw, by + bh * .22); g.lineTo(sx + bw * .74, by + bh * .52);
+    g.lineTo(sx + bw, by + bh * .86); g.lineTo(sx + 1 * unit, by + bh); g.closePath();
+    g.fillStyle = color; g.fill(); g.strokeStyle = '#2B1E10'; g.lineWidth = Math.max(1, 1.4 * unit); g.stroke();
+    g.beginPath(); g.arc(sx + bw * .36, by + bh * .5, 3.2 * unit, 0, Math.PI * 2); g.fillStyle = '#FFF2C2'; g.fill();
+    // Golden sunburst finial crown at the mast tip.
+    g.beginPath(); g.arc(sx, sy - h - 2 * unit, 4.4 * unit, 0, Math.PI * 2);
+    g.fillStyle = '#F7D56C'; g.fill(); g.strokeStyle = '#4A3210'; g.lineWidth = Math.max(1, 1.3 * unit); g.stroke();
+    // Late-era metropolis capitals add a verdigris-and-gold civic dome cupola behind the central keep.
+    if (era === 'late' && tier >= 2) {
+      const dx = cx - 22 * unit, dy = cy - 42 * unit, r = 16 * unit;
+      g.beginPath(); g.arc(dx, dy, r, Math.PI, 0); g.closePath();
+      const dome = g.createRadialGradient(dx - r * .3, dy - r * .6, r * .1, dx, dy, r);
+      dome.addColorStop(0, '#96E2CC'); dome.addColorStop(.55, '#3E8F7C'); dome.addColorStop(1, '#205248');
+      g.fillStyle = dome; g.fill(); g.strokeStyle = '#2B1E10'; g.lineWidth = Math.max(1, 1.4 * unit); g.stroke();
+      g.beginPath(); g.moveTo(dx, dy - r); g.lineTo(dx, dy - r - 12 * unit); g.strokeStyle = '#E8C262'; g.lineWidth = Math.max(1.2, 2.2 * unit); g.stroke();
+    }
+  }
+  /** Draws battle damage on a city whose HP is below max: scorch smudges, wall/roof cracks, rubble and rising static smoke wisps. */
+  function paintDamage(g: CanvasRenderingContext2D, cx: number, cy: number, unit: number, level: 1 | 2) {
+    const heavy = level >= 2;
+    // Scorch smudges on walls and plaza.
+    dab(g, cx - 24 * unit, cy - 8 * unit, 32 * unit, 22 * unit, '#1A110C', heavy ? .55 : .36);
+    dab(g, cx + 26 * unit, cy + 6 * unit, 28 * unit, 18 * unit, '#1A110C', heavy ? .5 : .3);
+    if (heavy) dab(g, cx, cy - 22 * unit, 36 * unit, 24 * unit, '#2B160C', .46);
+    // Jagged dark cracks across masonry & roofs.
+    g.strokeStyle = '#1E140E'; g.lineWidth = Math.max(1.2, 2.2 * unit); g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const [x, y, s] of [[-26, -10, 1], [22, 4, -1], ...(heavy ? [[4, -28, 1]] as const : [])]) {
+      g.beginPath();
+      g.moveTo(cx + x * unit, cy + y * unit);
+      g.lineTo(cx + (x + 7 * s) * unit, cy + (y - 9) * unit);
+      g.lineTo(cx + (x + 2 * s) * unit, cy + (y - 16) * unit);
+      g.lineTo(cx + (x + 10 * s) * unit, cy + (y - 24) * unit);
+      g.stroke();
+    }
+    // Scattered broken masonry rubble & glowing embers.
+    for (const [dx, dy, r] of [[-42, 28, 3.8], [-32, 34, 3], [36, 26, 3.6], [48, 22, 2.8], [8, 36, 3.2]] as const) {
+      g.fillStyle = '#8A7B66'; g.strokeStyle = '#2B1E10'; g.lineWidth = Math.max(.8, 1 * unit);
+      g.beginPath(); g.arc(cx + dx * unit, cy + dy * unit, r * unit, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    // Static dark rising smoke wisps (present even when animation is off; ambient.ts adds live moving plumes on top).
+    const puffs = heavy ? 6 : 4;
+    for (let k = 0; k < puffs; k++) {
+      const f = k / puffs;
+      dab(g, cx + (-16 + f * 38) * unit, cy + (-30 - f * 58) * unit, (14 + f * 18) * unit, (10 + f * 14) * unit, '#26201C', (heavy ? .58 : .42) * (1 - f * .42));
+    }
+    if (heavy) {
+      dab(g, cx - 18 * unit, cy - 18 * unit, 10 * unit, 8 * unit, '#FF7630', .55);
+      dab(g, cx + 18 * unit, cy - 4 * unit, 9 * unit, 7 * unit, '#FF9638', .48);
+    }
   }
   /**
    * A coast edge with both ends mitred along the line through the corner and the centre of the water tile (a bay) or of the land
@@ -295,7 +382,7 @@ export async function loadSvgArt(): Promise<MapArt> {
     context.drawImage(sprite, 0, 0);
     return canvas;
   });
-  const towns = spriteCache<ArtTown>(48);
+  const towns = spriteCache<ArtTown>(96);
   /** One lit window (a warm halo round a bright pane), baked once per size and stamped on every window. */
   const glows = spriteCache<HTMLCanvasElement>(16);
   const glowOf = (R: number) => glows.get(`${R}`, () => {
@@ -321,17 +408,32 @@ export async function loadSvgArt(): Promise<MapArt> {
     },
     town(look: ArtTownLook, R: number, sq: number) {
       if (Math.abs(sq - SQUASH) > .01 || !pieces.has(`town-hall@${look.color}`)) return undefined;
-      const plan = townPlan(look);
-      return towns.get(`${look.color}|${plan.places.map(place => place.id).join(',')}|${plan.walled}|${R}`, () => {
+      const plan = townPlan(look), dmg: 0 | 1 | 2 = (look.damage ?? 0) >= .45 ? 2 : (look.damage ?? 0) > 0 ? 1 : 0;
+      return towns.get(`${look.color}|t${plan.tier}|${plan.era}|${look.capital ? 1 : 0}|${Math.min(look.wonders, 1)}|d${dmg}|${R}`, () => {
         const unit = R / 100, { canvas, context: g } = makeCanvas(R * 2.8, R * 2.6), cx = R * 1.4, cy = R * 1.7;
-        // The ground: a packed-earth square with two lanes leaving it.
-        dab(g, cx, cy + 6 * unit, plan.plaza * unit, plan.plaza * .66 * unit, '#3A2A16', .22);
+        // Ground plaza evolves with era: warm packed earth (early) -> stone cobbles (middle) -> grand limestone & gold inlay (late).
+        dab(g, cx, cy + 6 * unit, plan.plaza * unit, plan.plaza * .66 * unit, '#3A2A16', .24);
         const plaza = g.createRadialGradient(cx - 18 * unit, cy - 10 * unit, 6 * unit, cx, cy + 4 * unit, plan.plaza * unit);
-        plaza.addColorStop(0, '#E6D5AE'); plaza.addColorStop(.7, 'rgba(196,170,126,.9)'); plaza.addColorStop(1, 'rgba(176,149,106,0)');
+        if (plan.era === 'late') {
+          plaza.addColorStop(0, '#F3EBD8'); plaza.addColorStop(.68, 'rgba(206,196,174,.94)'); plaza.addColorStop(1, 'rgba(156,146,126,0)');
+        } else if (plan.era === 'middle') {
+          plaza.addColorStop(0, '#E8D9B8'); plaza.addColorStop(.7, 'rgba(186,166,130,.92)'); plaza.addColorStop(1, 'rgba(150,130,98,0)');
+        } else {
+          plaza.addColorStop(0, '#DEC79C'); plaza.addColorStop(.7, 'rgba(188,158,110,.88)'); plaza.addColorStop(1, 'rgba(166,136,92,0)');
+        }
         g.save(); g.translate(cx, cy + 4 * unit); g.scale(1, .66); g.beginPath(); g.arc(0, 0, plan.plaza * unit, 0, Math.PI * 2); g.restore();
         g.fillStyle = plaza; g.fill();
+        if (plan.tier >= 2 || plan.era === 'late') {
+          // Dressed stone plaza ring / golden capital ring inlay.
+          g.save(); g.translate(cx, cy + 4 * unit); g.scale(1, .66);
+          g.beginPath(); g.arc(0, 0, (plan.plaza - 6) * unit, 0, Math.PI * 2);
+          g.strokeStyle = look.capital ? alpha('#D8AE52', .65) : alpha('#7E6E58', .48);
+          g.lineWidth = Math.max(1, (plan.tier >= 3 ? 3.2 : 2) * unit); g.stroke();
+          g.restore();
+        }
         g.lineCap = 'round';
-        for (const [width, color] of [[11, 'rgba(150,120,80,.55)'], [8, '#D5BD90']] as const) {
+        const laneMain = plan.era === 'late' ? '#E4DCC8' : plan.era === 'middle' ? '#D6C49C' : '#CCA874';
+        for (const [width, color] of [[11, 'rgba(110,88,58,.5)'], [8, laneMain]] as const) {
           g.beginPath(); g.moveTo(cx - 92 * unit, cy + 58 * unit); g.quadraticCurveTo(cx - 40 * unit, cy + 30 * unit, cx, cy + 12 * unit);
           g.quadraticCurveTo(cx + 50 * unit, cy - 6 * unit, cx + 100 * unit, cy + 14 * unit);
           g.strokeStyle = color; g.lineWidth = width * unit; g.stroke();
@@ -341,13 +443,32 @@ export async function loadSvgArt(): Promise<MapArt> {
           put(g, id, cx, cy, unit, x, y, s);
           for (const [wx, wy] of piece(id).windows) windows.push([cx + (x + wx * s) * unit, cy + (y + wy * s) * unit]);
         };
-        if (plan.walled) place('wall-back', 0, 0, 1);
+        const palisadeArc = (from: number, to: number) => {
+          const rx = (plan.plaza - 2) * unit, ry = (plan.plaza - 2) * .64 * unit, posts = 12;
+          g.save(); g.lineCap = 'round';
+          for (let k = 0; k <= posts; k++) {
+            const a = from + (to - from) * k / posts, px = cx + Math.cos(a) * rx, py = cy + 4 * unit + Math.sin(a) * ry;
+            g.strokeStyle = '#3B2512'; g.lineWidth = Math.max(1.4, 4 * unit);
+            g.beginPath(); g.moveTo(px, py + 1 * unit); g.lineTo(px, py - 10 * unit); g.stroke();
+            g.strokeStyle = '#9C7142'; g.lineWidth = Math.max(.8, 2 * unit);
+            g.beginPath(); g.moveTo(px - .6 * unit, py); g.lineTo(px - .6 * unit, py - 9.5 * unit); g.stroke();
+          }
+          g.strokeStyle = '#6A4624'; g.lineWidth = Math.max(1, 2.4 * unit);
+          g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, from, to); g.stroke();
+          g.restore();
+        };
+        const wallScale = plan.tier >= 3 ? 1.12 : 1;
+        if (plan.walled) place('wall-back', 0, 0, wallScale);
+        else if (plan.palisade) palisadeArc(Math.PI * 1.06, Math.PI * 1.94);
         for (const item of plan.places) place(item.id, item.x, item.y, item.s);
-        if (plan.walled) place(`wall-front@${look.color}`, 0, 0, 1);
+        if (plan.walled) place(`wall-front@${look.color}`, 0, 0, wallScale);
+        else if (plan.palisade) palisadeArc(Math.PI * .08, Math.PI * .92);
+        if (look.capital) paintCapitalLandmark(g, cx, cy, unit, look.color, plan.tier, plan.era);
+        if (dmg !== 0) paintDamage(g, cx, cy, unit, dmg);
         const { canvas: lights, context: l } = makeCanvas(canvas.width, canvas.height);
         const glow = glowOf(R);
         for (const [x, y] of windows) l.drawImage(glow, x - glow.width / 2, y - glow.height / 2);
-        dab(l, cx, cy, R * .9, R * .6 * SQUASH, '#FFA040', .14);
+        dab(l, cx, cy, R * (plan.tier >= 3 ? 1.05 : .88), R * .62 * SQUASH, plan.era === 'late' ? '#FFD078' : '#FFA040', plan.tier >= 3 ? .22 : .14);
         return { town: canvas, lights };
       });
     },

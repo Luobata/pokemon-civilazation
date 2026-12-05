@@ -9,7 +9,8 @@ import type { BiomeId } from '../../../content/rules.ts';
 /** A baked prop: (ox, oy) is the tile centre inside the canvas, as in terrain.ts. */
 export type ArtProp = { canvas: HTMLCanvasElement; ox: number; oy: number } | null;
 export type ArtTown = { town: HTMLCanvasElement; lights: HTMLCanvasElement };
-export type ArtTownLook = { color: string; population: number; capital: boolean; wonders: number };
+export type TownEra = 'early' | 'middle' | 'late';
+export type ArtTownLook = { color: string; population: number; capital: boolean; wonders: number; era?: TownEra; damage?: number };
 /**
  * What a tile's props depend on. `variant` (0–3) and `alt` (0–1) are stable per-tile hashes of the tile index; `woods` bit d is set when
  * the neighbour in HEX_DIRECTIONS d is wooded (forest edges).

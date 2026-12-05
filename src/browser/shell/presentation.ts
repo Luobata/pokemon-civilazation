@@ -22,7 +22,7 @@ import { TYPE_NAMES } from '../../content/type-names.ts';
 import { contentForView, techOf, unitDefinition } from '../../content/units.ts';
 import type { Content } from '../../content/units.ts';
 import { DEDICATIONS } from '../../content/dedications.ts';
-import { hexDistance, indexToHex } from '../../core/hex.ts';
+import { hexDistance, hexToIndex, indexToHex } from '../../core/hex.ts';
 import type { Hex } from '../../core/hex.ts';
 import type { PlayerView, VisibleEvent } from '../../core/model.ts';
 import { evolutionOptions } from '../../core/roster.ts';
@@ -121,6 +121,8 @@ export class PresentationController {
   private readonly presentationLog: PresentedEvent[] = [];
   private readonly speciesChanges = new Map<number, { from: SpeciesId; to: SpeciesId }>();
   private readonly foreignEvolutions: { unitId: number; from: SpeciesId; to: SpeciesId }[] = [];
+  /** Phase 2 (A3): flood / eruption strikes that fired on the current round so they remain painted during the player's turn. */
+  private readonly recentDisasters: { round: number; kind: 'eruption' | 'flood'; center: number; tiles: number[] }[] = [];
   private readonly ambient = new AmbientTransitions();
   private readonly warIntensity = new WarIntensity();
   private lastVisibleUnitIds = new Set<number>();
@@ -137,6 +139,10 @@ export class PresentationController {
 
   reducedMotion(): boolean {
     return matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  recentDisastersFor(round: number): { kind: 'eruption' | 'flood'; center: number; tiles: number[] }[] {
+    return this.recentDisasters.filter(item => item.round === round).map(({ kind, center, tiles }) => ({ kind, center, tiles }));
   }
 
   isBusy(): boolean {
@@ -408,6 +414,13 @@ export class PresentationController {
 
   recordActivity(payload: VisibleEvent['payload'], animated = false): void {
     const view = this.host.currentView();
+    if (payload.type === 'DisasterStruck' && (payload.kind === 'eruption' || payload.kind === 'flood')) {
+      const center = hexToIndex(payload.center, view.map);
+      if (center !== null && !this.recentDisasters.some(item => item.round === view.round && item.kind === payload.kind && item.center === center)) {
+        this.recentDisasters.push({ round: view.round, kind: payload.kind, center, tiles: [...payload.tiles] });
+        if (this.recentDisasters.length > 8) this.recentDisasters.shift();
+      }
+    }
     for (const sound of this.soundsFor(payload, view, animated)) audio.play(sound);
     if (payload.type === 'GameEnded') this.endingPresented = true;
     if (payload.type === 'ChampionshipResolved') showLatestLeagueSeason();
@@ -556,6 +569,7 @@ export class PresentationController {
     this.endingPresented = false;
     this.speciesChanges.clear();
     this.foreignEvolutions.length = 0;
+    this.recentDisasters.length = 0;
     clearReplays();
     resetBattleLog();
     closeBattleViewer();

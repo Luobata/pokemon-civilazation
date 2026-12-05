@@ -51,7 +51,7 @@ import { constructionNotice, districtPreviewMarkup } from './district-panel.ts';
 import type { DistrictId } from '../content/districts.ts';
 import { BIOME_DISPLAY, FACTION_LEGEND } from './canvas.ts';
 import { FACTIONS, RENDER_MODE_KEY, applyRenderMode, createMapRenderer, requestedRenderMode } from './render/index.ts';
-import type { DebugOverlay, RenderMode } from './render/index.ts';
+import type { AnimationFrame, DebugOverlay, RenderMode } from './render/index.ts';
 import { createMinimap } from './render/minimap.ts';
 import { applyTheme, defaultYields, requestedTheme, saveTheme, saveYields, storedTheme, storedYields } from './theme.ts';
 import { onMapArtChange } from './render/painted/map-art.ts';
@@ -137,8 +137,16 @@ applyRenderMode(initialRenderMode);
 const renderer = createMapRenderer(canvas, { mode: initialRenderMode });
 const pickIndex = (point: Point, view: PlayerView) => hexToIndex(renderer.pick(point, camera), view.map);
 
-let frameRequested = false;
+let frameRequested = false, fullFrameNeeded = true, ambientTimer: number | null = null;
+function clearAmbientTimer() {
+  if (ambientTimer !== null) { window.clearTimeout(ambientTimer); ambientTimer = null; }
+}
 function requestFrame() {
+  fullFrameNeeded = true;
+  clearAmbientTimer();
+  if (session && !frameRequested) { frameRequested = true; requestAnimationFrame(frame); }
+}
+function requestCanvasFrame() {
   if (session && !frameRequested) { frameRequested = true; requestAnimationFrame(frame); }
 }
 
@@ -680,16 +688,11 @@ function ghostTiles(view: PlayerView): Set<number> {
   if (!tiles) { tiles = new Set(rememberedUnits(view).map(item => item.index)); ghostTileCache.set(view, tiles); }
   return tiles;
 }
-onMapArtChange(() => requestFrame());
-function frame(now: number) {
-  frameRequested = false;
-  const { animation, queueLength } = presentation.advanceAndSample(now, animate.checked);
-  const view = currentView();
-  if (ui.deferredFocus && !busy()) focusHex(ui.deferredFocus);
+onMapArtChange(() => requestCanvasFrame());
+function mapRenderInput(view: PlayerView, animation: AnimationFrame) {
   const paths = ui.selected === null ? {} : reachablePaths(view, ui.selected);
   const targets = ui.selected === null ? [] : actionTargets(view, ui.selected, ui.actionMode, ui.selectedBall).map(target => hexToIndex(target.position, view.map)!);
-  const drawStarted = performance.now();
-  presentation.lastRenderStats = renderer.render({
+  return {
     view: import.meta.env.DEV && god.checked ? developerAdapter.getDebugView() : view, camera, animation,
     selected: ui.selected, selectedCity: ui.selectedCity, reachable: Object.keys(paths).map(Number), cursorIndex: ui.keyboardIndex,
     actionMode: ui.actionMode, actionTargets: targets, pendingTargetIndex: ui.pendingTarget?.index, inspectedTile: ui.inspectedTile,
@@ -699,7 +702,29 @@ function frame(now: number) {
     layers: { yields: showYields.checked, lens: activeLens(view) },
     yieldFocus: yieldFocusTiles(view, ui.selected, selectedSites(view).map(site => site.position)),
     hoverIndex: ui.hoverIndex,
-  });
+    recentDisasters: presentation.recentDisastersFor(view.round),
+  };
+}
+function frame(now: number) {
+  frameRequested = false;
+  clearAmbientTimer();
+  const full = fullFrameNeeded;
+  fullFrameNeeded = false;
+  // Phase 2 (A6): animated 绘卷 map — active only in painted theme with 移动动画 checked, reduced-motion off and the map visible.
+  const screenOpen = !document.querySelector<HTMLElement>('#screen-host')!.hidden;
+  const ambientOn = theme === 'painted' && animate.checked && !presentation.reducedMotion() && !document.hidden && !screenOpen;
+  if (!full && !presentation.isBusy()) {
+    // Canvas-only tick (ambient clock, newly loaded sprites/SVG art): repaint without calling presentation.afterFrame() / controls().
+    presentation.lastRenderStats = renderer.render(mapRenderInput(currentView(), ambientOn ? { poses: [], effects: [], ambient: now } : { poses: [], effects: [] }));
+    if (ambientOn && !frameRequested && ambientTimer === null) ambientTimer = window.setTimeout(() => { ambientTimer = null; requestCanvasFrame(); }, 34);
+    return;
+  }
+  const { animation, queueLength } = presentation.advanceAndSample(now, animate.checked);
+  const view = currentView();
+  if (ui.deferredFocus && !busy()) focusHex(ui.deferredFocus);
+  const frameAnimation = ambientOn ? { ...animation, ambient: now } : animation;
+  const drawStarted = performance.now();
+  presentation.lastRenderStats = renderer.render(mapRenderInput(view, frameAnimation));
   updateCombatCard(view);
   updateSitePins(view);
   minimap.update(view, camera, { width: canvas.clientWidth, height: canvas.clientHeight });
@@ -710,6 +735,10 @@ function frame(now: number) {
     frameMetricsElement.textContent = `帧绘制耗时（最近 ${metrics.samples} 帧）：${metrics.last.toFixed(2)} ms\n均值 ${metrics.mean.toFixed(2)} ms · p95 ${metrics.p95.toFixed(2)} ms · 最大 ${metrics.max.toFixed(2)} ms`;
   }
   presentation.afterFrame(queueLength);
+  // Keep the animated 绘卷 layer ticking smoothly (~30 fps) via canvas-only ambient ticks without rebuilding HUD DOM or caches.
+  if (ambientOn && !frameRequested && ambientTimer === null) {
+    ambientTimer = window.setTimeout(() => { ambientTimer = null; requestCanvasFrame(); }, 34);
+  }
 }
 
 function openReplay(replay: BattleReplay) {
@@ -1086,6 +1115,9 @@ document.querySelector<HTMLInputElement>('#import-save')!.addEventListener('chan
 });
 
 god.addEventListener('change', skip);
+animate.addEventListener('change', () => { if (!animate.checked) clearAmbientTimer(); if (session) requestFrame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearAmbientTimer(); else if (session) requestFrame(); });
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => { if (session) requestFrame(); });
 showYields.addEventListener('change', () => { saveYields(showYields.checked); requestFrame(); });
 if (!import.meta.env.DEV) {
   document.querySelector<HTMLElement>('#god-label')!.hidden = true;
@@ -1146,7 +1178,7 @@ for (const faction of FACTION_LEGEND) {
 }
 renderLeaderSetup();
 newGame();
-loadPokemonSprites(requestFrame);
+loadPokemonSprites(requestCanvasFrame);
 installClient({
   selectionKey: () => ui.selected !== null || ui.selectedCity !== null || ui.neutralCity !== null || ui.inspectedTile !== null
     ? `${ui.selected}|${ui.selectedCity}|${ui.neutralCity?.id ?? ''}|${ui.inspectedTile}` : '',

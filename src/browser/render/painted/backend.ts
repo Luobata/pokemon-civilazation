@@ -24,11 +24,15 @@ import { lensToneColor } from '../lens.ts';
 import { districtArt, improvementArt } from './works.ts';
 import type { WorkArt } from './works.ts';
 import type { SceneLens } from '../lens.ts';
+import { drawAmbientSky, drawWaterShimmer } from './ambient.ts';
+import { drawDisastersPainted, drawSoilPainted } from './disasters.ts';
 import { drawFogPainted, drawNightShade, fillChart } from './fog.ts';
 import { fillPaper } from './paper.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, darken, hexPath, lighten } from './kit.ts';
+import { drawRoadsPainted } from './roads.ts';
 import { drawBasePainted } from './terrain.ts';
-import { MEDALLION, TOWN, medallionFrame, plate, townSprite, typeBadge, yieldRow } from './tokens.ts';
+import { MEDALLION, TOWN, medallionFrame, plate, rememberedTownSprite, townSprite, typeBadge, yieldRow } from './tokens.ts';
+import type { TownLook } from './tokens.ts';
 import { drawIcon } from '../../map-icons.ts';
 import { loadMapArt, mapArtKey } from './map-art.ts';
 
@@ -198,6 +202,12 @@ function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
   }
 }
 
+/** Visual town parameters (population, era, capital, wonders, damage); foreign cities infer a plausible tier from era without leaking hidden pop. */
+function cityTownLook(city: SceneCity): TownLook {
+  const era = city.era ?? 'early';
+  const population = city.population ?? (city.capital ? (era === 'late' ? 11 : era === 'middle' ? 6 : 3) : (era === 'late' ? 7 : era === 'middle' ? 4 : 2));
+  return { color: ownerColor(city.ownerId), population, capital: city.capital, wonders: city.wonders ?? 0, era, damage: city.damage ?? 0 };
+}
 function drawCities(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d, R = bucket(radius * d.dpr), k = radius / R;
   for (const city of scene.cities) {
@@ -208,19 +218,19 @@ function drawCities(d: Ctx) {
       g.strokeStyle = 'rgba(255,214,110,.35)'; g.lineWidth = radius * .16; g.stroke();
       g.strokeStyle = '#F5CF62'; g.lineWidth = Math.max(2, radius * .05); g.stroke();
     }
-    const { town } = townSprite({ color: ownerColor(city.ownerId), population: city.population ?? 3, capital: city.capital, wonders: city.wonders ?? 0 }, R, squash);
+    const { town } = townSprite(cityTownLook(city), R, squash);
     g.drawImage(town, p.x - TOWN.ox * radius, p.y - TOWN.oy * radius, town.width * k, town.height * k);
   }
 }
-/** Phase 4: cities out of sight, as last seen — the town drawn faint on the chart (its banner says when it was seen). */
+/** Phase 4 / Phase 2: cities out of sight, as last seen — washed into parchment-and-sepia ink on the chart. */
 function drawRememberedCities(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d, R = bucket(radius * d.dpr), k = radius / R;
   if (!scene.rememberedCities.length) return;
-  g.save(); g.globalAlpha = .5;
+  g.save(); g.globalAlpha = .82;
   for (const city of scene.rememberedCities) {
     const p = centers[city.index];
     if (!d.onscreen(p)) continue;
-    const { town } = townSprite({ color: ownerColor(city.ownerId), population: 3, capital: city.capital, wonders: 0 }, R, squash);
+    const town = rememberedTownSprite(cityTownLook(city), R, squash);
     g.drawImage(town, p.x - TOWN.ox * radius, p.y - TOWN.oy * radius, town.width * k, town.height * k);
   }
   g.restore();
@@ -255,7 +265,7 @@ function drawTownLights(d: Ctx, level: number) {
   for (const city of scene.cities) {
     const p = centers[city.index];
     if (!d.onscreen(p)) continue;
-    const { lights } = townSprite({ color: ownerColor(city.ownerId), population: city.population ?? 3, capital: city.capital, wonders: city.wonders ?? 0 }, R, squash);
+    const { lights } = townSprite(cityTownLook(city), R, squash);
     g.drawImage(lights, p.x - TOWN.ox * radius, p.y - TOWN.oy * radius, lights.width * k, lights.height * k);
   }
   g.restore();
@@ -443,94 +453,25 @@ function drawSelection(d: Ctx, frame: AnimationFrame) {
     g.setLineDash([5, 3]); g.strokeStyle = '#C6A4FF'; g.lineWidth = 2.2; g.stroke(); g.setLineDash([]);
   }
 }
-/**
- * v28 §1-B: roads as trodden dirt lines from the tile centre towards each neighbouring road or city (level 2 with stone edges);
- * a remembered road is a firm ink dash on the chart. A lone road tile is a short track mark.
- */
-function drawRoads(d: Ctx) {
-  const { context: g, centers, radius, scene, squash } = d;
-  if (!scene.roads?.length) return;
-  g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
-  for (const road of scene.roads) {
-    const p = centers[road.index];
-    if (!d.onscreen(p)) continue;
-    const links = road.links.length ? road.links : [0, 3];
-    const ends = links.map(direction => { const angle = DIRECTION_ANGLES[direction]; return { x: p.x + Math.cos(angle) * radius * .87, y: p.y + Math.sin(angle) * radius * .87 * squash }; });
-    const trace = () => { g.beginPath(); for (const end of ends) { g.moveTo(p.x, p.y); g.lineTo(end.x, end.y); } };
-    if (road.memory) {
-      trace(); g.setLineDash([radius * .16, radius * .12]); g.strokeStyle = 'rgba(74,48,26,.78)'; g.lineWidth = Math.max(1.2, radius * .07); g.stroke(); g.setLineDash([]);
-      continue;
-    }
-    if (road.tier >= 2) { trace(); g.strokeStyle = 'rgba(70,62,52,.8)'; g.lineWidth = Math.max(3, radius * .26); g.stroke(); }
-    trace(); g.strokeStyle = road.tier >= 2 ? '#B9AC93' : 'rgba(139,101,62,.88)'; g.lineWidth = Math.max(2, radius * (road.tier >= 2 ? .18 : .16)); g.stroke();
-    trace(); g.strokeStyle = road.tier >= 2 ? 'rgba(232,224,204,.6)' : 'rgba(214,180,128,.55)'; g.lineWidth = Math.max(1, radius * .05);
-    g.setLineDash(road.tier >= 2 ? [radius * .1, radius * .08] : []); g.stroke(); g.setLineDash([]);
-  }
-  g.restore();
-}
-/** v28 §1-C: fertile soil as fine speckles (ash grey / river-silt brown), drawn under the plates. */
-function drawSoil(d: Ctx) {
-  const { context: g, centers, radius, scene, squash } = d;
-  for (const item of scene.disasters?.soil ?? []) {
-    const p = centers[item.index];
-    if (!d.onscreen(p)) continue;
-    g.fillStyle = item.source === 'ash' ? 'rgba(52,46,42,.62)' : 'rgba(118,84,44,.62)';
-    for (let k = 0; k < 4 + item.food * 3; k++) {
-      const a = (item.index * 37 + k * 83) % 360 * Math.PI / 180, r = radius * (.2 + ((item.index * 13 + k * 29) % 50) / 100);
-      g.beginPath(); g.arc(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r * squash, Math.max(1, radius * .035), 0, Math.PI * 2); g.fill();
-    }
-  }
-}
 const DISASTER_GLYPHS = { eruption: '火', flood: '洪', blizzard: '雪', sandstorm: '沙' } as const;
-/** v28 §1-C: storms as a pale (snow) or rust (sand) veil with flakes / wind streaks; announced disasters as red hatching. Under the units. */
-function drawDisasters(d: Ctx) {
-  const { context: g, centers, radius, scene, squash } = d;
-  const ledger = scene.disasters;
-  if (!ledger || (!ledger.storms.length && !ledger.warnings.length)) return;
-  g.save();
-  for (const item of ledger.storms) {
-    const p = centers[item.index];
-    if (!d.onscreen(p)) continue;
-    const snow = item.kind === 'blizzard';
-    g.save(); hexPath(g, p.x, p.y, radius * .98, squash); g.clip();
-    g.fillStyle = snow ? 'rgba(236,244,255,.58)' : 'rgba(176,104,38,.42)'; g.fillRect(p.x - radius, p.y - radius, radius * 2, radius * 2);
-    g.lineCap = 'round';
-    for (let k = 0; k < 10; k++) {
-      const x = p.x + radius * (((item.index * 17 + k * 41) % 100) / 100 - .5) * 1.7, y = p.y + radius * (((item.index * 29 + k * 53) % 100) / 100 - .5) * 1.5 * squash;
-      g.beginPath();
-      if (snow) { const r = radius * .075; g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = Math.max(1.2, radius * .04); for (let a = 0; a < 3; a++) { const t = a * Math.PI / 3; g.moveTo(x - Math.cos(t) * r, y - Math.sin(t) * r); g.lineTo(x + Math.cos(t) * r, y + Math.sin(t) * r); } }
-      else { g.strokeStyle = k % 2 ? 'rgba(92,52,18,.7)' : 'rgba(246,214,160,.75)'; g.lineWidth = Math.max(1.4, radius * .05); g.moveTo(x - radius * .3, y + radius * .04); g.quadraticCurveTo(x, y - radius * .06, x + radius * .3, y - radius * .02); }
-      g.stroke();
-    }
-    g.restore();
-    hexPath(g, p.x, p.y, radius * .96, squash); g.strokeStyle = snow ? 'rgba(120,150,190,.85)' : 'rgba(120,64,20,.85)'; g.lineWidth = Math.max(1.2, radius * .05); g.stroke();
-  }
-  for (const item of ledger.warnings) {
-    const p = centers[item.index];
-    if (!d.onscreen(p)) continue;
-    g.save(); hexPath(g, p.x, p.y, radius * .96, squash); g.clip();
-    g.fillStyle = 'rgba(214,58,46,.16)'; g.fillRect(p.x - radius, p.y - radius, radius * 2, radius * 2);
-    g.strokeStyle = 'rgba(196,42,34,.55)'; g.lineWidth = Math.max(1, radius * .05);
-    g.beginPath(); for (let k = -4; k <= 4; k++) { const o = k * radius * .28; g.moveTo(p.x + o - radius, p.y + radius); g.lineTo(p.x + o + radius, p.y - radius); } g.stroke();
-    g.restore();
-    hexPath(g, p.x, p.y, radius * .96, squash); g.strokeStyle = 'rgba(176,30,26,.85)'; g.lineWidth = Math.max(1.5, radius * .06); g.stroke();
-  }
-  g.restore();
-}
-/** v28 §1-C: the alarm disc of an announced disaster and the glyph of a storm, on the centre tile, above the units (never hidden by one). */
+/** v28 §1-C: the alarm disc of an announced disaster and the glyph of an active storm/strike, on the centre tile, above the units. */
 function drawDisasterMarks(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d;
   const ledger = scene.disasters;
   if (!ledger) return;
-  const marks = [...ledger.warnings.filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: true })),
-    ...ledger.storms.filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: false }))];
+  const marks = [
+    ...ledger.warnings.filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: true })),
+    ...ledger.storms.filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: false })),
+    ...(ledger.strikes ?? []).filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: false })),
+  ];
   g.save(); g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const mark of marks) {
     const p = centers[mark.index];
     if (!d.onscreen(p)) continue;
     const r = Math.max(10, radius * .3), x = p.x - radius * .46, y = p.y - radius * .5 * squash;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
-    g.fillStyle = mark.alarm ? '#D7443A' : mark.kind === 'blizzard' ? '#5E86B8' : '#A2602A'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 2; g.stroke();
+    g.fillStyle = mark.alarm ? '#D7443A' : mark.kind === 'blizzard' ? '#5E86B8' : mark.kind === 'flood' ? '#3C889C' : mark.kind === 'eruption' ? '#C84828' : '#A2602A';
+    g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 2; g.stroke();
     g.font = `700 ${Math.round(r * 1.1)}px ${SERIF}`; g.fillStyle = '#FFF4E0'; g.fillText(DISASTER_GLYPHS[mark.kind], x, y + r * .05);
     if (mark.alarm) {
       g.beginPath(); g.arc(x + r * .85, y - r * .8, r * .42, 0, Math.PI * 2); g.fillStyle = '#FFF4E0'; g.fill(); g.strokeStyle = '#8E1F18'; g.lineWidth = 1.5; g.stroke();
@@ -775,7 +716,9 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       const settled = viewKey === lastView;
       lastView = viewKey;
       const baseArgs = (target: CanvasRenderingContext2D) => ({ context: target, scene: baseScene, lifts: zeros, radius, zoom: camera.zoom, squash, copies: copies.map(copy => copy.centers), width, height, ownerColor });
-      const terrainKey = `${scene.tiles.map(tile => tile.biome ?? '-').join(',')}|${scene.terrain ? `${scene.terrain.hills.length}.${scene.terrain.rivers.length}.${scene.terrain.landmarks.length}` : ''}|${scene.territoryEdges.map(edge => `${edge.index}.${edge.direction}.${edge.ownerId}`).join(',')}`;
+      const builtKey = [...new Set([...scene.improvements.map(item => item.index), ...scene.districts.map(item => item.index),
+        ...scene.cities.map(item => item.index), ...scene.rememberedCities.map(item => item.index)])].sort((a, b) => a - b).join(',');
+      const terrainKey = `${scene.tiles.map(tile => tile.biome ?? '-').join(',')}|${scene.terrain ? `${scene.terrain.hills.length}.${scene.terrain.rivers.length}.${scene.terrain.landmarks.length}` : ''}|${scene.territoryEdges.map(edge => `${edge.index}.${edge.direction}.${edge.ownerId}`).join(',')}|b:${builtKey}`;
       // Night (phase 6): once it has fully fallen (no fade playing), its out-of-sight shade on the blank paper and the sheet's margins
       // is baked into the terrain chunks — `night` on the base scene means "bake it" — so panning at night costs no more than by day.
       const bakedNight = scene.night && frame.night === undefined;
@@ -796,7 +739,7 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
           const args = { context: target, scene, radius, squash, copies: copies.map(copy => copy.centers), onscreen, ownerColor, night };
           drawFogPainted(args); drawNightShade(args, !bakedNight);
         };
-        const key = `${viewKey}|${scene.fog.join(',')}|${terrainKey.length}|${night}|${bakedNight ? 1 : 0}`;
+        const key = `${viewKey}|${scene.fog.join(',')}|${terrainKey.length}|b:${builtKey}|${night}|${bakedNight ? 1 : 0}`;
         if (!caching) { paint(context); fogStat = 'off'; }
         else if (fog?.key === key) { blit(context, fog.canvas, dpr, shakeX, shakeY); fogStat = 'hit'; }
         else if (!settled) { paint(context); fogStat = 'direct'; }
@@ -804,14 +747,19 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       }
       // Sight changes fade in: over tiles just explored the cloud, over tiles just come into sight the parchment, fading out.
       if (frame.reveal?.length) drawRevealFades(context, scene, frame.reveal, copies.map(copy => copy.centers), onscreen, radius, squash);
+      // Phase 2 (A6): dynamic ambient water shimmer over the cached terrain without touching terrain or fog caches.
+      const ambientTime = frame.ambient;
+      if (ambientTime !== undefined) {
+        drawWaterShimmer({ context, scene, copies: all, radius, squash, width, height, camera, time: ambientTime, night: nightNow });
+      }
       // Reused pixel-icon layers keep their crisp (unsmoothed) scaling.
       context.imageSmoothingEnabled = true;
-      for (const item of all) drawSoil(item);
-      for (const item of all) drawRoads(item);
+      for (const item of all) drawSoilPainted(item);
+      for (const item of all) drawRoadsPainted(item);
       context.imageSmoothingEnabled = false;
       const far = camera.zoom < FAR_ZOOM;
       if (!far) {
-        // Improvements and districts get painted plates; resource badges, faith marks and construction signs are reused as they are.
+        // Improvements and districts get painted into the ground; resource badges, faith marks and construction signs are reused.
         const rest = { ...scene, improvements: [], districts: [] };
         for (const item of all) drawFeatures({ ...item, scene: rest });
         context.imageSmoothingEnabled = true;
@@ -825,9 +773,13 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       // Another lens than 产出 is its own view of the map: the selection's yields wait until it is turned off.
       if (!far && (!scene.lens || scene.lens.id === 'yields')) for (const item of all) drawYields(item);
       for (const item of all) drawWeather(item, frame);
-      for (const item of all) drawDisasters(item);
+      for (const item of all) drawDisastersPainted({ ...item, ambient: ambientTime });
       const night = drawNight(all, frame);
       if (night > 0) for (const item of all) drawTownLights(item, night);
+      // Phase 2 (A6): chimney smoke, volcano plumes and slowly drifting cloud shadows above the map, below banners and selection.
+      if (ambientTime !== undefined) {
+        drawAmbientSky({ context, scene, copies: all, radius, squash, width, height, camera, time: ambientTime, night });
+      }
       for (const item of all) drawGhosts(item, camera.zoom);
       for (const item of all) drawUnits(item, frame, camera);
       for (const item of all) drawDisasterMarks(item);

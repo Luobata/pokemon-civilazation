@@ -1,6 +1,8 @@
 // Scene building: decides WHAT the map shows, from the PlayerView and UI state only.
 // Pure (no DOM, no canvas), so fog and selection rules can be unit-tested in Node.
 // Positions are tile indices plus world coordinates; the camera is applied by the renderer.
+import { eraState } from '../../content/eras.ts';
+import type { DoctrinePhase } from '../../content/eras.ts';
 import { GOVERNOR_IDS, GOVERNORS } from '../../content/governors.ts';
 import type { DisasterKind, StormKind } from '../../core/disasters.ts';
 import { moveTerrain } from '../../core/roads.ts';
@@ -67,6 +69,8 @@ export type MapRenderInput = {
   yieldFocus?: readonly number[];
   /** Phase 1: the tile under the mouse (a remembered unit's 「第 N 轮」 shows there). */
   hoverIndex?: number | null;
+  /** Phase 2 (A3): flood or eruption strikes that just occurred this round, kept visible during the player's turn. */
+  recentDisasters?: readonly { kind: 'eruption' | 'flood'; center: number; tiles: readonly number[] }[];
 };
 
 export type UnitMarkIdentity = UnitIdentity & { id: number; ownerId: number | null };
@@ -77,6 +81,10 @@ export type SceneBadge = { index: number; ring: string; luxury: boolean; dim: bo
 export type SceneDistrict = { index: number; kind: DistrictId; ownerId: number | null; memory: boolean; progress?: number };
 export type SceneCity = { id: number; index: number; ownerId: number | null; selected: boolean; buildings: BuildingId[];
   name: string; population?: number; capital: boolean; hp?: { current: number; max: number };
+  /** Phase 2 (A7): visual era phase (early / middle / late) for evolving town architecture. */
+  era?: DoctrinePhase;
+  /** Phase 2 (A7): missing-HP ratio 0..1 when the city is visibly damaged (public combat HP for foreign cities too). */
+  damage?: number;
   /** v15: legendary wonders in this own city. */
   wonders?: number;
   /** v28 §1-D: the governor's seal (first character of the name); `arrived` false while it travels (own cities only). */
@@ -114,8 +122,9 @@ export type MapScene = {
   improvements: { index: number; kind: ImprovementId; dim: boolean; damaged?: true }[];
   /** v28 §1-B: known roads; `links` are the directions to a neighbouring road or city, `memory` as last seen. */
   roads?: { index: number; tier: 1 | 2; memory: boolean; links: number[] }[];
-  /** v28 §1-C: announced disaster areas (`center` carries the alarm), storms in sight and fertile soil of explored tiles. */
+  /** v28 §1-C: announced disaster areas (`center` carries the alarm), storms in sight, active flood/eruption strikes this round, and fertile soil. */
   disasters?: { warnings: { index: number; kind: DisasterKind; strikeRound: number; center: boolean }[]; storms: { index: number; kind: StormKind; center: boolean }[];
+    strikes?: { index: number; kind: 'eruption' | 'flood'; center: boolean }[];
     soil: { index: number; source: 'ash' | 'silt'; food: number }[] };
   faith: { index: number; color: string; mark: string }[];
   badges: SceneBadge[];
@@ -262,13 +271,31 @@ export function buildScene(input: MapRenderInput): MapScene {
   }
   const constructionSites = (expansion?.districts?.constructionSites ?? []).map(site => ({ index: site.tileIndex, ownerId: site.ownerId, category: site.category }));
 
+  const content = contentForView(view);
+  const roadTiles = moveTerrain(view);
+  const ownEra = eraState(view.economy.player, view.eraProgression ?? 'simple-v1').phase;
+  const roundEra = (round: number): DoctrinePhase => round >= 65 ? 'late' : round >= 30 ? 'middle' : 'early';
+  const cityEra = (cityIndex: number, isOwn: boolean): DoctrinePhase => {
+    if (isOwn) return ownEra;
+    if (roadTiles) {
+      for (const next of neighbors(indexToHex(cityIndex, view.map), view.map).map(indexOf)) {
+        if (next !== null && roadTiles.roads[next] >= 2) return 'late';
+      }
+    }
+    return roundEra(view.round);
+  };
   const cities: SceneCity[] = view.cities.map(city => {
-    const own = ownCities.get(city.id);
-    return { id: city.id, index: indexOf(city.position)!, ownerId: city.ownerId, selected: city.id === input.selectedCity,
+    const own = ownCities.get(city.id), index = indexOf(city.position)!;
+    const ownMax = own ? maxCityHp(own, content) : content.balance.city.baseHp;
+    const liveHp = own ? own.hp : view.combat.cities[city.id]?.hp;
+    const damage = liveHp !== undefined && liveHp < ownMax ? Math.min(1, Math.max(0, (ownMax - liveHp) / Math.max(1, ownMax))) : 0;
+    return { id: city.id, index, ownerId: city.ownerId, selected: city.id === input.selectedCity,
       buildings: (own?.buildingIds ?? []).filter(id => id !== 'headquarters'),
       name: city.ownerId === null ? `中立 · 城市 ${city.id}` : `城市 ${city.id}`,
       capital: city.headquartersOf !== undefined && city.headquartersOf !== null,
-      ...(own ? { population: own.population, hp: { current: own.hp, max: maxCityHp(own, contentForView(view)) } } : {}),
+      era: cityEra(index, Boolean(own)),
+      ...(damage > 0 ? { damage } : {}),
+      ...(own ? { population: own.population, hp: { current: own.hp, max: ownMax } } : {}),
       ...(expansion?.legends?.wonders.some(wonder => wonder.cityId === city.id) ? { wonders: expansion.legends.wonders.filter(wonder => wonder.cityId === city.id).length } : {}),
       ...governorSeal(view, city.id) };
   });
@@ -296,7 +323,6 @@ export function buildScene(input: MapRenderInput): MapScene {
   // Only the authorized PlayerView supplies entities; hidden live units never reach the scene.
   const atWar = new Set(view.diplomacy.filter(pair => pair.status === 'war' && (pair.a === view.playerId || pair.b === view.playerId))
     .map(pair => pair.a === view.playerId ? pair.b : pair.a));
-  const content = contentForView(view);
   const raid = view.expansion?.raids?.active, maxRaid = raid?.max && raid.max.shields !== null && raid.max.shieldMax !== null && raid.max.phase !== null ? raid.max : null;
   const units: SceneUnit[] = view.units.map(unit => {
     const boss = maxRaid && raid!.unitId === unit.id ? { shields: maxRaid.shields!, shieldMax: maxRaid.shieldMax!, phase: maxRaid.phase! } : null;
@@ -342,7 +368,7 @@ export function buildScene(input: MapRenderInput): MapScene {
     ghosts.push({ index: item.index, unit: { ...item.unit, id: item.unitId, ownerId: item.ownerId }, round: item.round });
   }
   const remembered = rememberedCities(view).map(city => ({ id: city.cityId, index: city.index, ownerId: city.ownerId, selected: false, buildings: [],
-    name: city.ownerId === null ? `中立 · 城市 ${city.cityId}` : `城市 ${city.cityId}`, capital: city.capital, round: city.round }));
+    name: city.ownerId === null ? `中立 · 城市 ${city.cityId}` : `城市 ${city.cityId}`, capital: city.capital, era: roundEra(city.round), round: city.round }));
 
   const overlay = input.debugOverlay ?? 'none';
   const debug: MapScene['debug'] = { overlay, labels: [], vision: [] };
@@ -357,14 +383,16 @@ export function buildScene(input: MapRenderInput): MapScene {
     debug.labels.push({ index: indexOf(unit.position)!, text: `#${unit.id} A${unit.actionLeft}${unit.enraged ? ' 暴走' : ''}`, offset: true });
   }
 
-  const roadTiles = moveTerrain(view);
   const roads: MapScene['roads'] = roadTiles && view.expansion?.roads ? (view.expansion?.roads?.tiles ?? []).map(tile => ({ index: tile.tileIndex, tier: tile.tier, memory: Boolean(tile.memory),
     links: neighbors(indexToHex(tile.tileIndex, view.map), view.map).map(indexOf).flatMap((next, direction) => next !== null && roadTiles.roads[next] > 0 ? [direction] : []) })) : undefined;
   const ledger = view.expansion?.disasters;
-  const disasters: MapScene['disasters'] = ledger ? {
-    warnings: ledger.pending.flatMap(item => item.tiles.filter(index => view.map.tiles[index] !== null).map(index => ({ index, kind: item.kind, strikeRound: item.strikeRound, center: index === item.center }))),
-    storms: ledger.storms.flatMap(storm => storm.tiles.map(index => ({ index, kind: storm.kind, center: index === storm.center }))),
-    soil: Object.entries(ledger.soil).map(([index, soil]) => ({ index: Number(index), source: soil.source, food: soil.food })),
+  const strikes = (input.recentDisasters ?? []).flatMap(item => item.tiles.filter(index => view.map.tiles[index] !== null)
+    .map(index => ({ index, kind: item.kind, center: index === item.center })));
+  const disasters: MapScene['disasters'] = ledger || strikes.length ? {
+    warnings: (ledger?.pending ?? []).flatMap(item => item.tiles.filter(index => view.map.tiles[index] !== null).map(index => ({ index, kind: item.kind, strikeRound: item.strikeRound, center: index === item.center }))),
+    storms: (ledger?.storms ?? []).flatMap(storm => storm.tiles.map(index => ({ index, kind: storm.kind, center: index === storm.center }))),
+    ...(strikes.length ? { strikes } : {}),
+    soil: Object.entries(ledger?.soil ?? {}).map(([index, soil]) => ({ index: Number(index), source: soil.source, food: soil.food })),
   } : undefined;
   const features = view.map.features, riverTiles = new Set(features?.rivers ?? []);
   const terrain: SceneTerrain | undefined = features ? {
