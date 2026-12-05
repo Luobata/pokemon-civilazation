@@ -85,8 +85,9 @@ test.describe('phone landscape', () => {
     await expect(page.locator('#screen-settings #theme-settings')).toBeVisible();
     await expect(page.locator('#screen-settings #audio-settings-root')).toBeVisible();
     // The moved toggle still drives the game.
+    const yieldsBefore = await page.locator('#show-yields').isChecked();
     await page.locator('#screen-settings #show-yields').tap();
-    await expect(page.locator('#show-yields')).not.toBeChecked();
+    await expect(page.locator('#show-yields')).toBeChecked({ checked: !yieldsBefore });
     await back(page);
 
     await page.locator('[data-open-screen="menu"]').tap();

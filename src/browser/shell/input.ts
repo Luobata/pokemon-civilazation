@@ -268,7 +268,8 @@ export function installGlobalHotkeys(options: {
     } else if (event.key.toLowerCase() === 'y') {
       event.preventDefault();
       options.showYields.checked = !options.showYields.checked;
-      options.onFrame();
+      // The change listener remembers the choice and redraws.
+      options.showYields.dispatchEvent(new Event('change'));
     } else if (['r', 't'].includes(event.key.toLowerCase())) {
       event.preventDefault();
       options.onOpenResearch();

@@ -53,11 +53,14 @@ import { BIOME_DISPLAY, FACTION_LEGEND } from './canvas.ts';
 import { FACTIONS, RENDER_MODE_KEY, applyRenderMode, createMapRenderer, requestedRenderMode } from './render/index.ts';
 import type { DebugOverlay, RenderMode } from './render/index.ts';
 import { createMinimap } from './render/minimap.ts';
-import { applyTheme, requestedTheme, saveTheme, storedTheme } from './theme.ts';
+import { applyTheme, defaultYields, requestedTheme, saveTheme, saveYields, storedTheme, storedYields } from './theme.ts';
 import { onMapArtChange } from './render/painted/map-art.ts';
 import { locateTrack } from './render/animation.ts';
 import { describeTile, tileSummary } from './tile-info.ts';
-import { revealCount } from './fog-memory.ts';
+import { rememberedUnits, revealCount } from './fog-memory.ts';
+import { yieldFocusTiles } from './yield-focus.ts';
+import { createLensPicker } from './lens-picker.ts';
+import { lensAvailable } from './render/lens.ts';
 import { renderTilePanel } from './tile-panel.ts';
 import { HEX_RADIUS, fitCamera, fitKnownCamera, hexToWorld, minZoom, tileToScreen, zoomAt } from './camera.ts';
 import type { Camera, Point } from './camera.ts';
@@ -128,6 +131,7 @@ let driver: GameSession;
 const storedRenderMode = (() => { try { return localStorage.getItem(RENDER_MODE_KEY); } catch { return null; } })();
 let theme = requestedTheme(location.search, storedTheme());
 applyTheme(theme);
+showYields.checked = storedYields() ?? defaultYields(theme);
 const initialRenderMode: RenderMode = theme === 'painted' ? 'painted' : requestedRenderMode(location.search, storedRenderMode);
 applyRenderMode(initialRenderMode);
 const renderer = createMapRenderer(canvas, { mode: initialRenderMode });
@@ -196,7 +200,12 @@ document.querySelector<HTMLAnchorElement>('#open-audit')!.addEventListener('clic
   } catch (error) { ui.notice = `无法打开审计副本：${String(error)}`; controls(); }
 });
 
-const minimap = createMinimap(document.querySelector<HTMLElement>('.stage')!, FACTIONS, world => {
+// The bottom-left corner of the map: the minimap and, beside it, the lens picker and the active lens's legend (phase 1).
+const mapCorner = document.createElement('div');
+mapCorner.className = 'map-corner';
+document.querySelector<HTMLElement>('.stage')!.append(mapCorner);
+const lensPicker = createLensPicker(mapCorner, id => { ui.lens = id; requestFrame(); });
+const minimap = createMinimap(mapCorner, FACTIONS, world => {
   ui.deferredFocus = null;
   camera.x = canvas.clientWidth / 2 - world.x * camera.zoom;
   camera.y = canvas.clientHeight / 2 - world.y * camera.zoom;
@@ -660,6 +669,17 @@ function evolveSelected(intoSpeciesId?: SpeciesId) {
 }
 
 // ---------- Frame loop ----------
+/** The lens to draw: only on the 绘卷 map, and only one this game has (a v27 game has no 灾害 lens). */
+function activeLens(view: PlayerView) {
+  return theme === 'painted' && ui.lens && lensAvailable(view, ui.lens) ? ui.lens : null;
+}
+const ghostTileCache = new WeakMap<PlayerView, Set<number>>();
+/** Tiles with a remembered unit: hovering one redraws the map so its 「第 N 轮」 shows. */
+function ghostTiles(view: PlayerView): Set<number> {
+  let tiles = ghostTileCache.get(view);
+  if (!tiles) { tiles = new Set(rememberedUnits(view).map(item => item.index)); ghostTileCache.set(view, tiles); }
+  return tiles;
+}
 onMapArtChange(() => requestFrame());
 function frame(now: number) {
   frameRequested = false;
@@ -676,11 +696,14 @@ function frame(now: number) {
     debugOverlay: import.meta.env.DEV ? document.querySelector<HTMLSelectElement>('#debug-overlay')!.value as DebugOverlay : 'none',
     districtPlacement: ui.districtPlacement ? { sites: districtSites(view, ui.districtPlacement.cityId, ui.districtPlacement.kind), selectedTileIndex: ui.districtPlacement.tileIndex } : undefined,
     goTo: goToRoute(view),
-    layers: { yields: showYields.checked },
+    layers: { yields: showYields.checked, lens: activeLens(view) },
+    yieldFocus: yieldFocusTiles(view, ui.selected, selectedSites(view).map(site => site.position)),
+    hoverIndex: ui.hoverIndex,
   });
   updateCombatCard(view);
   updateSitePins(view);
   minimap.update(view, camera, { width: canvas.clientWidth, height: canvas.clientHeight });
+  lensPicker.update(theme === 'painted' ? view : null, activeLens(view));
   recordFrameDuration(ui, performance.now() - drawStarted);
   if (import.meta.env.DEV) {
     const metrics = computeFrameMetrics(ui);
@@ -899,6 +922,14 @@ const tooltip = createMapTooltip({
   },
 });
 
+function setHover(index: number | null) {
+  if (index === ui.hoverIndex) return;
+  const before = ui.hoverIndex;
+  ui.hoverIndex = index;
+  if (!session) return;
+  const ghosts = ghostTiles(currentView());
+  if ((before !== null && ghosts.has(before)) || (index !== null && ghosts.has(index))) requestFrame();
+}
 installMapPointerControls({
   canvas, camera,
   getView: () => session ? currentView() : null,
@@ -909,9 +940,10 @@ installMapPointerControls({
   onPan: () => { ui.deferredFocus = null; requestFrame(); },
   onZoom: () => { ui.deferredFocus = null; requestFrame(); },
   onClick: index => { tooltip.resetKey(); activateIndex(index); },
-  onLeave: () => tooltip.hide(),
+  onLeave: () => { tooltip.hide(); setHover(null); },
   onHover: (event, point, index, dragging) => {
     tooltip.update(event, point, index, dragging);
+    setHover(dragging || event.pointerType !== 'mouse' ? null : index);
     if (!dragging && ui.goToMode && index !== ui.goToHover) { ui.goToHover = index; requestFrame(); }
     if (!dragging && ui.districtPlacement && index !== null && index !== ui.districtPlacement.tileIndex) {
       ui.districtPlacement.tileIndex = index; controls(); requestFrame();
@@ -1054,7 +1086,7 @@ document.querySelector<HTMLInputElement>('#import-save')!.addEventListener('chan
 });
 
 god.addEventListener('change', skip);
-showYields.addEventListener('change', requestFrame);
+showYields.addEventListener('change', () => { saveYields(showYields.checked); requestFrame(); });
 if (!import.meta.env.DEV) {
   document.querySelector<HTMLElement>('#god-label')!.hidden = true;
   frameMetricsElement.hidden = true;
@@ -1087,6 +1119,7 @@ document.querySelector<HTMLElement>('#audio-settings-root')!.innerHTML = audioSe
   document.querySelector('#theme-settings')!.addEventListener('change', event => {
     theme = (event.target as HTMLInputElement).value === 'painted' ? 'painted' : 'pixel';
     saveTheme(theme); applyTheme(theme);
+    if (storedYields() === null) showYields.checked = defaultYields(theme);
     renderSettings.disabled = theme === 'painted';
     const pixelMode = requestedRenderMode(location.search.replace(/[?&]theme=[^&]*/, ''), (() => { try { return localStorage.getItem(RENDER_MODE_KEY); } catch { return null; } })());
     for (const input of renderSettings.querySelectorAll<HTMLInputElement>('input')) input.checked = theme === 'pixel' && input.value === pixelMode;

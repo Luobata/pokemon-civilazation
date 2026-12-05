@@ -46,15 +46,29 @@ test('research tree cards start research and show each discovery', async ({ page
   await expect(page.locator('#turn-reminders')).not.toContainText('选择研究');
 });
 
-test('the yield layer toggles from the toolbar and the Y key without changing game state', async ({ page }) => {
+test('the yield layer toggles from the toolbar and the Y key without changing game state, and the choice is remembered', async ({ page }) => {
   await page.goto('/?seed=12345');
   const before = JSON.stringify(await state(page));
-  await expect(page.locator('#show-yields')).toBeChecked();
+  // docs/design/art-gameplay-next.md phase 1: off by default on the 绘卷 map (the default theme).
+  await expect(page.locator('#show-yields')).not.toBeChecked();
   await page.locator('#map').focus();
   await page.keyboard.press('y');
-  await expect(page.locator('#show-yields')).not.toBeChecked();
-  await page.locator('#show-yields').check();
+  await expect(page.locator('#show-yields')).toBeChecked();
+  await page.locator('#show-yields').uncheck();
   expect(JSON.stringify(await state(page))).toBe(before);
+  await page.locator('#map').focus();
+  await page.keyboard.press('y');
+  await expect(page.locator('#show-yields')).toBeChecked();
+  // Remembered over a reload, and over a theme switch once chosen.
+  await page.reload();
+  await expect(page.locator('#show-yields')).toBeChecked();
+  await page.goto('/?seed=12345&theme=pixel');
+  await expect(page.locator('#show-yields')).toBeChecked();
+});
+
+test('the pixel map keeps yields on by default', async ({ page }) => {
+  await page.goto('/?seed=12345&theme=pixel');
+  await expect(page.locator('#show-yields')).toBeChecked();
 });
 
 for (const width of [1440, 1100, 900, 390]) test(`top bar stats and launcher never overlap or clip at ${width}px`, async ({ page }) => {

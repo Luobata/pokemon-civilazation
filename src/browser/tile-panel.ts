@@ -66,7 +66,7 @@ export function renderTilePanel(view: PlayerView, index: number | null, options:
         <dl><dt>移动消耗</dt><dd>${info.terrain.moveCost}</dd><dt>可进入</dt><dd>${esc(info.terrain.access)}</dd>
         ${info.terrain.defense ? `<dt>战斗</dt><dd>${esc(info.terrain.defense)}</dd>` : ''}<dt>精华</dt><dd>${esc(info.terrain.essence)}</dd></dl>
       </section>
-      ${info.visible ? '' : '<p class="tile-note">你现在看不到这里，显示的是上次看到时的样子：城市和其他文明的单位标着「第 N 轮所见」，单位现在可能已经离开；野生宝可梦不显示。</p>'}
+      ${info.visible ? '' : '<p class="tile-note">你现在看不到这里，显示的是上次看到时的样子：城市和其他文明的单位画得较淡，见到的轮次写在这里和鼠标提示里（拉近地图时单位旁也会标「第 N 轮」），单位现在可能已经离开；野生宝可梦不显示。</p>'}
     </div>`;
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-select-unit]')) button.addEventListener('click', () => options.onSelectUnit(Number(button.dataset.selectUnit)));
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-tile-action]')) button.addEventListener('click', () => options.onAction(actions[Number(button.dataset.tileAction)]));

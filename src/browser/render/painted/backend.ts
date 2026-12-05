@@ -20,6 +20,8 @@ import type { Draw, LayerCache, LayerStat, RenderStats, RendererOptions } from '
 import { createChunkCache } from '../chunks25d.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { MapScene, SceneCity, SceneUnit, UnitMarkIdentity } from '../scene.ts';
+import { lensToneColor } from '../lens.ts';
+import type { SceneLens } from '../lens.ts';
 import { drawFogPainted, drawNightShade, fillChart } from './fog.ts';
 import { fillPaper } from './paper.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, darken, hexPath, lighten } from './kit.ts';
@@ -35,6 +37,8 @@ const ROLE_MARK = { settler: '拓', builder: '工', trader: '商' } as const;
  * banners, units, weather and everything about the current selection stay.
  */
 export const FAR_ZOOM = .7;
+/** At or above this zoom a remembered unit carries its 「第 N 轮」 label (art-gameplay-next.md phase 1). */
+export const GHOST_LABEL_ZOOM = 1.6;
 const OUTLINE = '#22170D', BRASS = '#E2BE6E';
 
 export type PaintedBackend = {
@@ -219,17 +223,22 @@ function drawRememberedCities(d: Ctx) {
   }
   g.restore();
 }
-/** Phase 4: other civilizations' units out of sight where last seen — a faded flag with the round under it. */
-function drawGhosts(d: Ctx) {
+/**
+ * Phase 4: other civilizations' units out of sight where last seen — a faded flag. Since docs/design/art-gameplay-next.md phase 1 the
+ * 「第 N 轮」 under it shows only in the close view (GHOST_LABEL_ZOOM), on the tile under the mouse or the inspected tile; the tooltip
+ * and the tile panel always say it.
+ */
+function drawGhosts(d: Ctx, zoom: number) {
   const { context: g, centers, radius, scene } = d;
   if (!scene.ghosts.length) return;
-  const size = Math.max(10, Math.min(13, radius * .3));
+  const size = Math.max(10, Math.min(13, radius * .3)), near = zoom >= GHOST_LABEL_ZOOM;
   for (const ghost of scene.ghosts) {
     const p = centers[ghost.index];
     if (!d.onscreen(p)) continue;
     g.save(); g.globalAlpha = .45;
     medallion(d, ghost.unit, p, {}, .85);
     g.restore();
+    if (!near && ghost.index !== scene.hover && ghost.index !== scene.inspected) continue;
     const label = `第${ghost.round}轮`, y = p.y + radius * .5;
     g.save();
     g.font = `700 ${size}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
@@ -566,12 +575,57 @@ function drawPlates(d: Ctx) {
     g.restore();
   }
 }
+/**
+ * docs/design/art-gameplay-next.md phase 1, an information lens (render/lens.ts): a paper veil fades the map under it, then each tone
+ * is a watercolour wash — a translucent fill with the pigment pooled darker along the edge where the wash meets another tone or bare
+ * paper — and the lens's pins on top. Cities, units, banners and the selection are drawn after it and stay in full colour.
+ */
+function drawLens(all: readonly Ctx[], lens: SceneLens) {
+  const d = all[0];
+  if (!d) return;
+  const { context: g, radius, squash, scene } = d;
+  g.save();
+  g.fillStyle = 'rgba(240,227,196,.46)'; g.fillRect(-8, -8, d.width + 16, d.height + 16);
+  const toneAt = new Map(lens.washes.map(item => [item.index, item.tone]));
+  const fills = new Map<string, Path2D>(), edges = new Map<string, Path2D>();
+  const inset = radius * .08;
+  for (const item of all) for (const wash of lens.washes) {
+    const p = item.centers[wash.index];
+    if (!item.onscreen(p)) continue;
+    let fill = fills.get(wash.tone), edge = edges.get(wash.tone);
+    if (!fill) { fill = new Path2D(); fills.set(wash.tone, fill); }
+    if (!edge) { edge = new Path2D(); edges.set(wash.tone, edge); }
+    addHex(fill, p.x, p.y, radius * 1.005, squash);
+    for (let direction = 0; direction < 6; direction++) {
+      const other = neighbourIndexOf(scene, wash.index, direction);
+      if (other >= 0 && toneAt.get(other) === wash.tone) continue;
+      const [a, b] = EDGE_CORNERS[direction], angle = DIRECTION_ANGLES[direction], nx = -Math.cos(angle) * inset, ny = -Math.sin(angle) * squash * inset;
+      const pa = corner(p, radius, squash, a), pb = corner(p, radius, squash, b);
+      edge.moveTo(pa.x + nx, pa.y + ny); edge.lineTo(pb.x + nx, pb.y + ny);
+    }
+  }
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const [tone, path] of fills) { g.fillStyle = alpha(lensToneColor(lens, tone), .5); g.fill(path); }
+  for (const [tone, path] of edges) {
+    const color = lensToneColor(lens, tone);
+    g.strokeStyle = alpha(color, .35); g.lineWidth = Math.max(3, radius * .2); g.stroke(path);
+    g.strokeStyle = alpha(darken(color, .22), .85); g.lineWidth = Math.max(1.2, radius * .055); g.stroke(path);
+  }
+  for (const item of all) for (const pin of lens.pins) {
+    const p = item.centers[pin.index];
+    if (!item.onscreen(p)) continue;
+    const r = Math.max(9, radius * .3);
+    disc(g, p.x + radius * .42, p.y - radius * .46 * squash, r, darken(lensToneColor(lens, pin.tone), .1), pin.text, '#FFF8E6');
+  }
+  g.restore();
+}
 function drawBanners(d: Ctx) {
   for (const city of d.scene.cities) if (d.onscreen(d.centers[city.index])) cityBanner(d, city, d.centers[city.index]);
-  // Phase 4: a remembered city's banner carries the round it was last seen, a little faded.
+  // Phase 4: a remembered city's banner, a little faded. Phase 1 (art-gameplay-next.md): the name only — the round it was last seen
+  // is in the tooltip and the tile panel.
   if (!d.scene.rememberedCities.length) return;
   d.context.save(); d.context.globalAlpha = .82;
-  for (const city of d.scene.rememberedCities) if (d.onscreen(d.centers[city.index])) cityBanner(d, { ...city, name: `${city.name} · 第${city.round}轮所见` }, d.centers[city.index]);
+  for (const city of d.scene.rememberedCities) if (d.onscreen(d.centers[city.index])) cityBanner(d, city, d.centers[city.index]);
   d.context.restore();
 }
 /**
@@ -726,15 +780,17 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
         for (const item of all) drawPlates(item);
       }
       context.imageSmoothingEnabled = true;
+      if (scene.lens) drawLens(all, scene.lens);
       for (const item of all) drawTradeRoutes(item);
       for (const item of all) drawCities(item);
       for (const item of all) drawRememberedCities(item);
-      if (!far) for (const item of all) drawYields(item);
+      // Another lens than 产出 is its own view of the map: the selection's yields wait until it is turned off.
+      if (!far && (!scene.lens || scene.lens.id === 'yields')) for (const item of all) drawYields(item);
       for (const item of all) drawWeather(item, frame);
       for (const item of all) drawDisasters(item);
       const night = drawNight(all, frame);
       if (night > 0) for (const item of all) drawTownLights(item, night);
-      for (const item of all) drawGhosts(item);
+      for (const item of all) drawGhosts(item, camera.zoom);
       for (const item of all) drawUnits(item, frame, camera);
       for (const item of all) drawDisasterMarks(item);
       // City banners over the flags (city names stay readable); they sit low enough to cover only the rim of a flag above.

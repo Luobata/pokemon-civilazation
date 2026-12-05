@@ -34,10 +34,15 @@ import { RIVAL_COUNTERS } from '../../content/rivals.ts';
 import { viewRivalSighting } from '../../core/rivals.ts';
 import { rivalTrail } from '../rival-tracker.ts';
 import { discTiles, rememberedCities, rememberedUnits, sightRadius, sightTiles } from '../fog-memory.ts';
+import { buildLens } from './lens.ts';
+import type { LensId, SceneLens } from './lens.ts';
 
 export type DebugOverlay = 'none' | 'tiles' | 'vision' | 'wild' | 'ai';
-/** Optional presentation layers; they never add information beyond the PlayerView. */
-export type MapLayers = { yields: boolean };
+/**
+ * Optional presentation layers; they never add information beyond the PlayerView. `yields` is the 地块产出 toggle (Y), off by
+ * default on the 绘卷 map since docs/design/art-gameplay-next.md phase 1; `lens` an information lens (render/lens.ts).
+ */
+export type MapLayers = { yields: boolean; lens?: LensId | null };
 export const DEFAULT_MAP_LAYERS: MapLayers = { yields: true };
 export type ActionMode = 'move' | 'attack' | 'capture' | null;
 
@@ -58,6 +63,10 @@ export type MapRenderInput = {
   goTo?: SceneGoTo | null;
   debugOverlay?: DebugOverlay;
   layers?: MapLayers;
+  /** Phase 1: extra tiles whose yields the selection asks for (a settler's suggested sites, a builder's improvable tiles; yield-focus.ts). */
+  yieldFocus?: readonly number[];
+  /** Phase 1: the tile under the mouse (a remembered unit's 「第 N 轮」 shows there). */
+  hoverIndex?: number | null;
 };
 
 export type UnitMarkIdentity = UnitIdentity & { id: number; ownerId: number | null };
@@ -142,6 +151,9 @@ export type MapScene = {
   cursor: number | null;
   debug: { overlay: DebugOverlay; labels: { index: number; text: string; offset: boolean }[]; vision: { index: number; visible: boolean }[] };
   layers: MapLayers;
+  /** Phase 1: the active information lens, or null. */
+  lens: SceneLens | null;
+  hover: number | null;
 };
 
 const worldCache = new Map<string, Point[]>();
@@ -261,15 +273,18 @@ export function buildScene(input: MapRenderInput): MapScene {
       ...governorSeal(view, city.id) };
   });
 
-  // Yield rows: every known tile when the layer is on, otherwise only the selected city's work area.
-  // Whether a row is drawn at the current zoom is the renderer's call (see YIELD_MIN_RADIUS).
+  // Yield rows: every known tile when the layer (or the 产出 lens) is on, otherwise only what the selection asks for — the selected
+  // city's work area, or the input's focus tiles. Whether a row is drawn at the current zoom is the renderer's call (YIELD_MIN_RADIUS).
+  const lens = layers.lens ? buildLens(view, layers.lens) : null;
+  const allYields = layers.yields || layers.lens === 'yields';
   const focusCity = input.selectedCity === null || input.selectedCity === undefined ? undefined : ownCities.get(input.selectedCity);
+  const focusTiles = new Set(input.yieldFocus ?? []);
   const yields: SceneYield[] = [];
-  if (layers.yields || focusCity) {
+  if (allYields || focusCity || focusTiles.size) {
     const readYield = tileYieldReader(view);
     for (let index = 0; index < view.map.tiles.length; index++) {
-      const inFocus = focusCity !== undefined && hexDistance(indexToHex(index, view.map), focusCity.position, view.map) <= workRadius(focusCity);
-      if (!layers.yields && !inFocus) continue;
+      const inFocus = focusTiles.has(index) || (focusCity !== undefined && hexDistance(indexToHex(index, view.map), focusCity.position, view.map) <= workRadius(focusCity));
+      if (!allYields && !inFocus) continue;
       const info = readYield(index);
       if (info) yields.push({ index, yields: info.yields, workable: info.workable, inFocus });
     }
@@ -371,7 +386,8 @@ export function buildScene(input: MapRenderInput): MapScene {
     selectedUnit: selectedUnit ? indexOf(selectedUnit.position) : null,
     inspected: input.inspectedTile ?? null,
     // The keyboard cursor duplicates the inspected tile after a click; draw only one of them.
-    cursor: input.cursorIndex !== undefined && input.cursorIndex !== input.inspectedTile ? input.cursorIndex : null, debug, layers,
+    cursor: input.cursorIndex !== undefined && input.cursorIndex !== input.inspectedTile ? input.cursorIndex : null, debug,
+    layers: allYields === layers.yields ? layers : { ...layers, yields: allYields }, lens, hover: input.hoverIndex ?? null,
   };
 }
 

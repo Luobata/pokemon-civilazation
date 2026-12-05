@@ -18,6 +18,18 @@ export function storedTheme(): string | null {
 export function saveTheme(theme: Theme): void {
   try { localStorage.setItem(THEME_KEY, theme); } catch { /* private mode: the choice lasts for this page */ }
 }
+/**
+ * The map toolbar's 地块产出 toggle (Y): remembered once the player flips it. Until then it follows the theme — off on the 绘卷 map
+ * (docs/design/art-gameplay-next.md phase 1: yields show for the selected city, settler or builder), on for the frozen pixel maps.
+ */
+export const YIELDS_KEY = 'pokeciv.mapYields';
+export const defaultYields = (theme: Theme) => theme !== 'painted';
+export function storedYields(): boolean | null {
+  try { const value = localStorage.getItem(YIELDS_KEY); return value === '1' ? true : value === '0' ? false : null; } catch { return null; }
+}
+export function saveYields(on: boolean): void {
+  try { localStorage.setItem(YIELDS_KEY, on ? '1' : '0'); } catch { /* private mode: the choice lasts for this page */ }
+}
 /** Marks the document so the theme's CSS applies (`html.theme-painted`). */
 export function applyTheme(theme: Theme): void {
   document.documentElement.classList.toggle('theme-painted', theme === 'painted');
