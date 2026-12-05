@@ -14,6 +14,7 @@ import { hexDistance, hexToIndex } from '../core/hex.ts';
 import { tileCoords } from './tile-coords.ts';
 import type { MapUnit, PlayerView } from '../core/model.ts';
 import type { TileEntity } from './tile-info.ts';
+import { cityName } from './city-names.ts';
 
 /** The warning of one visit, as the target saw it: the arrival tile, the round and the warned city. */
 export type RivalWarning = { visit: number; tileIndex: number; round: number; cityId: number; seen: boolean };
@@ -75,7 +76,7 @@ export function rivalTrail(view: PlayerView, memory: RivalMemory = rivalMemory):
     : remembered.length ? `${missing} 只不在视野里 · 第 ${remembered[0].round} 轮见于 ${tileCoords(remembered[0].tileIndex, view.map)}`
     : arrival ? `已到达 ${tileCoords(arrival.tileIndex, view.map)}（预告的登场点，在迷雾里）`
     : visible.length ? `${missing} 只不在视野里 · 位置不明`
-    : city ? `位置不明 · 正朝${view.economy.player.headquartersCityId === warning!.cityId ? '首都' : `城市 ${warning!.cityId}`}前进` : '位置不明';
+    : city ? `位置不明 · 正朝${view.economy.player.headquartersCityId === warning!.cityId ? `首都 ${cityName(view, warning!.cityId)}` : cityName(view, warning!.cityId)}前进` : '位置不明';
   const short = !missing ? '在视野里' : remembered.length ? `第 ${remembered[0].round} 轮见于 ${tileCoords(remembered[0].tileIndex, view.map)}`
     : arrival ? `登场点 ${tileCoords(arrival.tileIndex, view.map)} · 迷雾中` : '位置不明';
   return { total: rivals.activeUnitIds.length, visible, remembered, arrival, city, missing, target, where, short };

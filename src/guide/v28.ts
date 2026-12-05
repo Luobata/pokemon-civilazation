@@ -4,6 +4,8 @@ import { DISASTER_RULES, disasterEffectText } from '../core/disasters.ts';
 import { ROAD_RULES } from '../core/roads.ts';
 import { GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, governorEffectText } from '../content/governors.ts';
+import { AGENDA_RULES, LEADER_AGENDAS } from '../content/leader-agendas.ts';
+import { LEADER_IDS, LEADERS } from '../content/leaders.ts';
 import { STANCE_RULES } from '../core/stances.ts';
 import type { GuideSection } from './sections.ts';
 
@@ -28,7 +30,7 @@ export const V28_SECTIONS: readonly GuideSection[] = [
     </ul>` },
   { id: 'v28-disasters', group: '世界', title: '自然灾害', badge: 'v28 实验', html: `
     <p>v28 新游戏菜单的「自然灾害」可选关 / 低（每轮约 1/${DISASTER_RULES.chance.low} 的机会）/ 中（约 1/${DISASTER_RULES.chance.medium}），默认低。灾害由对局自己的随机数决定，重放一模一样。</p>
-    <p>灾害总是<strong>提前一轮预告</strong>：地图上受灾格画红色斜线，中心有红色圆标（火 / 洪 / 雪 / 沙），通知写明在第几轮结束时发生。看得见受灾区、或受灾区碰到你领地时才会收到预告。</p>
+    <p>灾害总是<strong>提前一轮预告</strong>：受灾区外缘画柔和警示轮廓、中心有警示标（火 / 洪 / 雪 / 沙）与画面预兆，通知写明在第几轮结束时发生。看得见受灾区、或受灾区碰到你领地时才会收到预告。</p>
     <ul>
       <li><strong>火山喷发</strong>：${disasterEffectText('eruption')}</li>
       <li><strong>河流泛滥</strong>：${disasterEffectText('flood')}</li>
@@ -48,5 +50,7 @@ export const V28_SECTIONS: readonly GuideSection[] = [
     </ul>
     <p><strong>厌战</strong>：每场进行中的战争每轮 +${WEARINESS_RULES.perWar}，交战中自己的单位被击倒 +${WEARINESS_RULES.knockdown}，丢一座城 +${WEARINESS_RULES.cityLost}；完全和平时每轮 −${WEARINESS_RULES.peaceRecovery}。每 ${WEARINESS_RULES.satisfactionStep} 点厌战让满意度每轮多掉 1（最多 ${WEARINESS_RULES.satisfactionMax}）；厌战最高 ${WEARINESS_RULES.max}。</p>
     <p>停战时任一方厌战 ≥ ${WEARINESS_RULES.truceAt}，算作厌战停战：此后 ${WEARINESS_RULES.truceRounds} 轮内这两个文明不能互相宣战（外交面板里显示为冷却）。</p>
-    <p>AI 会先谴责再宣战；厌战到 ${WEARINESS_RULES.aiPeace} 时即使没丢城也愿意停战；对某个文明不满很深时，更愿意和它的敌人结盟。你只看得到和自己有关的不满；别人之间的不满看不到。</p>` },
+    <p>AI 会先谴责再宣战；厌战到 ${WEARINESS_RULES.aiPeace} 时即使没丢城也愿意停战；对某个文明不满很深时，更愿意和它的敌人结盟。你只看得到和自己有关的不满；别人之间的不满看不到。</p>
+    <p><strong>领袖议程与外交会面</strong>：每位领袖都有一项公开议程，从第 ${AGENDA_RULES.startRound} 轮起每 ${AGENDA_RULES.intervalRounds} 轮检视一次——违背会令该 AI 领袖对你的不满 +${AGENDA_RULES.violatedGrievance}，满足则缓和 ${AGENDA_RULES.satisfiedRelief} 点。初次会面、宣战、谴责、停战与结盟时，领袖会出场对话并按关系展现友好 / 冷淡 / 愤怒神态（可在菜单关闭）。此外，v28 允许在城市面板里为己方城市<strong>改名</strong>。</p>
+    <ul>${LEADER_IDS.map(id => `<li><strong>${LEADERS[id].name} · ${LEADER_AGENDAS[id].name}</strong>：${LEADER_AGENDAS[id].summary}</li>`).join('')}</ul>` },
 ];

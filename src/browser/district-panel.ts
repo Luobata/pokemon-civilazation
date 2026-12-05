@@ -9,6 +9,7 @@ import { BIOME_DISPLAY } from './canvas.ts';
 import { uiIcon } from './ui-icons.ts';
 import type { UiIconName } from './ui-icons.ts';
 import { civHint } from './civ-hint.ts';
+import { cityNameHtml } from './city-names.ts';
 
 const EFFECT_LABELS: Record<keyof DistrictEffects, string> = {
   food: '食物', production: '生产', gold: '金币', research: '科研', trainedXp: '宝可梦出场经验', bondPressure: '每轮羁绊压力',
@@ -69,7 +70,7 @@ export function districtPreviewMarkup(view: PlayerView, site: DistrictSite, disa
   const definition = DISTRICTS[site.kind], biome = view.map.tiles[site.tileIndex];
   return `<section id="district-preview" class="district-preview" aria-label="设施区选址预览"><p class="eyebrow">设施区选址</p><h3>${definition.name} · ${tileCoords(site.tileIndex, view.map)}</h3>
     <p>当前地形：${biome ? BIOME_DISPLAY[biome].label : '未知'}</p>${breakdownMarkup(site.effects)}
-    ${site.releasesWork ? `<p class="district-release">下单后，城市 ${site.releasedCityIds.join('、')} 将释放该格工作与锁定；对应人口成为观测者，不自动改派。</p>` : ''}
+    ${site.releasesWork ? `<p class="district-release">下单后，${site.releasedCityIds.map(id => cityNameHtml(view, id)).join('、')} 将释放该格工作与锁定；对应人口成为观测者，不自动改派。</p>` : ''}
     ${site.reason ? `<p class="district-reason" role="status">${districtReason(site.reason, site.kind, view.gameplayVersion)}</p>` : ''}
     <div class="district-preview-actions">${site.reason === null ? `<button id="confirm-district" class="primary" ${disabled ? 'disabled' : ''}>确认入队</button>` : ''}<button id="cancel-district">取消选址</button></div></section>`;
 }

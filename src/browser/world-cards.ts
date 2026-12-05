@@ -28,6 +28,7 @@ import { captureBlocker, evolutionState } from './unit-action-bar.ts';
 import { depthWorldCards } from './late-game-ui.ts';
 import { CIV_SEAT_COLORS, civOrYou } from './civ-names.ts';
 import { conditionLines, duelConditions, rivalTrail } from './rival-tracker.ts';
+import { cityName } from './city-names.ts';
 
 type Pokemon = Extract<MapUnit, { kind: 'pokemon' }>;
 export type WorldCardId = 'gym' | 'rival' | 'conference' | 'contest' | 'nest' | 'sanctuary' | 'legend' | 'capture' | 'evolution'
@@ -97,8 +98,9 @@ export function worldCards(view: PlayerView, content: Content = contentForView(v
     const hunting = view.units.filter(unit => rivals.activeUnitIds.includes(unit.id));
     if (rivals.pending) {
       const left = rivals.pending.round - view.round, capital = player.headquartersCityId === rivals.pending.cityId;
-      cards.push({ id: 'rival', title: `劲敌${rivals.name}`, art: { icon: 'rival' }, status: `${left <= 0 ? '本轮' : `${left} 轮后`}登场 · ${capital ? '首都' : `城市 ${rivals.pending.cityId}`}`,
-        tip: `劲敌${rivals.name}第 ${rivals.encounter + 1} 次登场：第 ${rivals.pending.round} 轮，目标${capital ? '首都' : `城市 ${rivals.pending.cityId}`}（只有你看得到这条预告）。\n它带克制你御三家的宝可梦，停留 ${rivalStayRounds(content, rivals.encounter)} 轮后离开；全部击倒有奖励。`,
+      const targetName = capital ? `首都 ${cityName(view, rivals.pending.cityId)}` : cityName(view, rivals.pending.cityId);
+      cards.push({ id: 'rival', title: `劲敌${rivals.name}`, art: { icon: 'rival' }, status: `${left <= 0 ? '本轮' : `${left} 轮后`}登场 · ${targetName}`,
+        tip: `劲敌${rivals.name}第 ${rivals.encounter + 1} 次登场：第 ${rivals.pending.round} 轮，目标${targetName}（只有你看得到这条预告）。\n它带克制你御三家的宝可梦，停留 ${rivalStayRounds(content, rivals.encounter)} 轮后离开；全部击倒有奖励。`,
         urgency: left <= 2 ? 0 : 2, distance: 0, tileIndex: rivals.pending.tileIndex });
     } else if (rivals.activeUnitIds.length) {
       // Playtest 2026-11b N2 / O2: in sight, else last seen, else the warned arrival tile (rival-tracker.ts); the duel's conditions in the tip.

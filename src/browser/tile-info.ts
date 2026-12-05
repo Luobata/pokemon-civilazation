@@ -28,6 +28,7 @@ import type { PlayerView } from '../core/model.ts';
 import { maxUnitHp } from '../core/unit.ts';
 import type { Yield } from '../content/economy.ts';
 import { BIOME_DISPLAY } from './canvas.ts';
+import { cityName } from './city-names.ts';
 import { tileYieldReader } from './tile-yields.ts';
 import { rivalUnitNote, v24TileEntities } from './gym-panel.ts';
 import { rivalTrailEntities } from './rival-tracker.ts';
@@ -110,15 +111,15 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
     const capital = city.headquartersOf !== undefined && city.headquartersOf !== null;
     const combat = view.combat.cities[city.id];
     if (city.ownerId === null) {
-      entities.push({ kind: 'city', tone, cityId: city.id, title: `中立营地 ${city.id}`, subtitle: `脱离了原文明的城市${civAside('neutralCamp')}`,
+      entities.push({ kind: 'city', tone, cityId: city.id, title: `${cityName(view, city.id, null)} · 中立营地`, subtitle: `脱离了原文明的城市${civAside('neutralCamp')}`,
         lines: [`HP ${combat?.hp ?? '未知'}`, '不属于任何文明，不产出也不能工作。'],
         hint: view.expansion?.bonds ? '在己方城市 6 格内可花 80 金和平收复；也可以攻打占领。' : '可以攻打占领。' });
     } else if (own) {
-      entities.push({ kind: 'city', tone, cityId: city.id, title: `城市 ${city.id}${capital ? ' · 首都' : ''}`, subtitle: '你的城市',
+      entities.push({ kind: 'city', tone, cityId: city.id, title: `${cityName(view, city.id)}${capital ? ' · 首都' : ''}`, subtitle: '你的城市',
         lines: [`人口 ${own.population} · HP ${own.hp}`, `每轮 食物 ${own.yields.food} · 生产 ${own.yields.production} · 金币 ${own.yields.gold} · 科研 ${own.yields.research}`],
         hint: '点击城市打开生产与地块管理。' });
     } else {
-      entities.push({ kind: 'city', tone, cityId: city.id, title: `城市 ${city.id}${capital ? ' · 首都' : ''}`, subtitle: `${civName(view, city.ownerId)} · ${RELATION_TEXT[tone]}`,
+      entities.push({ kind: 'city', tone, cityId: city.id, title: `${cityName(view, city.id, city.ownerId)}${capital ? ' · 首都' : ''}`, subtitle: `${civName(view, city.ownerId)} · ${RELATION_TEXT[tone]}`,
         lines: [`HP ${combat?.hp ?? '未知'}${combat ? ` · 反击攻击力 ${combat.counterAttack}` : ''}`, ...(capital ? ['首都被占领，该文明即出局。'] : [])],
         hint: tone === 'enemy' ? '交战中：可以用宝可梦攻击这座城市。' : '和平：需先在外交页面宣战才能攻击。' });
     }
@@ -127,7 +128,7 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
   if (!visible) {
     const remembered = rememberedCities(view).find(item => item.index === index);
     if (remembered) entities.push({ kind: 'memory', tone: relationTone(view, remembered.ownerId), cityId: remembered.cityId,
-      title: `${remembered.ownerId === null ? '中立营地' : '城市'} ${remembered.cityId}${remembered.capital ? ' · 首都' : ''}`,
+      title: `${cityName(view, remembered.cityId, remembered.ownerId)}${remembered.ownerId === null ? ' · 中立营地' : ''}${remembered.capital ? ' · 首都' : ''}`,
       subtitle: `${remembered.ownerId === null ? '中立' : remembered.ownerId === view.playerId ? '你的城市' : civName(view, remembered.ownerId)} · 第 ${remembered.round} 轮所见`,
       lines: ['在迷雾里：显示的是那一轮看到的样子，现在的主人和状态要走近才知道。'] });
     for (const ghost of rememberedUnits(view).filter(item => item.index === index)) {
@@ -262,11 +263,11 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
   const district = expansion?.districts?.tiles.find(item => item.tileIndex === index);
   if (district) {
     const tone = relationTone(view, district.ownerId);
-    entities.push({ kind: 'district', tone, title: DISTRICTS[district.kind].name, subtitle: (district.ownerId === null ? '停用的设施区（中立）' : district.ownerId === view.playerId ? `城市 ${district.cityId} 的设施区` : `${civName(view, district.ownerId)} 的设施区`) + civAside('district'),
+    entities.push({ kind: 'district', tone, title: DISTRICTS[district.kind].name, subtitle: (district.ownerId === null ? '停用的设施区（中立）' : district.ownerId === view.playerId ? `${cityName(view, district.cityId)} 的设施区` : `${civName(view, district.ownerId)} 的设施区`) + civAside('district'),
       lines: [`占用整格，不能耕作。${!visible && district.ownerId !== view.playerId ? `（第 ${district.lastSeenRound} 轮所见）` : ''}`] });
   }
   const districtProject = expansion?.districts?.projects.find(item => item.tileIndex === index);
-  if (districtProject) entities.push({ kind: 'construction', tone: 'own', title: `${DISTRICTS[districtProject.kind].name}（建造中）`, subtitle: `城市 ${districtProject.cityId} 的生产队列`,
+  if (districtProject) entities.push({ kind: 'construction', tone: 'own', title: `${DISTRICTS[districtProject.kind].name}（建造中）`, subtitle: `${cityName(view, districtProject.cityId)} 的生产队列`,
     lines: [`进度 ${districtProject.progress}/${DISTRICTS[districtProject.kind].cost}`] });
   const site = expansion?.districts?.constructionSites?.find(item => item.tileIndex === index);
   if (site) entities.push({ kind: 'construction', tone: relationTone(view, site.ownerId), title: '施工中', subtitle: civName(view, site.ownerId),

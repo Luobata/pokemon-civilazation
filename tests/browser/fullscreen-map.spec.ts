@@ -367,7 +367,7 @@ test('fullscreen map: the fog remembers other civilizations\' units and cities w
   const cityPoint = await lookAt(city.index, 1.6);
   const banners = await drawn();
   expect(banners.some(text => text.endsWith('轮所见'))).toBe(false);
-  expect(banners.some(text => /城市 \d+$/.test(text))).toBe(true);
+  expect(banners.some(text => text.length >= 2 && !/城市 \d+$/.test(text))).toBe(true);
   const cityBox = (await page.locator('#map').boundingBox())!;
   await page.mouse.move(cityBox.x + cityPoint.x, cityBox.y + cityPoint.y + 4);
   await expect(page.locator('#map-tooltip')).toContainText(`第 ${city.round} 轮所见`);

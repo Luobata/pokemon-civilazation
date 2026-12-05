@@ -23,7 +23,8 @@ test('v15: the 传说 screen shows built wonders, rivals’ wonders, clues and t
   await openScreen(page, 'legends');
   const card = page.locator(`.legend-card[data-legend="${mine}"]`);
   await expect(card).toHaveClass(/mine/);
-  await expect(card.locator('.legend-status')).toContainText(`你的城市 ${record.cityId}`);
+  await expect(card.locator('.legend-status')).toContainText('已建成 ·');
+  await expect(card.locator('.legend-status')).not.toContainText(`你的城市 ${record.cityId}`);
   await card.locator('summary').click();
   await expect(card.locator('.legend-story h4')).toHaveText(['第一章 · 线索', '第二章 · 筑殿', '终章 · 降临']);
   await expect(card.locator('.legend-story')).toContainText(LEGEND_STORIES[mine].complete.slice(0, 12));

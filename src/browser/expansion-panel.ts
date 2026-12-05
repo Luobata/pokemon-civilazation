@@ -33,6 +33,7 @@ import { dexCaptureCounts, isStarterRecord } from './dex-owned.ts';
 import { regionalDexMarkup } from './regional-dex-panel.ts';
 import { bracketMarkup, worldCards, worldCardsMarkup } from './world-cards.ts';
 import { installDataTips } from './ui-tip.ts';
+import { cityName } from './city-names.ts';
 import { openLineupPicker } from './lineup-picker.ts';
 import { leagueRosterMarkup, trainerChip, trainerDisplayName, viewLeagueRoster, viewLeagueTrainer, viewNemesis } from './trainer-card.ts';
 import type { PickerKind } from './lineup-picker.ts';
@@ -68,7 +69,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   const leader = player.leaderId && LEADER_KITS[player.leaderId];
   if (leader) html += card('leaders-active', '领袖能力与专属内容', `<p>${escape(leader.description)}${exp.leaders.readyAtRound > view.round ? ` 下次可用：第 ${exp.leaders.readyAtRound} 轮。` : ''}</p>`
     + button(leader.active, { type: 'UseLeaderAbility' }, player.gold >= 20 && exp.leaders.readyAtRound <= view.round)
-    + (city ? `<p>当前城市 #${city.id}：${escape(leader.building)}提供本城领袖专长产出 +2；专属部队拥有 +8 攻防和 +1 视野。</p>`
+    + (city ? `<p>当前城市 ${escape(cityName(view, city.id))}：${escape(leader.building)}提供本城领袖专长产出 +2；专属部队拥有 +8 攻防和 +1 视野。</p>`
       + button(`建造${leader.building} · 90 金`, { type: 'BuildLeaderBuilding', cityId: city.id }, player.gold >= 90 && !exp.leaders.uniqueCityIds.includes(city.id))
       + button(`招募${unitDefinition({ kind: 'pokemon', speciesId: leaderUnitFor(CONTENT, player.leaderId!, leader.unit) }, CONTENT).name} · 100 金`, { type: 'RecruitLeaderUnit', cityId: city.id }, player.gold >= 100 && exp.leaders.recruited < 3 && player.research.unlockedIds.includes('training')) : ''));
   const world = exp.world, records = Object.values(world.player?.pokedex ?? {});
@@ -99,9 +100,9 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   if (contest) {
     const leader = [...contest.rivals].sort((a, b) => b.appeal - a.appeal)[0];
     html += card('s39-contests', `华丽大赛 · 人气 ${contest.own.appeal}/${contest.target} ${civHint('contest')}`, `<p>华丽大赛馆每轮产出人气：每座馆 +${CONTEST_RULES.perHall}，再按已登记物种、稀有物种、稀有树果种类和属性道馆加成（每座馆最多 +${CONTEST_RULES.hallCap}）。人气达到 ${contestMinimum(view, CONTENT)} 且为每个对手的 ${CONTEST_RULES.winRatio} 倍时获得华丽大赛胜利。</p>`
-      + `<p>当前每轮 +${contest.own.perRound} · 大赛馆 ${contest.own.halls.length} 座${Object.keys(contest.own.building).length ? ` · 建造中 ${Object.entries(contest.own.building).map(([id, progress]) => `城市 ${id} ${progress}/${CONTEST_RULES.hallCost}`).join('、')}` : ''}${leader ? ` · 最高对手：文明 ${leader.playerId + 1} ${leader.appeal}` : ''}</p>`
+      + `<p>当前每轮 +${contest.own.perRound} · 大赛馆 ${contest.own.halls.length} 座${Object.keys(contest.own.building).length ? ` · 建造中 ${Object.entries(contest.own.building).map(([id, progress]) => `${escape(cityName(view, Number(id)))} ${progress}/${CONTEST_RULES.hallCost}`).join('、')}` : ''}${leader ? ` · 最高对手：文明 ${leader.playerId + 1} ${leader.appeal}` : ''}</p>`
       + (!treeGateOpen(player, 'contestHall') ? `<p id="contest-hall-locked">建造大赛馆需要先研究「${techOf(contentForView(view), TREE_GATES.contestHall).name}」。</p>`
-        : city ? button(`在城市 #${city.id} 建造大赛馆 · ${CONTEST_RULES.hallGold} 金`, { type: 'BuildContestHall', cityId: city.id }, player.gold >= CONTEST_RULES.hallGold && !contest.own.halls.includes(city.id) && contest.own.building[city.id] === undefined) : '')
+        : city ? button(`在${cityName(view, city.id)}建造大赛馆 · ${CONTEST_RULES.hallGold} 金`, { type: 'BuildContestHall', cityId: city.id }, player.gold >= CONTEST_RULES.hallGold && !contest.own.halls.includes(city.id) && contest.own.building[city.id] === undefined) : '')
       // Playtest 2026-11 U7: the button says how long the cooldown still runs (and any other reason it is off).
       + (() => {
         const wait = contest.own.showReadyAtRound - view.round;
@@ -128,7 +129,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
       const spreadPrice = FAITH_RULES.spreadCost - (mineFaith.tenets.includes('missionaries') ? 5 : 0);
       body += `<p class="faith-own" style="--legend:${LEGENDS[mineFaith.legend].color}"><b>${LEGENDS[mineFaith.legend].mark}</b>${LEGENDS[mineFaith.legend].name}信仰 · ${mineFaith.followers}/${legendFaith.totalCities} 座城市（胜利需 ${needed} 座，且每个对手至少 1 座）· 教义：${mineFaith.tenets.map(id => TENETS[id].name).join('、')}</p>`
         + `<p>${LEGENDS[mineFaith.legend].blessing}。传播：每次 ${spreadPrice} 供奉点，目标须在己方城市 ${FAITH_RULES.spreadRange} 格内；信仰城市每轮也会向 ${FAITH_RULES.passiveRange} 格内的城市自然传播。压力达到 ${FAITH_RULES.convertAt} 时改宗。</p>`
-        + (city && legendFaith.cityFaith[city.id] !== player.id ? button(`向城市 #${city.id} 传播（压力 ${legendFaith.ownPressure[city.id] ?? 0}/${FAITH_RULES.convertAt}）`, { type: 'SpreadFaith', cityId: city.id }, offeringNow.offeringPoints >= spreadPrice) : '');
+        + (city && legendFaith.cityFaith[city.id] !== player.id ? button(`向${cityName(view, city.id)}传播（压力 ${legendFaith.ownPressure[city.id] ?? 0}/${FAITH_RULES.convertAt}）`, { type: 'SpreadFaith', cityId: city.id }, offeringNow.offeringPoints >= spreadPrice) : '');
     }
     body += `<ul class="faith-list">${legendFaith.faiths.map(item => `<li style="--legend:${LEGENDS[item.legend].color}"><b>${LEGENDS[item.legend].mark}</b>${civName(view, item.founderId)} · ${LEGENDS[item.legend].name} · ${item.followers} 城</li>`).join('') || '<li>尚无信仰</li>'}</ul>`;
     html += card('s40-faith', `传说信仰${mineFaith ? ` · ${LEGENDS[mineFaith.legend].name}` : ''} ${civHint('faith')}`, body);

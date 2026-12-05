@@ -33,6 +33,7 @@ import { latestReplayKey, replayKey, storedReplay } from './battle-replay.ts';
 import { depthToast } from './late-game-ui.ts';
 import { encounterToast } from './encounter-ui.ts';
 import { civName } from './civ-names.ts';
+import { cityName } from './city-names.ts';
 import { DISASTER_NAMES, disasterEffectText } from '../core/disasters.ts';
 import { GOVERNORS } from '../content/governors.ts';
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
@@ -88,36 +89,39 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
     }
     case 'BuildingCompleted':
       if (payload.playerId !== me) return null;
-      return toast('production', '🏛', `城市 ${payload.cityId} 建成：${content.buildings[payload.definitionId].name}`, idle(payload.cityId) ? '生产队列空了，选择下一项。' : '队列继续生产下一项。',
+      return toast('production', '🏛', `${cityName(view, payload.cityId)}建成：${content.buildings[payload.definitionId].name}`, idle(payload.cityId) ? '生产队列空了，选择下一项。' : '队列继续生产下一项。',
         { kind: 'city', cityId: payload.cityId }, idle(payload.cityId) ? '选择生产' : '查看城市', produced(payload.cityId));
     case 'CityProjectCompleted':
       if (payload.playerId !== me) return null;
-      return toast('production', '★', `城市 ${payload.cityId} 完成计划：${CITY_PROJECT_INFO[payload.projectId].name}（第 ${payload.nth} 次）`, `${cityProjectResultText(payload, content)}${idle(payload.cityId) ? ' 生产队列空了，选择下一项。' : ''}`,
+      return toast('production', '★', `${cityName(view, payload.cityId)}完成计划：${CITY_PROJECT_INFO[payload.projectId].name}（第 ${payload.nth} 次）`, `${cityProjectResultText(payload, content)}${idle(payload.cityId) ? ' 生产队列空了，选择下一项。' : ''}`,
         { kind: 'city', cityId: payload.cityId }, idle(payload.cityId) ? '选择生产' : '查看城市', produced(payload.cityId));
     case 'DistrictCompleted':
       if (payload.playerId !== me) return null;
-      return toast('production', '▣', `城市 ${payload.cityId} 建成设施区：${DISTRICTS[payload.kind].name}`, idle(payload.cityId) ? '生产队列空了，选择下一项。' : '队列继续生产下一项。',
+      return toast('production', '▣', `${cityName(view, payload.cityId)}建成设施区：${DISTRICTS[payload.kind].name}`, idle(payload.cityId) ? '生产队列空了，选择下一项。' : '队列继续生产下一项。',
         { kind: 'city', cityId: payload.cityId }, idle(payload.cityId) ? '选择生产' : '查看城市', produced(payload.cityId));
     case 'UnitTrained': {
       if (payload.playerId !== me) return null;
       const unit = payload.unit, name = unit.kind === 'pokemon' ? content.species[unit.speciesId].name : `${ROLE_POKEMON[unit.role].unitName}（${ROLE_POKEMON[unit.role].species}）`;
       const hint = unit.kind === 'pokemon' ? '新单位已在城市旁出场。' : { settler: '选中它，去建立新城市。', builder: '选中它，到己方地块上修建改良。', trader: '选中它，走到另一座己方城市旁开通商路。' }[unit.role];
-      return toast('production', '★', `城市 ${payload.cityId} 训练完成：${name}`, hint,
+      return toast('production', '★', `${cityName(view, payload.cityId)}训练完成：${name}`, hint,
         { kind: 'unit', unitId: unit.id }, '选中', decision());
     }
     case 'ProductionWaiting':
       if (payload.playerId !== me) return null;
-      return toast('production', '⏸', `城市 ${payload.cityId} 的单位等待出场`, '城市周围没有空位，腾出相邻格子即可出场。', { kind: 'city', cityId: payload.cityId }, '查看城市',
+      return toast('production', '⏸', `${cityName(view, payload.cityId)}的单位等待出场`, '城市周围没有空位，腾出相邻格子即可出场。', { kind: 'city', cityId: payload.cityId }, '查看城市',
         decision(undefined, `waiting:${payload.cityId}`));
     case 'CityFounded':
       if (payload.playerId !== me) return null;
-      return toast('growth', '⚑', `建立了城市 ${payload.cityId}`, '为新城市选择第一项生产。', { kind: 'city', cityId: payload.cityId }, '选择生产',
+      return toast('growth', '⚑', `建立了新城市「${cityName(view, payload.cityId, payload.playerId)}」`, '为新城市选择第一项生产。', { kind: 'city', cityId: payload.cityId }, '选择生产',
         decision({ kind: 'city-queued', cityId: payload.cityId }));
+    case 'CityRenamed':
+      if (payload.playerId !== me) return null;
+      return toast('info', '✎', `城市已改名为「${payload.name}」`, '新名字已更新到地图、通知与商路中。', { kind: 'city', cityId: payload.cityId }, '查看城市');
     case 'CityFoodSettled':
       if (payload.playerId !== me || payload.populationAfter === payload.populationBefore || !ownCity(payload.cityId)) return null;
       return payload.populationAfter > payload.populationBefore
-        ? toast('growth', '↑', `城市 ${payload.cityId} 人口增长到 ${payload.populationAfter}`, '新居民会自动耕作最好的地块。', { kind: 'city', cityId: payload.cityId }, '查看城市')
-        : toast('war', '↓', `城市 ${payload.cityId} 饥荒，人口降到 ${payload.populationAfter}`, '食物不足：调整耕作地块或减少维护。', { kind: 'city', cityId: payload.cityId }, '查看城市',
+        ? toast('growth', '↑', `${cityName(view, payload.cityId)}人口增长到 ${payload.populationAfter}`, '新居民会自动耕作最好的地块。', { kind: 'city', cityId: payload.cityId }, '查看城市')
+        : toast('war', '↓', `${cityName(view, payload.cityId)}饥荒，人口降到 ${payload.populationAfter}`, '食物不足：调整耕作地块或减少维护。', { kind: 'city', cityId: payload.cityId }, '查看城市',
           decision(undefined, `famine:${payload.cityId}`));
     case 'DiscoveryMade':
       if (payload.playerId !== me) return null;
@@ -140,7 +144,7 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
         : toast('wonder', '♛', `${civName(view, payload.playerId)}建成了「${LEGEND_WONDERS[payload.legendId].wonderName}」`, `${LEGEND_WONDERS[payload.legendId].name} 的奇观已被他人建成。`, { kind: 'screen', screen: 'legends' }, '查看传说');
     case 'LegendWonderLost':
       if (payload.playerId !== me) return null;
-      return strategic(toast('war', '✕', `「${LEGEND_WONDERS[payload.legendId].wonderName}」被别人抢先建成`, `城市 ${payload.cityId} 的工程作废，退还 ${payload.refund} 金。${payload.trail ? `传说踪迹：这座城的下一座传说自带 ${payload.trail} 生产。` : ''}`, { kind: 'city', cityId: payload.cityId }, '选择生产',
+      return strategic(toast('war', '✕', `「${LEGEND_WONDERS[payload.legendId].wonderName}」被别人抢先建成`, `${cityName(view, payload.cityId)}的工程作废，退还 ${payload.refund} 金。${payload.trail ? `传说踪迹：这座城的下一座传说自带 ${payload.trail} 生产。` : ''}`, { kind: 'city', cityId: payload.cityId }, '选择生产',
         idle(payload.cityId) ? produced(payload.cityId) : decision()));
     case 'DiplomacyChanged': {
       const relation = payload.relation;
@@ -197,11 +201,11 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       return toast('growth', '✚', `随行的${content.species[payload.escortId].name}帮了新城一把`, ESCORT_BONUSES[payload.kind].label, { kind: 'city', cityId: payload.cityId }, '查看城市');
     case 'TradeRouteEstablished':
       if (payload.playerId !== me) return null;
-      return toast('production', '⇄', `商路开通：城市 ${payload.fromCityId} → 城市 ${payload.toCityId}`, '目的城 食物 +2、生产 +1，出发城 金币 +3。', { kind: 'city', cityId: payload.toCityId }, '查看城市');
+      return toast('production', '⇄', `商路开通：${cityName(view, payload.fromCityId)} → ${cityName(view, payload.toCityId)}`, '目的城 食物 +2、生产 +1，出发城 金币 +3。', { kind: 'city', cityId: payload.toCityId }, '查看城市');
     case 'TradeRouteLost': {
       if (payload.playerId !== me) return null;
       const kept = ownCity(payload.fromCityId) ? payload.fromCityId : ownCity(payload.toCityId) ? payload.toCityId : null;
-      return toast('war', '✕', `商路中断：城市 ${payload.fromCityId} ↔ 城市 ${payload.toCityId}`, '其中一座城市已经易主。', kept === null ? null : { kind: 'city', cityId: kept }, '查看城市',
+      return toast('war', '✕', `商路中断：${cityName(view, payload.fromCityId)} ↔ ${cityName(view, payload.toCityId)}`, '其中一座城市已经易主。', kept === null ? null : { kind: 'city', cityId: kept }, '查看城市',
         decision(undefined, `route:${payload.fromCityId}:${payload.toCityId}`));
     }
     case 'ObjectiveCompleted': {
@@ -223,7 +227,7 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       if (payload.playerId !== me) return null;
       const unit = view.recoveringUnits.find(item => item.id === payload.unitId);
       const name = unit?.kind === 'pokemon' ? content.species[unit.speciesId].name : memory.unitName?.(payload.unitId) ?? '己方宝可梦';
-      return toast('war', '✖', `${name}被击倒`, `回到城市 ${payload.cityId} 休养，${payload.roundsLeft} 轮后归队。`, { kind: 'city', cityId: payload.cityId }, '查看城市',
+      return toast('war', '✖', `${name}被击倒`, `回到${cityName(view, payload.cityId)}休养，${payload.roundsLeft} 轮后归队。`, { kind: 'city', cityId: payload.cityId }, '查看城市',
         decision({ kind: 'unit-recovered', unitId: payload.unitId }));
     }
     // v24 B: gym circuit and Elite Four (public events: only the viewer's own are notified).
@@ -254,7 +258,7 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
     }
     // v24 C: the own rival (these events reach only their target).
     case 'RivalAnnounced':
-      return toast('war', '!', `劲敌${view.expansion?.rivals?.name ?? ''}将在第 ${payload.round} 轮出现`, `目标：${view.economy.player.headquartersCityId === payload.cityId ? '首都' : `城市 ${payload.cityId}`}。地图上的红色“!”是它的登场地点。`,
+      return toast('war', '!', `劲敌${view.expansion?.rivals?.name ?? ''}将在第 ${payload.round} 轮出现`, `目标：${view.economy.player.headquartersCityId === payload.cityId ? `首都 ${cityName(view, payload.cityId)}` : cityName(view, payload.cityId)}。地图上的红色“!”是它的登场地点。`,
         { kind: 'city', cityId: payload.cityId }, '查看城市', decision(undefined, 'rival-warning'));
     case 'RivalArrived':
     {
@@ -265,7 +269,7 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
         tile !== null ? { kind: 'tile', tileIndex: tile } : { kind: 'screen', screen: 'world' }, seen ? '查看' : '定位', decision(undefined, 'rival-warning')));
     }
     case 'RivalStruckCity':
-      return toast('war', '⚔', `劲敌攻击城市 ${payload.cityId}`, `造成 ${payload.damage} 伤害，城防剩余 ${payload.cityHpAfter}（劲敌不会把城市打到 1 HP 以下）。`, { kind: 'city', cityId: payload.cityId }, '查看城市',
+      return toast('war', '⚔', `劲敌攻击${cityName(view, payload.cityId)}`, `造成 ${payload.damage} 伤害，城防剩余 ${payload.cityHpAfter}（劲敌不会把城市打到 1 HP 以下）。`, { kind: 'city', cityId: payload.cityId }, '查看城市',
         decision(undefined, `city-attacked:${payload.cityId}`));
     case 'RivalDefeated': {
       // v26: a serious duel's win offers the duel's replay (recorded just before, from the RivalDuel event).
@@ -322,15 +326,15 @@ function battleToast(payload: Extract<VisibleEvent['payload'], { type: 'BattleRe
   const attacker = view.units.find(unit => unit.id === payload.attackerId) ?? view.recoveringUnits.find(unit => unit.id === payload.attackerId);
   // U8: a city the viewer takes is a strategic event too.
   if (attacker?.ownerId === me) return payload.target.kind === 'city' && payload.capturedCity && view.economy.cities.some(city => city.id === payload.target.id)
-    ? strategic(toast('growth', '⚑', `攻占了城市 ${payload.target.id}！`, '它现在是你的城市：为它选择生产。', { kind: 'city', cityId: payload.target.id }, '查看城市', decision({ kind: 'city-queued', cityId: payload.target.id })))
+    ? strategic(toast('growth', '⚑', `攻占了${cityName(view, payload.target.id)}！`, '它现在是你的城市：为它选择生产。', { kind: 'city', cityId: payload.target.id }, '查看城市', decision({ kind: 'city-queued', cityId: payload.target.id })))
     : null;
   const by = attacker === undefined ? '敌方单位' : attacker.ownerId === null ? '野生宝可梦' : civName(view, attacker.ownerId);
   if (payload.target.kind === 'city') {
     const cityId = payload.target.id, ownsNow = view.economy.cities.some(city => city.id === cityId);
     if (!ownsNow && !memory.ownCityIds?.has(cityId)) return null;
-    if (payload.capturedCity && !ownsNow) return strategic(toast('war', '⚑', `城市 ${cityId} 被攻占！`, `${by}夺走了这座城市。`, null, undefined, decision(undefined, `city-lost:${cityId}`)));
+    if (payload.capturedCity && !ownsNow) return strategic(toast('war', '⚑', `${cityName(view, cityId)}被攻占！`, `${by}夺走了这座城市。`, null, undefined, decision(undefined, `city-lost:${cityId}`)));
     const hp = view.combat.cities[cityId]?.hp;
-    return toast('war', '⚔', `城市 ${cityId} 遭到攻击`, `${by}造成 ${payload.damage} 伤害${hp === undefined ? '' : `，城防剩余 ${hp}`}。`, { kind: 'city', cityId }, '查看城市',
+    return toast('war', '⚔', `${cityName(view, cityId)}遭到攻击`, `${by}造成 ${payload.damage} 伤害${hp === undefined ? '' : `，城防剩余 ${hp}`}。`, { kind: 'city', cityId }, '查看城市',
       decision(undefined, `city-attacked:${cityId}`));
   }
   const lost = (payload.knockdowns ?? []).find(record => record.target.ownerId === me && record.target.kind === 'logistics');

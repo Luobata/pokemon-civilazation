@@ -3,6 +3,9 @@
 // grievances fade each round. A declaration after a denouncement of 3+ rounds is formal (less grievance); reclaiming a lost city or
 // defending an ally is justified (least). War weariness grows with wars, losses and lost cities, fades in peace and costs satisfaction.
 import { hexToIndex } from './hex.ts';
+import type { Content } from '../content/units.ts';
+import { observeAgendas, resolveAgendaRound } from './leader-agendas.ts';
+import type { AgendaViewEntry } from './leader-agendas.ts';
 import type { Command, Diplomacy, EventPayload, GameState, PlayerView } from './model.ts';
 import { usesV28 } from './v28.ts';
 
@@ -26,6 +29,8 @@ export type GrievanceView = {
   /** Cities captured from you, by their current owner (for 夺回失城). */
   lostCities: Record<number, number>;
   weariness: number; wearinessPenalty: number;
+  /** v28 phase 3: each living AI/other leader's public agenda standing toward you. */
+  agendas?: Record<number, AgendaViewEntry>;
 };
 export type GrievanceAction = { type: 'Denounce'; targetPlayerId: number };
 export type GrievanceEvent =
@@ -148,8 +153,8 @@ export function recordGrievances(before: GameState, after: GameState, command: C
   return output;
 }
 
-/** Round end: grievances fade; weariness grows per war or fades in peace; its satisfaction cost. */
-export function resolveGrievanceRound(state: GameState): EventPayload[] {
+/** Round end: grievances fade; weariness grows per war or fades in peace; its satisfaction cost; periodic agenda nudges. */
+export function resolveGrievanceRound(state: GameState, content?: Content): EventPayload[] {
   const ledger = state.expansion?.grievances;
   if (!ledger) return [];
   for (const [pair, entry] of Object.entries(ledger.ledger)) {
@@ -168,11 +173,12 @@ export function resolveGrievanceRound(state: GameState): EventPayload[] {
     if (penalty && world) world.satisfaction = Math.max(0, world.satisfaction - penalty);
     if (penalty !== wearinessPenalty(before)) events.push({ type: 'WarWearinessChanged', playerId, weariness, penalty });
   }
+  resolveAgendaRound(state, content);
   return events;
 }
 
-/** The player's side of the ledger: what others hold against it and what it holds, public denouncements, its lost cities and weariness. */
-export function observeGrievances(state: GameState, playerId: number): GrievanceView | undefined {
+/** The player's side of the ledger: what others hold against it and what it holds, public denouncements, its lost cities, weariness and leader agendas. */
+export function observeGrievances(state: GameState, playerId: number, content?: Content): GrievanceView | undefined {
   const ledger = state.expansion?.grievances;
   if (!ledger) return undefined;
   const againstYou: Record<number, GrievanceEntry> = {}, yours: Record<number, GrievanceEntry> = {};
@@ -189,6 +195,7 @@ export function observeGrievances(state: GameState, playerId: number): Grievance
   }
   const weariness = ledger.weariness[playerId] ?? 0;
   return { againstYou, yours, lostCities, weariness, wearinessPenalty: wearinessPenalty(weariness),
+    agendas: observeAgendas(state, playerId, content),
     denounced: Object.entries(ledger.denounced).map(([pair, round]) => { const [actorId, targetId] = pair.split(':').map(Number); return { actorId, targetId, round }; })
       .sort((a, b) => a.actorId - b.actorId || a.targetId - b.targetId) };
 }

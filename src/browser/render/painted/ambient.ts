@@ -5,9 +5,11 @@
 // - Chimney & volcano smoke: pre-baked soft puffs rising lazily from cities (dark smoke + embers on damaged cities),
 //   volcano craters and power plant stacks.
 // Only runs when `frame.ambient` is supplied (绘卷 theme + 移动动画 on + prefers-reduced-motion off). Zero per-frame gradients.
+import { hexToIndex } from '../../../core/hex.ts';
+import { toWorld, worldToHex } from '../../camera.ts';
 import type { Camera, Point } from '../../camera.ts';
 import type { MapScene } from '../scene.ts';
-import { addHex, dab, makeCanvas, noise, stream } from './kit.ts';
+import { dab, makeCanvas, noise, stream } from './kit.ts';
 import { flagsFor, groundKind } from './terrain.ts';
 
 type PuffTone = 'hearth' | 'ash' | 'soot';
@@ -148,35 +150,26 @@ export function drawAmbientSky(a: AmbientArgs): void {
       }
     }
   }
-  // 2. Slowly drifting cloud shadows anchored in world space, clipped softly to visible tiles so unexplored paper stays untouched.
+  // 2. Slowly drifting cloud shadows anchored in world space; O(1) tile lookup per cloud (instead of clipping all visible hexes).
   if (!scene.lens) {
-    const visiblePath = new Path2D();
-    let anyVisible = false;
-    for (const copy of copies) for (const tile of scene.tiles) {
-      if (!tile.visible || !tile.biome) continue;
-      const p = copy.centers[tile.index];
-      if (!copy.onscreen(p)) continue;
-      addHex(visiblePath, p.x, p.y, radius * 1.02, squash);
-      anyVisible = true;
-    }
-    if (anyVisible) {
-      g.clip(visiblePath);
-      const cell = 420 * camera.zoom;
-      if (cell >= 60) {
-        const driftX = time * .011 * camera.zoom, driftY = time * .0038 * camera.zoom;
-        const col0 = Math.floor((-camera.x - driftX) / cell) - 1, col1 = Math.ceil((width - camera.x - driftX) / cell) + 1;
-        const row0 = Math.floor((-camera.y - driftY) / cell) - 1, row1 = Math.ceil((height - camera.y - driftY) / cell) + 1;
-        g.globalAlpha = night > .5 ? .11 : .18;
-        for (let row = row0; row <= row1; row++) for (let col = col0; col <= col1; col++) {
-          const h = Math.imul(col * 73856093 ^ row * 19349663 ^ scene.seed, 2654435761) >>> 0;
-          if ((h % 100) >= 58) continue;
-          const jx = ((h >>> 8) % 1000) / 1000, jy = ((h >>> 18) % 1000) / 1000;
-          const sx = camera.x + (col + jx) * cell + driftX, sy = camera.y + (row + jy) * cell + driftY;
-          const scale = (.75 + ((h >>> 4) % 10) * .065) * camera.zoom;
-          const sprite = cloudSprite(h % 3), cw = sprite.width * scale * 1.35, ch = sprite.height * scale * 1.35 * squash;
-          if (sx + cw < -40 || sx - cw > width + 40 || sy + ch < -40 || sy - ch > height + 40) continue;
-          g.drawImage(sprite, sx - cw / 2, sy - ch / 2, cw, ch);
-        }
+    const cell = 420 * camera.zoom;
+    if (cell >= 60) {
+      const driftX = time * .011 * camera.zoom, driftY = time * .0038 * camera.zoom;
+      const col0 = Math.floor((-camera.x - driftX) / cell) - 1, col1 = Math.ceil((width - camera.x - driftX) / cell) + 1;
+      const row0 = Math.floor((-camera.y - driftY) / cell) - 1, row1 = Math.ceil((height - camera.y - driftY) / cell) + 1;
+      g.globalAlpha = night > .5 ? .11 : .18;
+      for (let row = row0; row <= row1; row++) for (let col = col0; col <= col1; col++) {
+        const h = Math.imul(col * 73856093 ^ row * 19349663 ^ scene.seed, 2654435761) >>> 0;
+        if ((h % 100) >= 58) continue;
+        const jx = ((h >>> 8) % 1000) / 1000, jy = ((h >>> 18) % 1000) / 1000;
+        const sx = camera.x + (col + jx) * cell + driftX, sy = camera.y + (row + jy) * cell + driftY;
+        const scale = (.75 + ((h >>> 4) % 10) * .065) * camera.zoom;
+        const sprite = cloudSprite(h % 3), cw = sprite.width * scale * 1.35, ch = sprite.height * scale * 1.35 * squash;
+        if (sx + cw < -40 || sx - cw > width + 40 || sy + ch < -40 || sy - ch > height + 40) continue;
+        // Draw only when the cloud centre sits over a visible explored tile (keeps unexplored blank paper and fog chart clean).
+        const under = hexToIndex(worldToHex(toWorld({ x: sx, y: sy }, camera)), scene);
+        if (under === null || !scene.tiles[under]?.visible || !scene.tiles[under]?.biome) continue;
+        g.drawImage(sprite, sx - cw / 2, sy - ch / 2, cw, ch);
       }
     }
   }

@@ -55,6 +55,7 @@ export function expansionActionFields(content: Content = GAME_CONTENT): Record<E
   SetStance: { unitId: 'id', stance: ['fortify', 'alert', 'sleep', 'none'] },
   AppointGovernor: { governorId: ['earth', 'mind', 'tide', 'spark', 'sylvan'], cityId: 'id' }, PromoteGovernor: { governorId: ['earth', 'mind', 'tide', 'spark', 'sylvan'] },
   Denounce: { targetPlayerId: 'id' },
+  RenameCity: { cityId: 'id', name: 'string' },
   };
 }
 export const EXPANSION_ACTION_FIELDS: Record<ExpansionAction['type'], Fields> = expansionActionFields();

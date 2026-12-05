@@ -24,6 +24,7 @@ import { civOrYou } from './civ-names.ts';
 import { approachText, approachTile } from './world-goto.ts';
 import { maxRaidCardParts } from './max-raid-ui.ts';
 import { circuitPrizeFor } from '../core/contest-circuit.ts';
+import { cityName } from './city-names.ts';
 
 type Pokemon = Extract<MapUnit, { kind: 'pokemon' }>;
 const esc = escapeAttr;
@@ -123,12 +124,12 @@ export function depthWorldCards(view: PlayerView, content: Content = contentForV
       const parts = [rushable.length ? `加急 ${rushable.length} 城` : '', sinkOptions.training.length ? `特训 ${sinkOptions.training.length}` : '',
         sinkOptions.tms.length ? `学习器 ${sinkOptions.tms.length}` : '', sinkOptions.balls ? '买球' : ''].filter(Boolean);
       cards.push({ id: 'goldSink', title: '金币可以花', art: { icon: first ? 'rush' : trainee ? 'training' : sinkOptions.tms.length ? 'tm' : 'pokeBall' }, status: `金币 ${player.gold} · ${parts.join(' · ')}`,
-        tip: `${rushable.length ? `加急采购：当前生产项剩余生产 × ${lateTuning(content).rushBuildingGold} 金（建筑）/ × ${lateTuning(content).rushUnitGold} 金（宝可梦、职能单位），本轮末完成；每城每轮 1 次。\n${rushable.map(item => `城市 ${item.city.id}：${quoteText(item.quote)}`).join('\n')}\n` : ''}`
+        tip: `${rushable.length ? `加急采购：当前生产项剩余生产 × ${lateTuning(content).rushBuildingGold} 金（建筑）/ × ${lateTuning(content).rushUnitGold} 金（宝可梦、职能单位），本轮末完成；每城每轮 1 次。\n${rushable.map(item => `${cityName(view, item.city.id)}：${quoteText(item.quote)}`).join('\n')}\n` : ''}`
           + `${sinkOptions.training.length ? `特训（${lateTuning(content).trainingGold} 金 → +${lateTuning(content).trainingXp} 经验）：${sinkOptions.training.map(unit => `${unitDefinition(unit, content).name}#${unit.id}`).join('、')}。\n` : '特训：宝可梦要站在有宝可梦中心的己方城市里或旁边。\n'}`
           + `${sinkOptions.tms.length ? `招式学习器：${sinkOptions.tms.map(item => `${unitDefinition(item.unit, content).name}#${item.unit.id}（${item.types.map(type => TYPE_NAMES[type]).join('、')}）`).join('、')}。\n` : ''}`
           + `${sinkOptions.balls ? '精灵球：城市面板「物资采购」。\n' : ''}选中宝可梦或城市（物资采购）即可使用；世界页「训练与学习器」列出全部。`,
         urgency: player.gold >= 500 ? 1 : 3, distance: null,
-        ...(first ? { tileIndex: hexToIndex(first.city.position, view.map) ?? undefined, action: { label: `加急城市 ${first.city.id}`, command: { type: 'RushProduction', cityId: first.city.id } as Command['action'], available: true } }
+        ...(first ? { tileIndex: hexToIndex(first.city.position, view.map) ?? undefined, action: { label: `加急 ${cityName(view, first.city.id)}`, command: { type: 'RushProduction', cityId: first.city.id } as Command['action'], available: true } }
           : trainee ? { unitId: trainee.id, action: { label: `特训 ${unitDefinition(trainee, content).name}`, command: { type: 'SpecialTraining', unitId: trainee.id } as Command['action'], available: true } }
           : sinkOptions.tms[0] ? { unitId: sinkOptions.tms[0].unit.id } : {}) });
     }

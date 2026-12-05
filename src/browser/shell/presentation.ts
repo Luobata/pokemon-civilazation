@@ -38,6 +38,7 @@ import { HEX_RADIUS } from '../camera.ts';
 import type { Camera } from '../camera.ts';
 import { challengeCardResult, closeChallengeCard } from '../challenge-card.ts';
 import { cityProjectResultText } from '../city-projects-ui.ts';
+import { cityName } from '../city-names.ts';
 import { bigEventTiles, bigEventTrack } from '../event-tracks.ts';
 import { leagueActivityText, showLatestLeagueSeason } from '../league-card.ts';
 import { legendTitle } from '../legend-panel.ts';
@@ -86,7 +87,7 @@ export function battleSides(payload: BattlePayload, view: PlayerView, known: Rea
   const targetLabel = payload.target.kind === 'unit' ? unitLabel(payload.target.id) : (() => {
     const city = view.cities.find(candidate => candidate.id === payload.target.id);
     if (!city) return '未知城市';
-    return city.ownerId === null ? `中立营地 ${city.id}` : `文明 ${city.ownerId + 1} 的 城市 ${city.id}`;
+    return city.ownerId === null ? `中立营地 ${cityName(view, city.id, null)}` : `文明 ${city.ownerId + 1} 的 ${cityName(view, city.id, city.ownerId)}`;
   })();
   return { attacker: unitLabel(payload.attackerId), target: targetLabel };
 }
@@ -299,7 +300,8 @@ export class PresentationController {
       case 'Captured': return `文明 ${payload.playerId + 1} 捕捉${payload.success ? '成功' : '失败'}`;
       case 'Evolved': return `文明 ${payload.playerId + 1} 进化为${speciesDisplay(payload.speciesId).name}`;
       case 'DiplomacyChanged': return `文明 ${payload.relation.a + 1}/${payload.relation.b + 1}：${payload.relation.status === 'war' ? '战争' : '和平'}${payload.relation.proposal ? '，停战待回应' : ''}`;
-      case 'CityFounded': return `文明 ${payload.playerId + 1} 建立城市 ${payload.cityId}`;
+      case 'CityFounded': return `文明 ${payload.playerId + 1} 建立城市「${cityName(view, payload.cityId, payload.playerId)}」`;
+      case 'CityRenamed': return `文明 ${payload.playerId + 1} 将城市改名为「${payload.name}」`;
       case 'UnitTrained': return `文明 ${payload.playerId + 1} 训练单位`;
       case 'CivilizationEliminated': return `文明 ${payload.eliminatedPlayerId + 1} 出局`;
       case 'GameEnded': return '对局结束';
@@ -307,7 +309,7 @@ export class PresentationController {
       case 'WarDeclaredWithCause': return `文明 ${payload.playerId + 1} 以「${CASUS_BELLI_NAMES[payload.cause]}」宣战（不满 +${payload.grievance}）`;
       case 'WearyTruce': return `文明 ${payload.playerIds[0] + 1} 与文明 ${payload.playerIds[1] + 1} 厌战停战，第 ${payload.untilRound} 轮前不能再宣战`;
       case 'WarWearinessChanged': return payload.penalty ? `厌战 ${payload.weariness}：满意度每轮 −${payload.penalty}` : `厌战 ${payload.weariness}：不再扣满意度`;
-      case 'GovernorAppointed': return `${GOVERNORS[payload.governorId].name}前往城市 ${payload.cityId}（第 ${payload.arrivalRound} 轮到任）`;
+      case 'GovernorAppointed': return `${GOVERNORS[payload.governorId].name}前往${cityName(view, payload.cityId)}（第 ${payload.arrivalRound} 轮到任）`;
       case 'GovernorPromoted': return `${GOVERNORS[payload.governorId].name}升到 ${payload.level} 级`;
       case 'DisasterWarned': return `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`;
       case 'DisasterStruck': return `${DISASTER_NAMES[payload.kind]}：改良受损 ${payload.damagedImprovements} 处，单位受伤 ${payload.hurtUnitIds.length} 只`;
@@ -318,12 +320,12 @@ export class PresentationController {
       case 'WeatherSummoned': return `文明 ${payload.playerId + 1} 召唤了${WEATHERS[payload.weather].name}`;
       case 'EraAbilityUsed': return `文明 ${payload.playerId + 1} 发动${ERA_ABILITIES[payload.ability].name}${payload.typeId ? `（${TYPE_NAMES[payload.typeId]}）` : ''}`;
       case 'FaithFounded': return `文明 ${payload.playerId + 1} 创立${LEGENDS[payload.legend].name}信仰`;
-      case 'CityConverted': return `城市 ${payload.cityId} 改宗${LEGENDS[payload.legend].name}信仰`;
-      case 'ContestHallBuilt': return `城市 ${payload.cityId} 建成华丽大赛馆`;
+      case 'CityConverted': return `${cityName(view, payload.cityId)}改宗${LEGENDS[payload.legend].name}信仰`;
+      case 'ContestHallBuilt': return `${cityName(view, payload.cityId)}建成华丽大赛馆`;
       case 'ContestHeld': return `文明 ${payload.playerId + 1} 举办华丽大赛，人气 +${payload.appeal}`;
       case 'BerryGifted': return `文明 ${payload.playerId + 1} 赠送${RARE_BERRIES[payload.berry].name}给文明 ${payload.targetPlayerId + 1}`;
-      case 'CityDefected': return `城市 ${payload.cityId} 羁绊耗尽，脱离文明 ${payload.playerId + 1} 成为中立营地`;
-      case 'GymBuilt': return `城市 ${payload.cityId} 建成${ESSENCES[payload.essence].name}道馆`;
+      case 'CityDefected': return `${cityName(view, payload.cityId, payload.playerId)}羁绊耗尽，脱离文明 ${payload.playerId + 1} 成为中立营地`;
+      case 'GymBuilt': return `${cityName(view, payload.cityId)}建成${ESSENCES[payload.essence].name}道馆`;
       case 'CharterAdopted': return `文明 ${payload.playerId + 1} 确立规章「${CHARTERS[payload.charterId].name}」`;
       case 'UnitPromoted': {
         const unit = view.units.find(item => item.id === payload.unitId);
@@ -331,8 +333,8 @@ export class PresentationController {
       }
       case 'LegendClueFound': return payload.playerId === view.playerId ? `发现传说线索：${legendTitle(payload.legendId)}（剧情第一章，打开「传说」查看）` : '';
       case 'LegendWonderCompleted': return payload.playerId === view.playerId ? `★ 建成传说奇观：${legendTitle(payload.legendId)}` : `文明 ${payload.playerId + 1} 建成了传说奇观：${legendTitle(payload.legendId)}`;
-      case 'LegendWonderLost': return payload.playerId === view.playerId ? `${legendTitle(payload.legendId)} 已被他人建成，城市 ${payload.cityId} 的工程作废，退还 ${payload.refund} 金${payload.trail ? `，传说踪迹 ${payload.trail} 生产留给下一座传说` : ''}` : '';
-      case 'CityProjectCompleted': return payload.playerId === view.playerId ? `城市 ${payload.cityId} 完成计划「${CITY_PROJECT_INFO[payload.projectId].name}」（第 ${payload.nth} 次）：${cityProjectResultText(payload, contentForView(view))}` : '';
+      case 'LegendWonderLost': return payload.playerId === view.playerId ? `${legendTitle(payload.legendId)} 已被他人建成，${cityName(view, payload.cityId)}的工程作废，退还 ${payload.refund} 金${payload.trail ? `，传说踪迹 ${payload.trail} 生产留给下一座传说` : ''}` : '';
+      case 'CityProjectCompleted': return payload.playerId === view.playerId ? `${cityName(view, payload.cityId)}完成计划「${CITY_PROJECT_INFO[payload.projectId].name}」（第 ${payload.nth} 次）：${cityProjectResultText(payload, contentForView(view))}` : '';
       case 'EraAgeBegan': return payload.playerId === view.playerId ? `进入${payload.heroic ? '英雄时代' : ERA_AGES[payload.age].name}（上个世代 ${payload.previousScore} 分 / ${payload.previousRounds} 轮）${payload.dedicationPicks ? `，选择 ${payload.dedicationPicks} 张时代献礼` : ''}` : '';
       case 'DedicationChosen': return `时代献礼：${payload.dedicationIds.map(id => DEDICATIONS[id].name).join('、')}`;
       case 'GovernmentChanged': return `采用体制「${GOVERNMENTS[payload.governmentId].name}」${payload.goldCost ? `（${payload.goldCost} 金）` : ''}${payload.droppedPolicies.length ? `，取下方针：${payload.droppedPolicies.map(id => POLICIES[id].name).join('、')}` : ''}`;

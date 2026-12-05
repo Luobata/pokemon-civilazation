@@ -129,7 +129,7 @@ test('neutral camp has a visible map marker and read-only information panel', as
   expect(city.ownerId).toBeNull();
   await page.locator('#fit').click();
   await clickHex(page, city.position);
-  await expect(page.locator('#neutral-city')).toContainText(`中立营地 ${cityId}`);
+  await expect(page.locator('#neutral-city')).toContainText('中立营地');
   await expect(page.locator('#neutral-city')).toContainText(`HP ${city.hp}`);
   await page.screenshot({ path: `${reports}/m4ui-neutral.png`, fullPage: true });
 });

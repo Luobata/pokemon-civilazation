@@ -14,6 +14,7 @@ import { renderEconomyPanel } from './economy-panel.ts';
 import { renderExpansionPanel } from './expansion-panel.ts';
 import { renderResearchPanel, resetResearchPanel } from './research-panel.ts';
 import { renderUnitPanel } from './unit-panel.ts';
+import { cityName } from './city-names.ts';
 import { actionTargets } from './action-targets.ts';
 import { districtSites, previewDistrict } from '../core/districts.ts';
 import { constructionNotice, districtPreviewMarkup } from './district-panel.ts';
@@ -162,9 +163,9 @@ function renderTargets(): void {
   const ownUnits = currentView.units.filter(unit => unit.ownerId === currentView.playerId);
   const others = currentView.units.filter(unit => unit.ownerId !== currentView.playerId);
   for (const unit of ownUnits) targetList.append(new Option(`己方单位 ${unit.id}`, `unit:${unit.id}`, false, unit.id === ui.selected));
-  for (const city of currentView.economy.cities) targetList.append(new Option(`己方城市 ${city.id}`, `city:${city.id}`, false, city.id === ui.selectedCity));
+  for (const city of currentView.economy.cities) targetList.append(new Option(`己方 ${cityName(currentView, city.id)}`, `city:${city.id}`, false, city.id === ui.selectedCity));
   for (const unit of others) targetList.append(new Option(`可见单位 ${unit.id}${unit.ownerId === null ? ' · 野生' : ` · 文明${unit.ownerId + 1}`}`, `unit:${unit.id}`));
-  for (const city of currentView.cities) if (city.ownerId !== currentView.playerId) targetList.append(new Option(`可见城市 ${city.id}`, `city:${city.id}`));
+  for (const city of currentView.cities) if (city.ownerId !== currentView.playerId) targetList.append(new Option(`可见 ${cityName(currentView, city.id, city.ownerId)}`, `city:${city.id}`));
 }
 
 function render(): void {
@@ -194,7 +195,7 @@ function render(): void {
   const unit = currentView.units.find(candidate => candidate.id === ui.selected && candidate.ownerId === currentView.playerId);
   const city = currentView.economy.cities.find(candidate => candidate.id === ui.selectedCity);
   selectionInfo.textContent = unit ? `己方单位 #${unit.id} · ${unit.kind === 'pokemon' ? unit.speciesId : '开拓队'} · HP ${unit.hp} · 行动 ${unit.actionLeft}`
-    : city ? `己方城市 #${city.id} · 人口 ${city.population} · HP ${city.hp}`
+    : city ? `${cityName(currentView, city.id)} · 人口 ${city.population} · HP ${city.hp}`
     : '点击地图选择己方单位或城市；常规操作面板会随选择更新。';
   document.querySelector<HTMLButtonElement>('#end-turn')!.disabled = disabled;
   document.querySelector<HTMLButtonElement>('#send-action')!.disabled = disabled;

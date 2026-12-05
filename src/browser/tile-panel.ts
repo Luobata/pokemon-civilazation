@@ -4,6 +4,7 @@ import type { TargetPreview } from './target-preview.ts';
 import { describeTile } from './tile-info.ts';
 import { tileCoords, tileCoordsLabel } from './tile-coords.ts';
 import type { TileEntity } from './tile-info.ts';
+import { cityName } from './city-names.ts';
 
 const esc = (text: string | number) => String(text).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!);
 const TONE_LABEL = { own: '己方', peace: '和平', enemy: '敌对', neutral: '中立', wild: '野生', info: '' } as const;
@@ -59,7 +60,7 @@ export function renderTilePanel(view: PlayerView, index: number | null, options:
     </article>`;
   root.innerHTML = `${head}
     <div class="tile-body">
-      <p class="tile-territory tone-${info.territory.tone}">${esc(info.territory.text)}${info.workedBy !== null ? ` · 城市 ${info.workedBy} 正在耕作` : ''}</p>
+      <p class="tile-territory tone-${info.territory.tone}">${esc(info.territory.text)}${info.workedBy !== null ? ` · ${esc(cityName(view, info.workedBy))} 正在耕作` : ''}</p>
       ${info.entities.map(entity).join('')}
       <section class="tile-terrain" aria-label="地形">
         <p class="section-label">耕作这一格</p>${yields}

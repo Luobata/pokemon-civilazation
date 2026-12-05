@@ -129,6 +129,27 @@
 - **领袖议程**（v28，来自第 3 批）：每位领袖一个公开议程（例如大木看重图鉴进度、渡看重龙系部队），满足或违背它会改变这位领袖 AI 对你的不满值；外交面板和会面场景里显示。数值从小开始，不做平衡。
 - **编年史**：记录本局的重要时刻（建城、首次接触、首战、奇观、灾害、时代更替、失城和夺回），每条配一张小插画（程序化的绘卷小场景，复用地图素材）。时代更替时弹出本时代回顾；对局结束时显示整局时间线。只读事件，不改规则。
 
+### 阶段 3 执行记录（2026-12-05，分支 `feat/art-gameplay`）
+
+**状态：已完成。** 城市默认名与编年史为纯客户端呈现（覆盖 v27 / v28），不改动 v27 状态与事件；城市改名、领袖议程与外交会面场景严格挂在 v28（`usesV28`）下。
+
+- **城市名字与 v28 改名（G1，`src/content/city-names.ts`、`src/core/city-names.ts`、`src/browser/city-names.ts`）**：
+  - 9 位领袖各配 20 个原创中式地名（不含任何现成作品城镇名），另有 20 个通用兜底地名与 16 个中立营地名；超出 20 城时自动按「新 / 东 / 西 / 南 / 北 / 上 / 下 / 远」前缀派生。
+  - 纯函数按（领袖、首都为 0、其余己方/已知城按 id 升序序号）派生，不写入 v27 对局状态；地图横幅（含记忆城市）、城市面板、下拉选单、回合按钮、商路与城市网络、通知、动态日志、地块面板、战损预览、奇观卡片、劲敌预告与联机页全部替换「城市 N」为地名。
+  - v28 新增 `RenameCity` 命令（1–16 字符非空校验，支持重放）与迷雾安全的 `observeCityNames` / `CityRenamed` 投影（仅暴露己方、视野内或曾见过的城市名，不泄漏迷雾中敌城）；城市面板标题旁提供内联「改名」入口。
+- **领袖议程与外交会面场景（G3，`src/content/leader-agendas.ts`、`src/core/leader-agendas.ts`、`src/content/diplomacy-dialogue.ts`、`src/browser/diplomacy-scene.ts`、`diplomacy-panel.ts`）**：
+  - 9 位领袖各有 1 项公开议程（如大木「万物谱录」、渡「龙翼威仪」、君莎「城邦秩序」、乔伊「安居乐业」、小刚「筑城拓土」、小霞「碧海扬帆」、大吾「奇石珍藏」、小椿「灯塔商道」、坂木「强权版图」）；v28 自第 10 轮起每 5 轮纯确定性检视一次（零 RNG 消耗），违背令该 AI 领袖对你不满 +3、满足则缓和 3 点。外交面板直接展示每家议程与实时评估。
+  - 9 位领袖 × 5 种场合（初次会面、宣战、谴责、停战、结盟）× 每种 3 句原创台词（共 135 句），结合关系、不满与议程状态呈现「友好（和）/ 冷淡（冷）/ 愤怒（怒）」三档视觉氛围与立绘滤镜；仅在 v28 实时对局触发（读档、重放不弹窗），可在游戏菜单「v28 外交会面场景」勾选开关并持久化到 `localStorage`。
+- **带插画的编年史（G4，`src/browser/chronicle-art.ts`、`src/browser/chronicle.ts`、`outcome-panel.ts`）**：
+  - 只读 `PlayerView` 与 `VisibleEvent[]` 记录 8 类时刻（建城、初逢、首战、奇观、天灾、世代更替、失城、光复），每类使用离屏 Canvas 程序化绘制并缓存绘卷羊皮纸小插画与印章。
+  - 在「动态」屏顶部展示「文明编年史」；实时进入新世代时弹出本世代回顾卡（`#era-review`）；对局结束弹窗（`#gameover-dialog`）底部嵌入整局编年史时间线。
+- **顺带优化（延续阶段 2 帧预算记录）**：
+  - `src/browser/render/painted/ambient.ts` 将云影裁剪从每帧构造全图 1040 格 `Path2D` 改为按云心坐标 O(1) 判定可见格；在 `performance.spec.ts` 的 1040 格上帝视角 `@2× DPR` 压测中，绘卷 `cachedAmbient` 从 p50 19.7 ms 降至 **p50 7.0 ms / p95 8.1 ms / max 8.9 ms**（仅比 `cachedStill` p50 6.8 ms 多 0.2 ms）。
+- **测试、截图与门禁**：
+  - 新增 `tests/core/phase3-world.test.ts` 与 `tests/browser/phase3-character.spec.ts`，全部新模块与 spec 已登记至 `tools/test-plan-map.ts`（`test-plan.test.ts` 24/24 通过）；同步更新 8 处断言「城市 N」的旧浏览器测试。
+  - 绘卷 1920×1080 截图存于 `.claude/tmp-shots/art-gameplay/phase3/`（`1-map-named-cities.png`、`2-diplomacy-agendas.png`、`3-meeting-friendly.png`、`4-meeting-cold.png`、`5-meeting-angry.png`、`6-chronicle-log.png`、`7-era-review.png`）。
+  - `npm run check -- --pw-workers 3 --smoke-workers 4` 通过（v27 smoke 逐字节一致，v28 smoke 0 非法命令）。
+
 ## 6. 阶段 4：第 2 批里的两项（G5，v28）
 
 - **巢穴成长**：巢穴会派侦察、在附近建新巢、长大后刷出更强的暴走宝可梦；巢穴插画分 3 档。清掉巢穴有奖励。AI 会清附近的巢。

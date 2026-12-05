@@ -25,7 +25,7 @@ test('P0-5: the end-turn button leads through pending items and only then reads 
   await page.locator('[data-charter="gymCode"]').click();
   await closeScreen(page);
 
-  await expect(endTurn(page)).toHaveText(/^城市 \d+ 需要生产 ›$/);
+  await expect(endTurn(page)).toHaveText(/^.+ 需要生产 ›$/);
   await endTurn(page).click();
   await page.locator('[data-production-option]:not([disabled])').first().click();
 

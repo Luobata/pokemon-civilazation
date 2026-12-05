@@ -29,6 +29,7 @@ import { maxCityHp, workRadius } from '../../core/city.ts';
 import { maxUnitHp } from '../../core/unit.ts';
 import { hexToWorld, mapTilt } from '../camera.ts';
 import type { Point } from '../camera.ts';
+import { cityBannerName } from '../city-names.ts';
 import { tileYieldReader } from '../tile-yields.ts';
 import type { SceneTerrain } from './terrain-features.ts';
 import { ESSENCES } from '../../content/essences.ts';
@@ -291,7 +292,7 @@ export function buildScene(input: MapRenderInput): MapScene {
     const damage = liveHp !== undefined && liveHp < ownMax ? Math.min(1, Math.max(0, (ownMax - liveHp) / Math.max(1, ownMax))) : 0;
     return { id: city.id, index, ownerId: city.ownerId, selected: city.id === input.selectedCity,
       buildings: (own?.buildingIds ?? []).filter(id => id !== 'headquarters'),
-      name: city.ownerId === null ? `中立 · 城市 ${city.id}` : `城市 ${city.id}`,
+      name: cityBannerName(view, city.id, city.ownerId),
       capital: city.headquartersOf !== undefined && city.headquartersOf !== null,
       era: cityEra(index, Boolean(own)),
       ...(damage > 0 ? { damage } : {}),
@@ -368,7 +369,7 @@ export function buildScene(input: MapRenderInput): MapScene {
     ghosts.push({ index: item.index, unit: { ...item.unit, id: item.unitId, ownerId: item.ownerId }, round: item.round });
   }
   const remembered = rememberedCities(view).map(city => ({ id: city.cityId, index: city.index, ownerId: city.ownerId, selected: false, buildings: [],
-    name: city.ownerId === null ? `中立 · 城市 ${city.cityId}` : `城市 ${city.cityId}`, capital: city.capital, era: roundEra(city.round), round: city.round }));
+    name: cityBannerName(view, city.cityId, city.ownerId), capital: city.capital, era: roundEra(city.round), round: city.round }));
 
   const overlay = input.debugOverlay ?? 'none';
   const debug: MapScene['debug'] = { overlay, labels: [], vision: [] };

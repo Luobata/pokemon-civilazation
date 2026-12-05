@@ -34,6 +34,9 @@ import { loadPokemonSprites } from './sprites.ts';
 import { closeScreen, installScreens, onScreenChange, openScreen, revealPanel } from './screens.ts';
 import { clientTurnEnded, initialClientMode, installClient, saveFileViaShell, syncClient } from './shell/client.ts';
 import { renderDiplomacyPanel, hasPendingPeace } from './diplomacy-panel.ts';
+import { DiplomacySceneController, diplomacyScenesEnabled, setDiplomacyScenesEnabled } from './diplomacy-scene.ts';
+import { ChronicleLog } from './chronicle.ts';
+import { cityName, rememberCityNames } from './city-names.ts';
 import { renderOutcome } from './outcome-panel.ts';
 import { renderNeutralPanel } from './neutral-panel.ts';
 import type { AiPersonality, Command, DisasterFrequency, GameSetup, PlayerView, VisibleEvent } from '../core/model.ts';
@@ -221,6 +224,8 @@ const minimap = createMinimap(mapCorner, FACTIONS, world => {
 });
 
 const reviewedUnits = new ReviewedUnits();
+export const diplomacyScene = new DiplomacySceneController(() => { if (session) requestFrame(); });
+export const chronicle = new ChronicleLog();
 let countdownRound = -1;
 let turnState: TurnStep | null = null;
 // Phones start with the opening goals folded into a chip: the map is small enough already.
@@ -364,7 +369,7 @@ function controls() {
     ? previewDistrict(view, ui.districtPlacement.cityId, ui.districtPlacement.kind, ui.districtPlacement.tileIndex) : null;
   selection.textContent = unit && ui.inspectedTile !== null ? `${unitDefinition(unit, CONTENT).name} → ${tileSummary(describeTile(view, ui.inspectedTile))} · 右侧可直接攻击或捕捉`
     : unit ? `${unitDefinition(unit, CONTENT).name} · 行动点 ${unit.actionLeft} · ${goToOrders.has(unit.id) ? `路标${goToEta(view, unit.id)}` : unit.actionLeft ? '点击高亮格直接移动，右键远处的格子设路标' : '本回合已行动'}`
-    : ui.selectedCity !== null ? `已选城市 ${ui.selectedCity} · 在城市面板建造、训练或采购`
+    : ui.selectedCity !== null ? `已选 ${cityName(view, ui.selectedCity)} · 在城市面板建造、训练或采购`
     : ui.inspectedTile !== null ? `查看：${tileSummary(describeTile(view, ui.inspectedTile))}`
     : '点选城市管理生产，点选单位执行行动，点任意地块查看详情；拖动地图平移，滚轮缩放。';
   actionNotice.textContent = ui.notice || (pendingPeace ? '请先回应停战提议。' : ui.districtPlacement ? '设施区选址：点击格子预览，再确认入队。Esc 取消。' : ui.actionMode === 'attack' ? (targets.length ? `攻击模式：${targets.length} 个可攻击目标（红色虚线）。点目标看战斗预览，再点一次即攻击。Esc 取消。` : '攻击模式：射程内没有可攻击的目标（和平中的文明不能攻击）。Esc 取消。')
@@ -427,7 +432,10 @@ function controls() {
   renderResearchPanel(view, issue, disabled);
   renderNeutralPanel(view, ui.neutralCity, issue, disabled);
   renderDiplomacyPanel(view, busy() || ended, issue);
-  renderOutcome(view, newGame);
+  rememberCityNames(view);
+  chronicle.renderLogPanel();
+  chronicle.renderEraReview(() => { controls(); requestFrame(); });
+  renderOutcome(view, newGame, chronicle.timelineMarkup(chronicle.entries(), true));
   renderLeagueResult(view, openReplay);
   renderBattleLog(view, openReplay);
   renderBallStock(view, openBallShop);
@@ -549,6 +557,8 @@ function issue(action: Command['action'], successNotice?: string) {
   const view = currentView();
   if (busy() || view.outcome) return;
   if (action.type !== 'RespondPeace' && hasPendingPeace(view)) { ui.notice = '请先接受或拒绝停战提议。'; controls(); return; }
+  rememberCityNames(view);
+  const queueStart = session.presentationQueue.length;
   rememberChallenge(view, action);
   const result = session.issue(action);
   if (!result.ok && isPreviewedChallenge(action)) challengeCardResult(view, null);
@@ -572,8 +582,14 @@ function issue(action: Command['action'], successNotice?: string) {
       startQueuedResearch();
       clientTurnEnded();
     }
-    applyCommandStateEffects(ui, action, currentView());
-    if (action.type === 'FoundCity') ui.notice = `城市 ${ui.selectedCity} 已建立。现在可以建造建筑或训练新的单位。`;
+    const afterView = currentView();
+    const newEvents = session.presentationQueue.slice(queueStart);
+    rememberCityNames(afterView);
+    chronicle.observe(view, afterView, newEvents, { live: true });
+    diplomacyScene.observe(view, afterView, newEvents);
+    applyCommandStateEffects(ui, action, afterView);
+    if (action.type === 'FoundCity' && ui.selectedCity !== null) ui.notice = `${cityName(afterView, ui.selectedCity)} 已建立。现在可以建造建筑或训练新的单位。`;
+    if (action.type === 'RenameCity') ui.notice = `已将城市改名为「${cityName(afterView, action.cityId)}」。`;
     advanceToNextUnit(action);
   }
   controls(); requestFrame();
@@ -621,7 +637,7 @@ function confirmDistrictPlacement() {
     if (result.dropPlacement) { cancelDistrictPlacement(); return; }
     ui.notice = result.reason; controls(); return;
   }
-  issue(result.action, `设施区已加入城市 ${result.cityId} 队列；格子已预订。`);
+  issue(result.action, `设施区已加入${cityName(currentView(), result.cityId)}队列；格子已预订。`);
 }
 
 /** `?gameplay=` wins (tests, links); otherwise the new-game menu's 玩法版本 (default v27; v28 is the opt-in rules set). */
@@ -711,7 +727,7 @@ function frame(now: number) {
   const full = fullFrameNeeded;
   fullFrameNeeded = false;
   // Phase 2 (A6): animated 绘卷 map — active only in painted theme with 移动动画 checked, reduced-motion off and the map visible.
-  const screenOpen = !document.querySelector<HTMLElement>('#screen-host')!.hidden;
+  const screenOpen = !document.querySelector<HTMLElement>('#screen-host')!.hidden || diplomacyScene.isOpen() || chronicle.hasEraReview();
   const ambientOn = theme === 'painted' && animate.checked && !presentation.reducedMotion() && !document.hidden && !screenOpen;
   if (!full && !presentation.isBusy()) {
     // Canvas-only tick (ambient clock, newly loaded sprites/SVG art): repaint without calling presentation.afterFrame() / controls().
@@ -856,6 +872,10 @@ function newGame() {
     ui.deferredFocus = null; ui.frameDurations.length = 0;
     rail.clear(); countdownRound = -1; reviewedUnits.clear();
     presentation.reset(true); resetGoTo();
+    const freshView = currentView();
+    rememberCityNames(freshView);
+    diplomacyScene.reset(freshView);
+    chronicle.reset(freshView);
     sequence.value = '0';
     canvas.hidden = false;
     fitKnown();
@@ -1042,9 +1062,14 @@ document.querySelector('#fit-known')!.addEventListener('click', () => { if (sess
   toggle.addEventListener('click', () => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { /* refused by the browser */ }); });
   document.addEventListener('fullscreenchange', () => { toggle.textContent = document.fullscreenElement ? '退出全屏' : '全屏'; toggle.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement))); });
 }
-/** The map is behind something modal: a screen, a native dialog, the battle replay, the lineup picker or a wonder's story card. */
+/** The map is behind something modal: a screen, a native dialog, the battle replay, the lineup picker, diplomacy scene, era review or a wonder's story card. */
 const mapBlocked = () => !session || !document.querySelector<HTMLElement>('#screen-host')!.hidden
-  || Boolean(document.querySelector('dialog[open], #battle-viewer, #lineup-picker:not([hidden]), .legend-arrival'));
+  || Boolean(document.querySelector('dialog[open], #battle-viewer, #lineup-picker:not([hidden]), .legend-arrival, #diplomacy-meeting, #era-review'));
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  if (diplomacyScene.isOpen()) { event.stopImmediatePropagation(); event.preventDefault(); diplomacyScene.dismiss(); return; }
+  if (chronicle.hasEraReview()) { event.stopImmediatePropagation(); event.preventDefault(); chronicle.dismissEraReview(); controls(); requestFrame(); }
+}, true);
 installCameraPan({ camera, isBlocked: mapBlocked, onPan: () => { ui.deferredFocus = null; tooltip.hide(); requestFrame(); } });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Home' || event.ctrlKey || event.metaKey || event.altKey || mapBlocked()) return;
@@ -1063,13 +1088,22 @@ document.querySelector('#replay')!.addEventListener('click', () => {
     driver.replayTo(Number(sequence.value));
     clearSelectionState(ui); ui.deferredFocus = null;
     presentation.clearMemories(); presentation.reset(false); resetGoTo();
+    const replayedView = currentView();
+    rememberCityNames(replayedView);
+    diplomacyScene.reset(replayedView);
+    chronicle.reset(replayedView);
     skip();
   } catch (error) { ui.notice = error instanceof Error ? error.message : String(error); controls(); }
 });
 document.querySelector('#resume')!.addEventListener('click', () => {
   if (transitionBlocked()) return;
   driver.resumeFromReplay(); resetGoTo(); clearSelectionState(ui); ui.deferredFocus = null;
-  presentation.clearMemories(); controls(); requestFrame();
+  presentation.clearMemories();
+  const resumedView = currentView();
+  rememberCityNames(resumedView);
+  diplomacyScene.reset(resumedView);
+  chronicle.reset(resumedView);
+  controls(); requestFrame();
 });
 
 const saveKey = 'pokemon-civilization-save';
@@ -1081,6 +1115,10 @@ function load(text: string) {
   ui.deferredFocus = null; ui.frameDurations.length = 0; ui.notice = '读档完成';
   rail.clear(); countdownRound = -1; reviewedUnits.clear();
   presentation.reset(true); resetGoTo();
+  const loadedView = currentView();
+  rememberCityNames(loadedView);
+  diplomacyScene.reset(loadedView);
+  chronicle.reset(loadedView);
   fitKnown();
   // The explored-land framing keeps the selected city in view; centre on it only when it fell outside (a very wide empire).
   const focusCity = currentView().economy.cities.find(city => city.id === ui.selectedCity);
@@ -1140,6 +1178,11 @@ document.querySelector<HTMLElement>('#audio-settings-root')!.innerHTML = audioSe
     try { localStorage.setItem(RENDER_MODE_KEY, mode); } catch { /* private mode */ }
     renderer.setMode(mode);
     if (session) fit();
+  });
+  document.querySelector('#render-settings')!.insertAdjacentHTML('afterend', `<fieldset class="audio-settings scene-settings" id="scene-settings"><legend>会面场景</legend>
+    <label class="audio-mute"><input id="diplomacy-scenes-toggle" type="checkbox"${diplomacyScenesEnabled() ? ' checked' : ''} />v28 外交会面场景</label></fieldset>`);
+  document.querySelector<HTMLInputElement>('#diplomacy-scenes-toggle')!.addEventListener('change', event => {
+    setDiplomacyScenesEnabled((event.target as HTMLInputElement).checked);
   });
 }
 {

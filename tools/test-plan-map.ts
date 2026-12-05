@@ -29,7 +29,7 @@ const UNITS = ['unit-action-bar.spec.ts', 'selection.spec.ts', 'promotions.spec.
 const CITY = ['city-panel.spec.ts', 'districts.spec.ts', 'economy.spec.ts', 'expansion*.spec.ts', 'tile-info.spec.ts', 'improvements-v23.spec.ts',
   'city-network.spec.ts', 'dedications.spec.ts', 'playtest-fixes-2cd.spec.ts', 'opening.spec.ts'];
 const RESEARCH = ['tech-tree.spec.ts', 'research-tasks.spec.ts', 'eras.spec.ts', 'era-honors.spec.ts', 'governments.spec.ts', 'gameplay-v2.spec.ts'];
-const DIPLOMACY = ['diplomacy.spec.ts', 'leaders.spec.ts', 'playtest-fixes-2e.spec.ts', 'civ-glossary.spec.ts'];
+const DIPLOMACY = ['diplomacy.spec.ts', 'leaders.spec.ts', 'playtest-fixes-2e.spec.ts', 'civ-glossary.spec.ts', 'phase3-character.spec.ts'];
 const WORLD = ['world-ui.spec.ts', 'gym-circuit.spec.ts', 'rivals.spec.ts', 'late-game-v26.spec.ts', 'legends.spec.ts', 'regional-dex.spec.ts',
   'strength.spec.ts', 'era-honors.spec.ts', 'playtest-fixes-*.spec.ts', 'presentation-batch3.spec.ts', 'depth-v26-battles.spec.ts'];
 const NOTICES = ['turn-feedback.spec.ts', 'interaction-review.spec.ts', 'presentation-batch3.spec.ts', 'playtest-fixes-2.spec.ts'];
@@ -65,8 +65,14 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/research-panel.ts', 'src/browser/research-card.ts', 'src/browser/tech-tree-panel.ts', 'src/browser/tech-info.ts',
     'src/browser/tree-links.ts', 'src/browser/unlock-icons.ts', 'src/browser/era-panel.ts', 'src/browser/policy-panel.ts'], specs: RESEARCH,
     why: 'research, eras and charters' },
-  { files: ['src/browser/diplomacy-panel.ts', 'src/browser/leader-panel.ts', 'src/browser/civ-names.ts', 'src/browser/civ-hint.ts'], specs: DIPLOMACY,
-    why: 'diplomacy, leaders and civ hints' },
+  { files: ['src/browser/diplomacy-panel.ts', 'src/browser/diplomacy-scene.ts', 'src/browser/leader-panel.ts', 'src/browser/civ-names.ts', 'src/browser/civ-hint.ts'], specs: DIPLOMACY,
+    why: 'diplomacy, leaders, meeting scenes and civ hints' },
+  { files: ['src/browser/city-names.ts', 'src/content/city-names.ts', 'src/core/city-names.ts'], specs: [...CITY, 'turn-and-rail.spec.ts', 'fullscreen-map.spec.ts', 'phase3-character.spec.ts'],
+    why: 'city display names and v28 city renaming (art-gameplay-next phase 3)' },
+  { files: ['src/browser/chronicle.ts', 'src/browser/chronicle-art.ts'], specs: ['phase3-character.spec.ts', 'turn-feedback.spec.ts'],
+    why: 'illustrated chronicle timeline and era review (art-gameplay-next phase 3)' },
+  { files: ['src/content/leader-agendas.ts', 'src/core/leader-agendas.ts', 'src/content/diplomacy-dialogue.ts'], specs: ['v28-grievances.spec.ts', 'phase3-character.spec.ts'],
+    why: 'v28 leader agendas and diplomacy meeting dialogue (art-gameplay-next phase 3)' },
   { files: ['src/browser/world-cards.ts', 'src/browser/gym-panel.ts', 'src/browser/league-*.ts', 'src/browser/rival-tracker.ts', 'src/browser/late-game-ui.ts',
     'src/browser/legend-panel.ts', 'src/browser/challenge-card.ts', 'src/browser/event-tracks.ts', 'src/browser/neutral-panel.ts', 'src/browser/victory-*.ts',
     'src/browser/outcome-panel.ts', 'src/browser/regional-dex-panel.ts', 'src/browser/strength-panel.ts'], specs: WORLD, why: 'world, league and late-game panels' },
