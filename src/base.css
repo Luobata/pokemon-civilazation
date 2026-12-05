@@ -11,6 +11,12 @@
      come from the same family as the Chinese next to them (mirrored for canvas text in src/browser/theme.ts). */
   --font-ui: "UI Latin Marks", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", system-ui, sans-serif;
   --font-serif: "UI Latin Marks", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", "Songti SC", "STSong", "SimSun", serif;
+  /* 绘卷 display role (art-gameplay-next.md, 2026-12-05 font pass): a book serif for Latin letters and numerals (Iowan Old Style /
+     Palatino on macOS, Palatino Linotype / Book Antiqua on Windows, TeX Gyre Pagella / P052 on Linux) and a brush 楷书 for Chinese
+     (楷体 ships with macOS, Windows and most Linux desktops: Kaiti SC / STKaiti / KaiTi / AR PL UKai), the serif CJK stack last.
+     System fonts only: nothing is bundled or downloaded. Mirrored for canvas text in src/browser/theme.ts (FONT_DISPLAY). */
+  --font-brush: "UI Latin Marks", "Iowan Old Style", "Palatino", "Palatino Linotype", "Book Antiqua", "TeX Gyre Pagella", "URW Palladio L", "P052",
+    "Kaiti SC", "STKaiti", "KaiTi", "KaiTi_GB2312", "AR PL UKai CN", "LXGW WenKai", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", serif;
   /* Display role: titles and medallion numbers. The pixel looks keep the UI sans; the 绘卷 theme switches it to the serif. */
   --font-display: var(--font-ui);
   font-family: var(--font-ui);

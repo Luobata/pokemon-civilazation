@@ -21,6 +21,8 @@ import { createChunkCache } from '../chunks25d.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { MapScene, SceneCity, SceneUnit, UnitMarkIdentity } from '../scene.ts';
 import { lensToneColor } from '../lens.ts';
+import { districtArt, improvementArt } from './works.ts';
+import type { WorkArt } from './works.ts';
 import type { SceneLens } from '../lens.ts';
 import { drawFogPainted, drawNightShade, fillChart } from './fog.ts';
 import { fillPaper } from './paper.ts';
@@ -537,15 +539,36 @@ function drawDisasterMarks(d: Ctx) {
   }
   g.restore();
 }
-/** Improvements as small parchment plates with their icon; districts as a tinted square with a large seal in the district colour. */
+/**
+ * Improvements and districts. Since docs/design/art-gameplay-next.md phase 2 (sample) the kinds in works.ts are painted into the
+ * ground — rows of berry bushes, a mine with its cart, boats and a net, a cluster of district buildings — with an ink version on the
+ * remembered chart; the rest keep the parchment plate with their icon (improvements) or the tinted lot with a seal (districts).
+ * Under a lens every kind shows as its plate (the lens is a diagram of the map, the plate is its symbol).
+ */
 function drawPlates(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d;
   const blit = (sprite: HTMLCanvasElement, x: number, y: number, k: number) => g.drawImage(sprite, x - sprite.width * k / 2, y - sprite.height * k / 2, sprite.width * k, sprite.height * k);
+  const R = bucket(radius * d.dpr), kR = radius / R, painted = !scene.lens;
+  const art = (item: WorkArt, p: Point) => g.drawImage(item.canvas, p.x - item.ox * kR, p.y - item.oy * kR, item.canvas.width * kR, item.canvas.height * kR);
   for (const item of scene.districts) {
     const p = centers[item.index];
     if (!d.onscreen(p)) continue;
     const color = item.ownerId === null ? '#8C8576' : DISTRICT_COLORS[item.kind];
+    const work = painted ? districtArt(item.kind, color, R, squash, item.memory) : null;
     g.save();
+    if (work) {
+      if (item.progress !== undefined) g.globalAlpha = .6;
+      art(work, p);
+      g.globalAlpha = 1;
+      const r = Math.max(9, radius * .46), cy = p.y - radius * .08;
+      if (item.progress !== undefined) {
+        g.beginPath(); g.arc(p.x, cy, r * 1.22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * item.progress / 100);
+        g.strokeStyle = color; g.lineWidth = Math.max(2.5, r * .2); g.lineCap = 'round'; g.stroke();
+      }
+      if (item.ownerId === null) disc(g, p.x + r * .9, cy + r * .8, Math.max(6, r * .34), '#5A5348', '停');
+      g.restore();
+      continue;
+    }
     g.globalAlpha = item.memory ? .6 : item.progress !== undefined ? .75 : 1;
     g.beginPath(); g.ellipse(p.x, p.y + radius * .12 * squash, radius * .82, radius * .6 * squash, 0, 0, Math.PI * 2);
     g.fillStyle = alpha(color, .32); g.fill(); g.strokeStyle = alpha(darken(color, .3), .8); g.lineWidth = Math.max(1.5, radius * .05); g.stroke();
@@ -565,6 +588,21 @@ function drawPlates(d: Ctx) {
   for (const item of scene.improvements) {
     const p = centers[item.index];
     if (!d.onscreen(p)) continue;
+    const work = painted ? improvementArt(item.kind, item.index, R, squash, item.dim) : null;
+    if (work) {
+      g.save();
+      art(work, p);
+      if (item.damaged) {
+        // Pillaged: the work scorched dark, with the damage mark on it.
+        g.globalAlpha = .55; g.globalCompositeOperation = 'multiply';
+        g.beginPath(); g.ellipse(p.x, p.y + radius * .05 * squash, radius * .62, radius * .46 * squash, 0, 0, Math.PI * 2); g.fillStyle = '#5A2A1E'; g.fill();
+        g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+        g.imageSmoothingEnabled = false;
+        drawIcon(g, 'damaged', p.x, p.y - radius * .1, Math.max(10, radius * .36));
+      }
+      g.restore();
+      continue;
+    }
     const r = Math.max(6, radius * .24), rb = bucket(r * d.dpr), k = r / rb, x = p.x - radius * .5, y = p.y + radius * .18 * squash;
     g.save();
     if (item.dim) g.globalAlpha = .7;

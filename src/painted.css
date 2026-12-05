@@ -32,8 +32,8 @@ html.theme-painted {
   --walnut-top: #33251A;
   --walnut-bottom: #231910;
   --leather: #3E2B1C;
-  /* Display role → the serif (Noto Serif CJK / Source Han Serif / Songti; system fonts, nothing bundled). */
-  --font-display: var(--font-serif);
+  /* Display role → a book serif for numerals and 楷书 for Chinese (base.css --font-brush; system fonts, nothing bundled). */
+  --font-display: var(--font-brush);
   /* Corner roundel (original): brass ring, teal enamel top, cream bottom, dark band and boss. */
   --roundel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.2' fill='%237A5626'/%3E%3Ccircle cx='8' cy='8' r='6.2' fill='%23E2BE6E'/%3E%3Cpath d='M3 8a5 5 0 0 1 10 0Z' fill='%233FA796'/%3E%3Cpath d='M3 8a5 5 0 0 0 10 0Z' fill='%23F4E8CC'/%3E%3Crect x='2.6' y='7.3' width='10.8' height='1.4' fill='%232A1B0E'/%3E%3Ccircle cx='8' cy='8' r='1.9' fill='%232A1B0E'/%3E%3Ccircle cx='8' cy='8' r='1.1' fill='%23F6DE98'/%3E%3C/svg%3E");
   --frame: 0 0 0 1px var(--brass-lo), 0 0 0 2px #120C07, inset 0 0 0 1px rgb(246 222 152 / 26%), inset 0 0 0 3px rgb(18 12 7 / 55%), inset 0 0 0 4px rgb(215 174 88 / 18%);
