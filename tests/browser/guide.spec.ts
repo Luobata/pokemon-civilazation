@@ -40,11 +40,36 @@ test('handbook search narrows sections and navigation', async ({ page }) => {
   await expect(page.locator('#map')).toBeVisible();
 });
 
-for (const width of [390, 1280]) {
+for (const width of [390, 1280, 1440]) {
   test(`handbook page does not overflow at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/guide.html');
     await expect(page.locator('.leader-card').first()).toBeVisible();
+    await expect(page.locator('[data-testid="civ-bg-pool-stats"]')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test('read-only build synergy graph renders species/policies/promotions and resolves missing links on click', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(String(error)));
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/guide.html#build-graph');
+  await expect(page.locator('#startup-notice')).toBeHidden();
+
+  const stats = await page.locator('[data-testid="civ-bg-pool-stats"]').textContent();
+  expect(stats).toContain('政策 12');
+  expect(stats).toContain('晋升 5');
+  await expect(page.locator('#civ-bg-svg-mount svg.gk-bg-svg')).toBeVisible();
+  await expect(page.locator('#civ-bg-svg-mount .gk-diag-card')).toHaveCount(8);
+
+  // Switch to missing-link preset and resolve via one-click candidate completion
+  await page.locator('[data-bg-preset="missing_link_demo"]').click();
+  const candBtn = page.locator('#civ-bg-svg-mount .gk-cand-btn').first();
+  await expect(candBtn).toBeVisible();
+  const beforeCount = await page.locator('[data-testid="civ-bg-pieces"] .civ-bg-pill').count();
+  await candBtn.click();
+  await expect(page.locator('[data-testid="civ-bg-pieces"] .civ-bg-pill')).toHaveCount(beforeCount + 1);
+  expect(errors).toEqual([]);
+});
