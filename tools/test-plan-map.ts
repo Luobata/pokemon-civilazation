@@ -131,10 +131,12 @@ export const DOC_FILES = ['docs/**', '**/*.md', 'LICENSE*', '.gitignore', '.clau
 
 /**
  * Tests that read source text with fs (not an import): the graph cannot see these edges.
- * civ-glossary.test scans every src/browser/*.ts for civHint('…') calls.
+ * civ-glossary.test scans every src/browser/*.ts for civHint('…') calls;
+ * id-branch-ratchet.test scans src/ TypeScript files for hardcoded content-ID and usesV28() branches.
  */
 export const VITEST_TEXT_DEPENDENCIES: { files: string[]; tests: string[] }[] = [
   { files: ['src/browser/*.ts'], tests: ['tests/core/civ-glossary.test.ts'] },
+  { files: ['src/**/*.ts'], tests: ['tests/core/id-branch-ratchet.test.ts'] },
 ];
 
 /** Balance knobs (tools/patch.ts leaves) worth sweeping when these files change. */
