@@ -40,6 +40,8 @@ import { observeRoads } from './roads.ts';
 import { disasterEventReaches, observeDisasters } from './disasters.ts';
 import { observeGovernors } from './governors.ts';
 import { observeGrievances } from './grievances.ts';
+import { cityRenamedReaches, observeCityNames } from './city-names.ts';
+import { observeGreatPeople } from './great-people.ts';
 export { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles };
 
 // Called only on the new authoritative state, never as a side effect of observe.
@@ -157,7 +159,9 @@ export function observe(state: GameState, playerId: number, content: Content = c
       ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}),
       ...(state.expansion.disasters ? { disasters: observeDisasters(state, playerId, visible) } : {}),
       ...(state.expansion.governors ? { governors: observeGovernors(state, playerId, visible) } : {}),
-      ...(state.expansion.grievances ? { grievances: observeGrievances(state, playerId) } : {}),
+      ...(state.expansion.grievances ? { grievances: observeGrievances(state, playerId, content) } : {}),
+      ...(state.expansion.cityNames ? { cityNames: observeCityNames(state, playerId, visible) } : {}),
+      ...(state.expansion.greatPeople ? { greatPeople: observeGreatPeople(state, playerId) } : {}),
       ...(state.expansion.landmarks ? { landmarks: observeLandmarks(state, playerId) } : {}),
       ...(state.expansion.gymCircuit ? { gymCircuit: observeGymCircuit(state, playerId) } : {}),
       ...(state.expansion.rivals ? { rivals: observeRivals(state, playerId, visible, content) } : {}),
@@ -221,6 +225,12 @@ export function projectEvents(before: GameState, after: GameState, events: reado
     // v28 §1-C: a disaster reaches whoever sees one of its tiles or has land under it.
     if (event.payload.type === 'DisasterWarned' || event.payload.type === 'DisasterStruck') {
       if (disasterEventReaches(after, playerId, visible, event.payload)) projected.push({ seq: event.seq, payload: clonePlain(event.payload) });
+      continue;
+    }
+    if (event.payload.type === 'CityRenamed') {
+      if (event.payload.playerId === playerId || cityRenamedReaches(after, playerId, visible, event.payload.cityId)) {
+        projected.push({ seq: event.seq, payload: clonePlain(event.payload) });
+      }
       continue;
     }
     if ('playerId' in event.payload && !('public' in event.payload && event.payload.public) && event.payload.playerId !== playerId) continue;

@@ -37,7 +37,7 @@ const KNOWLEDGE_INVARIANT_ACTIONS = new Set<string>([
   'BuildContestHall', 'HoldContest', 'EnterContest', 'GiftBerry',
   'FoundFaith', 'SpreadFaith', 'PromoteUnit',
   'RushProduction', 'SpecialTraining', 'TeachMove', 'RaidDynamax',
-  'SetStance', 'AppointGovernor', 'PromoteGovernor', 'Denounce',
+  'SetStance', 'AppointGovernor', 'PromoteGovernor', 'Denounce', 'RenameCity', 'RecruitGreatPerson', 'PassGreatPerson',
 ]);
 
 function knowledgeCurrentForRound(state: GameState): boolean {

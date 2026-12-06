@@ -20,7 +20,8 @@ test('P0-1/P0-2: the capital shows its queue and a clickable production list in 
   await page.locator('#animate').uncheck();
   const initial = await state(page), cityId = initial.players[0].headquartersCityId;
   await page.locator('#city-select').selectOption(String(cityId));
-  await expect(page.locator('#city-summary')).toContainText(`城市 ${cityId}`);
+  await expect(page.locator('#city-display-name')).not.toBeEmpty();
+  await expect(page.locator('#city-summary')).not.toContainText(`城市 ${cityId}`);
   await expect(page.locator('#city-growth-turns')).toBeVisible();
   // Secondary panels moved to 详情; the city network is there but not on the first screen.
   await expect(page.locator('[data-city-section="details"]')).toBeVisible();

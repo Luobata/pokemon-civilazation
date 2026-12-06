@@ -9,6 +9,8 @@ import type { Point } from '../../camera.ts';
 import { TYPE_SYMBOLS } from '../../ui-icons.ts';
 import { SERIF, alpha, bucket, dab, darken, lighten, makeCanvas, mix, spriteCache } from './kit.ts';
 import { mapArt, mapArtKey } from './map-art.ts';
+import type { TownEra } from './map-art.ts';
+import { inkWashCanvas } from './works.ts';
 
 const BRASS = '#E2BE6E', BRASS_DARK = '#7A5626', OUTLINE = '#22170D', CREAM = '#FBF3DD';
 
@@ -93,15 +95,21 @@ export function typeBadge(type: TypeId, r: number): HTMLCanvasElement {
   });
 }
 
-// ---------- Towns ----------
-const ROOFS = ['#C8553D', '#D9733F', '#B5483A', '#C9663A'];
+// ---------- Towns (art-gameplay-next.md phase 2 A7: 4 pop tiers × 3 eras + capital landmark + battle damage) ----------
+const ERA_ROOFS: Record<TownEra, readonly string[]> = {
+  early: ['#B88448', '#A85D3B', '#876442', '#C07240'],
+  middle: ['#C44B36', '#D9733F', '#4A7186', '#B5483A'],
+  late: ['#3C6E8C', '#3E8A78', '#586480', '#4A7EA0'],
+};
 /** House slots (x, y in tile radii, y before the tilt), nearest the centre first. */
 const SLOTS: readonly (readonly [number, number])[] = [[-.48, .16], [.46, .12], [-.2, .46], [.26, .48], [-.6, -.22], [.62, -.2], [-.08, -.46], [-.72, .44], [.74, .4], [.36, -.5], [-.4, -.52]];
-export type TownLook = { color: string; population: number; capital: boolean; wonders: number };
+export type TownLook = { color: string; population: number; capital: boolean; wonders: number; era?: TownEra; damage?: number };
 /** Town geometry: canvas 2.8R × 2.6R, tile centre at (1.4R, 1.7R). */
 export const TOWN = { width: 2.8, height: 2.6, ox: 1.4, oy: 1.7 };
-const towns = spriteCache<{ town: HTMLCanvasElement; lights: HTMLCanvasElement }>(64);
-const houseCount = (population: number) => Math.min(SLOTS.length, 2 + Math.floor(population / 2));
+const towns = spriteCache<{ town: HTMLCanvasElement; lights: HTMLCanvasElement }>(96);
+const rememberedTowns = spriteCache<HTMLCanvasElement>(64);
+const townTier = (population: number): 0 | 1 | 2 | 3 => population >= 12 ? 3 : population >= 7 ? 2 : population >= 4 ? 1 : 0;
+const houseCount = (population: number) => [3, 6, 9, SLOTS.length][townTier(population)];
 
 function house(g: CanvasRenderingContext2D, x: number, y: number, s: number, roof: string, windows: Point[]) {
   dab(g, x + s * .45, y + s * .05, s * .95, s * .3, '#140E08', .45);
@@ -157,40 +165,54 @@ function wonderSpire(g: CanvasRenderingContext2D, x: number, y: number, s: numbe
 }
 /** The baked town and its night window glow, for a tile radius bucket R (device px). */
 export function townSprite(look: TownLook, R: number, sq: number) {
-  const count = houseCount(look.population);
-  return towns.get(`${look.color}|${count}|${look.capital ? 1 : 0}|${Math.min(look.wonders, 1)}|${R}|${sq}|${mapArtKey()}`, () => {
+  const tier = townTier(look.population), era: TownEra = look.era ?? 'early', dmg = (look.damage ?? 0) >= .45 ? 2 : (look.damage ?? 0) > 0 ? 1 : 0;
+  return towns.get(`${look.color}|t${tier}|${era}|${look.capital ? 1 : 0}|${Math.min(look.wonders, 1)}|d${dmg}|${R}|${sq}|${mapArtKey()}`, () => {
     const art = mapArt()?.town?.(look, R, sq);
     if (art) return art;
     const { canvas, context: g } = makeCanvas(R * TOWN.width, R * TOWN.height), ox = R * TOWN.ox, oy = R * TOWN.oy;
-    const windows: Point[] = [];
-    // The square: warm paving under the houses, with a low stone wall ring for capitals and big towns.
-    dab(g, ox, oy + R * .08 * sq, R * .9, R * .62 * sq, '#3A2A16', .4);
-    g.beginPath(); g.ellipse(ox, oy + R * .06 * sq, R * .86, R * .62 * sq, 0, 0, Math.PI * 2);
-    const plaza = g.createRadialGradient(ox - R * .2, oy - R * .2 * sq, R * .1, ox, oy, R * .8);
-    plaza.addColorStop(0, '#E2CDA2'); plaza.addColorStop(1, '#AE9268');
+    const windows: Point[] = [], roofs = ERA_ROOFS[era], count = houseCount(look.population);
+    const plazaR = [R * .62, R * .76, R * .86, R * .96][tier];
+    dab(g, ox, oy + R * .08 * sq, plazaR * 1.04, plazaR * .7 * sq, '#3A2A16', .4);
+    g.beginPath(); g.ellipse(ox, oy + R * .06 * sq, plazaR, plazaR * .72 * sq, 0, 0, Math.PI * 2);
+    const plaza = g.createRadialGradient(ox - R * .2, oy - R * .2 * sq, R * .1, ox, oy, plazaR);
+    if (era === 'late') { plaza.addColorStop(0, '#F0E8D4'); plaza.addColorStop(1, '#ACA290'); }
+    else if (era === 'middle') { plaza.addColorStop(0, '#E6D6B0'); plaza.addColorStop(1, '#AE9268'); }
+    else { plaza.addColorStop(0, '#DBC396'); plaza.addColorStop(1, '#A48256'); }
     g.fillStyle = plaza; g.fill();
-    const walled = look.capital || look.population >= 8;
-    if (walled) { g.beginPath(); g.ellipse(ox, oy + R * .06 * sq, R * .8, R * .58 * sq, 0, Math.PI, 0); g.strokeStyle = '#8A7556'; g.lineWidth = R * .07; g.stroke(); }
+    const walled = tier >= 2;
+    if (walled) { g.beginPath(); g.ellipse(ox, oy + R * .06 * sq, plazaR * .92, plazaR * .66 * sq, 0, Math.PI, 0); g.strokeStyle = '#8A7556'; g.lineWidth = R * (tier >= 3 ? .09 : .07); g.stroke(); }
     const items: { y: number; draw: () => void }[] = [];
-    const s = R * .34;
+    const s = R * (tier === 0 ? .38 : tier === 3 ? .32 : .34);
     for (let k = 0; k < count; k++) {
-      const [sx, sy] = SLOTS[k], x = ox + sx * R, y = oy + sy * R * sq;
-      items.push({ y, draw: () => house(g, x, y, s * (.86 + (k % 3) * .07), k % 3 === 2 ? look.color : ROOFS[k % ROOFS.length], windows) });
+      const [sx, sy] = SLOTS[k], spread = tier >= 3 ? 1.08 : tier === 0 ? .84 : 1;
+      const x = ox + sx * R * spread, y = oy + sy * R * spread * sq;
+      items.push({ y, draw: () => house(g, x, y, s * (.86 + (k % 3) * .07), k % 3 === 2 ? look.color : roofs[k % roofs.length], windows) });
     }
     const cy = oy + R * .02 * sq;
-    items.push({ y: cy, draw: () => look.capital ? tower(g, ox, cy, R * .44, look.color, windows) : hall(g, ox, cy, R * .44, look.color, windows) });
+    items.push({ y: cy, draw: () => look.capital ? tower(g, ox, cy, R * (tier >= 3 ? .5 : .44), look.color, windows) : hall(g, ox, cy, R * (tier >= 3 ? .48 : .42), look.color, windows) });
     if (look.wonders) { const wy = oy - R * .22 * sq; items.push({ y: wy, draw: () => wonderSpire(g, ox + R * .5, wy, R * .4) }); }
     for (const item of items.sort((a, b) => a.y - b.y)) item.draw();
     if (walled) {
-      g.beginPath(); g.ellipse(ox, oy + R * .06 * sq, R * .8, R * .58 * sq, 0, 0, Math.PI);
-      g.strokeStyle = '#A38D6A'; g.lineWidth = R * .08; g.stroke();
+      g.beginPath(); g.ellipse(ox, oy + R * .06 * sq, plazaR * .92, plazaR * .66 * sq, 0, 0, Math.PI);
+      g.strokeStyle = '#A38D6A'; g.lineWidth = R * (tier >= 3 ? .095 : .08); g.stroke();
       g.strokeStyle = '#6E5C44'; g.lineWidth = Math.max(1, R * .015); g.stroke();
+    }
+    if (dmg > 0) {
+      dab(g, ox - R * .22, oy - R * .06 * sq, R * .35, R * .24 * sq, '#1A110C', dmg >= 2 ? .52 : .34);
+      dab(g, ox + R * .22, oy + R * .06 * sq, R * .3, R * .2 * sq, '#1A110C', dmg >= 2 ? .46 : .28);
+      for (let k = 0; k < (dmg >= 2 ? 4 : 2); k++) dab(g, ox + (-R * .14 + k * R * .1), oy - R * (.24 + k * .14), R * (.12 + k * .05), R * (.09 + k * .03), '#2E2622', .38);
     }
     const { canvas: lights, context: l } = makeCanvas(canvas.width, canvas.height);
     for (const w of windows) { dab(l, w.x, w.y, R * .16, R * .13, '#FFB04A', .55); dab(l, w.x, w.y, R * .05, R * .045, '#FFF0B8', 1); }
-    dab(l, ox, oy, R * .9, R * .6 * sq, '#FFA040', .16);
+    dab(l, ox, oy, R * (tier >= 3 ? 1.05 : .9), R * .6 * sq, era === 'late' ? '#FFD078' : '#FFA040', tier >= 3 ? .22 : .16);
     return { town: canvas, lights };
   });
+}
+/** A remembered city washed into sepia-and-parchment ink so it blends into the fog chart. */
+export function rememberedTownSprite(look: TownLook, R: number, sq: number): HTMLCanvasElement {
+  const tier = townTier(look.population), era: TownEra = look.era ?? 'early';
+  return rememberedTowns.get(`${look.color}|t${tier}|${era}|${look.capital ? 1 : 0}|${R}|${sq}|${mapArtKey()}`, () =>
+    inkWashCanvas(townSprite({ ...look, damage: 0 }, R, sq).town));
 }
 
 // ---------- Yields ----------

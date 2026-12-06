@@ -200,6 +200,6 @@ export function planCivilizationAction(view: CivilizationView, content: Civiliza
   void map;
   // Guardian challenges and conference registration are planned with lineups (src/ai/battle-plan.ts).
   return planSanctuaryAction(view, content)
-    ?? planOfferingOrPhantom(view, content)
+    ?? planOfferingOrPhantom(view, content, Boolean(policy?.disablePhantoms))
     ?? planRelationAction(view, content, policy);
 }

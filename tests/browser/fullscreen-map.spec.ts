@@ -334,35 +334,43 @@ test('fullscreen map: the fog remembers other civilizations\' units and cities w
   expect(memory.cities.length).toBeGreaterThan(0);
   // Only out of sight, only other civilizations, all from the view's own memory.
   expect(memory.units.every(unit => !memory.visible.includes(unit.index) && unit.ownerId !== 0)).toBe(true);
-  // Looking at a remembered unit: its round label is drawn, and the inspector names it as a ghost seen in that round.
+  // Looking at a remembered unit up close: its round label is drawn, and the inspector names it as a ghost seen in that round.
+  // Since docs/design/art-gameplay-next.md phase 1 the label only shows in the close view or under the mouse.
   const ghost = memory.units[0];
-  const point = await page.evaluate(async index => {
+  const lookAt = (index: number, zoom: number) => page.evaluate(async ({ index, zoom }) => {
     const { camera, session } = await import('/src/browser/main.ts' as string), { hexToWorld, toScreen } = await import('/src/browser/camera.ts' as string), { indexToHex } = await import('/src/core/hex.ts' as string);
     const canvas = document.querySelector<HTMLCanvasElement>('#map')!, world = hexToWorld(indexToHex(index, session.getView().map));
-    camera.zoom = 1.6; camera.x = canvas.clientWidth / 2 - world.x * 1.6; camera.y = canvas.clientHeight / 2 - world.y * 1.6;
+    camera.zoom = zoom; camera.x = canvas.clientWidth / 2 - world.x * zoom; camera.y = canvas.clientHeight / 2 - world.y * zoom;
     (window as unknown as { __texts: string[] }).__texts.length = 0;
     document.querySelector('#show-yields')!.dispatchEvent(new Event('change'));
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return toScreen(world, camera) as { x: number; y: number };
-  }, ghost.index);
-  const texts = await page.evaluate(() => (window as unknown as { __texts: string[] }).__texts);
-  expect(texts).toContain(`第${ghost.round}轮`);
+  }, { index, zoom });
+  const drawn = () => page.evaluate(() => (window as unknown as { __texts: string[] }).__texts);
   const box = (await page.locator('#map').boundingBox())!;
+  // Middle distance: no round label until the mouse is over the ghost.
+  await page.mouse.move(box.x + 4, box.y + 4);
+  const far = await lookAt(ghost.index, 1.2);
+  expect(await drawn()).not.toContain(`第${ghost.round}轮`);
+  await page.evaluate(() => { (window as unknown as { __texts: string[] }).__texts.length = 0; });
+  await page.mouse.move(box.x + far.x, box.y + far.y + 4);
+  await expect.poll(drawn).toContain(`第${ghost.round}轮`);
+  await expect(page.locator('#map-tooltip')).toContainText(`第 ${ghost.round} 轮在这里见过`);
+  const point = await lookAt(ghost.index, 1.6);
+  expect(await drawn()).toContain(`第${ghost.round}轮`);
   await page.mouse.click(box.x + point.x, box.y + point.y);
   await expect(page.locator('#tile-info')).toContainText('残影');
   await expect(page.locator('#tile-info')).toContainText(`第 ${ghost.round} 轮在这里见过`);
-  await expect(page.locator('#tile-info .tile-note')).toContainText('第 N 轮所见');
-  // A remembered city's banner carries its round.
+  await expect(page.locator('#tile-info .tile-note')).toContainText('第 N 轮');
+  // A remembered city's banner is its name only (phase 1); the round it was seen is in the tooltip.
   const city = memory.cities[0];
-  await page.evaluate(async index => {
-    const { camera, session } = await import('/src/browser/main.ts' as string), { hexToWorld } = await import('/src/browser/camera.ts' as string), { indexToHex } = await import('/src/core/hex.ts' as string);
-    const canvas = document.querySelector<HTMLCanvasElement>('#map')!, world = hexToWorld(indexToHex(index, session.getView().map));
-    camera.x = canvas.clientWidth / 2 - world.x * camera.zoom; camera.y = canvas.clientHeight / 2 - world.y * camera.zoom;
-    (window as unknown as { __texts: string[] }).__texts.length = 0;
-    document.querySelector('#show-yields')!.dispatchEvent(new Event('change'));
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  }, city.index);
-  expect((await page.evaluate(() => (window as unknown as { __texts: string[] }).__texts)).some(text => text.endsWith(`第${city.round}轮所见`))).toBe(true);
+  const cityPoint = await lookAt(city.index, 1.6);
+  const banners = await drawn();
+  expect(banners.some(text => text.endsWith('轮所见'))).toBe(false);
+  expect(banners.some(text => text.length >= 2 && !/城市 \d+$/.test(text))).toBe(true);
+  const cityBox = (await page.locator('#map').boundingBox())!;
+  await page.mouse.move(cityBox.x + cityPoint.x, cityBox.y + cityPoint.y + 4);
+  await expect(page.locator('#map-tooltip')).toContainText(`第 ${city.round} 轮所见`);
   // Move preview: hovering a reachable tile names how many unexplored tiles the unit would see from there.
   await page.goto('/?theme=painted&seed=31&size=30x20');
   await page.locator('#map').focus();

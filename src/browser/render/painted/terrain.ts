@@ -448,7 +448,7 @@ export function propSprite(biome: BiomeId, variant: number, hill: boolean, peak:
 
 // ---------- Scene flags ----------
 type Flags = { hill: Uint8Array; peak: Uint8Array; deep: Uint8Array; lake: Uint8Array; rivers: Map<number, number[]>; landmarks: Map<number, LandmarkId>;
-  coast: Map<number, number[]>; fog: Uint8Array };
+  coast: Map<number, number[]>; fog: Uint8Array; built: Uint8Array };
 const flagCache = new WeakMap<MapScene, Flags>();
 export function flagsFor(scene: MapScene): Flags {
   let flags = flagCache.get(scene);
@@ -456,9 +456,16 @@ export function flagsFor(scene: MapScene): Flags {
     const n = scene.tiles.length, mark = (list: readonly number[] | undefined) => { const out = new Uint8Array(n); for (const i of list ?? []) out[i] = 1; return out; };
     const coast = new Map<number, number[]>();
     for (const edge of scene.coastEdges) { const list = coast.get(edge.index); if (list) list.push(edge.direction); else coast.set(edge.index, [edge.direction]); }
+    // docs/design/art-gameplay-next.md phase 2 (A2): tiles with painted improvements, districts or cities suppress standing terrain
+    // scenery (trees, bushes, rocks, mountains) so the painted work sits cleanly on its biome ground. Landmarks are never suppressed.
+    const built = new Uint8Array(n);
+    for (const item of scene.improvements) built[item.index] = 1;
+    for (const item of scene.districts) built[item.index] = 1;
+    for (const item of scene.cities) built[item.index] = 1;
+    for (const item of scene.rememberedCities) built[item.index] = 1;
     flags = { hill: mark(scene.terrain?.hills), peak: mark(scene.terrain?.peaks), deep: mark(scene.terrain?.deep), lake: mark(scene.terrain?.lakes),
       rivers: new Map((scene.terrain?.rivers ?? []).map(river => [river.index, river.links])), landmarks: new Map((scene.terrain?.landmarks ?? []).map(site => [site.index, site.id])),
-      coast, fog: mark(scene.fog) };
+      coast, fog: mark(scene.fog), built };
     flagCache.set(scene, flags);
   }
   return flags;
@@ -619,13 +626,15 @@ export function drawBasePainted(args: Base25d): void {
     const links = flags.rivers.get(index);
     if (links) river(g, p, radius, sq, links.length ? links : [0], index);
   }
-  // 5. Standing props, back to front (fogged tiles get the fog layer's ink drawings instead).
+  // 5. Standing props, back to front (fogged tiles get the fog layer's ink drawings instead; built tiles clear scenery for works/towns).
   for (const { index, p } of items) {
     const biome = scene.tiles[index].biome;
     if (!biome || flags.fog[index]) continue;
-    const prop = tileProp(scene, flags, index, R, sq);
-    if (prop) g.drawImage(prop.canvas, p.x - prop.ox * k, p.y - prop.oy * k, prop.canvas.width * k, prop.canvas.height * k);
     const landmark = flags.landmarks.get(index);
+    if (!flags.built[index] || landmark) {
+      const prop = tileProp(scene, flags, index, R, sq);
+      if (prop) g.drawImage(prop.canvas, p.x - prop.ox * k, p.y - prop.oy * k, prop.canvas.width * k, prop.canvas.height * k);
+    }
     if (landmark) landmarkStone(g, p, radius, landmark, sq, Boolean(mapArt()?.landmarks));
   }
   // 6. Border ribbons on top.

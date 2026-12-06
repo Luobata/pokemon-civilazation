@@ -54,7 +54,7 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
       };
       type Frames = ReturnType<typeof combatBenchmarkFrames>;
       /** 20 warm-up + 240 measured frames; `pan` moves the camera one pixel per frame (cache miss every frame); `frames`: combat effects per frame. */
-      const measure = (cacheLayers: boolean, pan: boolean, input = view, frames?: Frames, mode: 'flat' | '25d' = 'flat', from = camera) => {
+      const measure = (cacheLayers: boolean, pan: boolean, input = view, frames?: Frames, mode: 'flat' | '25d' | 'painted' = 'flat', from = camera) => {
         const renderer = createMapRenderer(canvas, { cacheLayers, mode }), durations: number[] = [];
         for (let frame = 0; frame < 260; frame++) {
           const started = performance.now();
@@ -91,12 +91,29 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
           cachedPan: measure(true, true, view, undefined, '25d', fitted) };
         applyRenderMode('flat');
       }
+      // art-gameplay-next.md phase 2: 绘卷 (painted) theme on the same dense scene (direct, cached still, cached pan and animated ambient layer).
+      let painted;
+      if (combat) {
+        applyRenderMode('painted');
+        const { loadMapArt } = await import('/src/browser/render/painted/map-art.ts' as string);
+        await loadMapArt();
+        const fitted = fitCamera(view.map, canvas.clientWidth, canvas.clientHeight);
+        const ambientFrames = Array.from({ length: 260 }, (_, index) => ({ poses: [], effects: [], ambient: index * 34 })) as unknown as Frames;
+        painted = {
+          direct: measure(false, false, view, undefined, 'painted', fitted),
+          cachedStill: measure(true, false, view, undefined, 'painted', fitted),
+          cachedPan: measure(true, true, view, undefined, 'painted', fitted),
+          cachedAmbient: measure(true, false, view, ambientFrames, 'painted', fitted),
+        };
+        applyRenderMode('flat');
+      }
       return {
         mapTiles: view.map.tiles.length,
         visibleUnits: view.units.length,
         // Top-level figures stay comparable with earlier reports: every layer drawn directly.
         ...uncached,
-        cachedStill, cachedPan, ...(combatEffects ? { combatEffects } : {}), ...(projection25d ? { projection25d } : {}), ...(eventEffects ? { eventEffects } : {}),
+        cachedStill, cachedPan, ...(combatEffects ? { combatEffects } : {}), ...(projection25d ? { projection25d } : {}),
+        ...(painted ? { painted } : {}), ...(eventEffects ? { eventEffects } : {}),
         dpr: window.devicePixelRatio,
         viewport: { width: window.innerWidth, height: window.innerHeight },
         userAgent: navigator.userAgent,
@@ -105,6 +122,8 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
     if (dense) expect(measured.visibleUnits).toBeGreaterThanOrEqual(100);
     if (dense) expect(measured.combatEffects!.effectsPerFrame).toBeGreaterThan(4);
     if (dense) expect(measured.eventEffects!.effectsPerFrame).toBeGreaterThanOrEqual(6);
+    if (dense) expect(measured.painted!.cachedStill.p95).toBeGreaterThan(0);
+    if (dense) expect(measured.painted!.cachedAmbient.p95).toBeGreaterThan(0);
     results.push({ scenario: scenario.name, seed: scenario.seed, round: peakState.round,
       commandSeq: peakState.commandSeq, expansionVersion: peakState.setup.expansionVersion,
       contentVersion: peakState.contentVersion, ...measured });

@@ -19,9 +19,11 @@
 | --- | --- | --- |
 | 界面无衬线 | `--font-ui` | PingFang SC → Hiragino Sans GB → Microsoft YaHei UI / YaHei → Noto Sans CJK SC / Noto Sans SC / Source Han Sans SC → 文泉驿微米黑 → system-ui |
 | 数字 | `--font-ui` + `font-variant-numeric: tabular-nums`（全局） | 与中文同一字族的等宽数字：计数、费用、产出对齐，数值变化时不跳动 |
-| 标题（绘卷） | `--font-display` → `--font-serif` | Noto Serif CJK SC / Noto Serif SC / Source Han Serif → 宋体（Songti SC、STSong、SimSun）。像素画风的 `--font-display` 仍是界面无衬线 |
+| 标题 / 绘卷全局圆体 | `--font-ui`、`--font-display` → `--font-rounded` | 2026-12-05 起（绘卷主题）：拉丁字母与数字用 macOS 原生圆体 `ui-rounded` / `SF Pro Rounded`（自带等宽数字），中文用 macOS 原生 `Yuanti SC` / `STYuanti-SC`（圆体-简，含常规与粗体），回退到 `PingFang SC` → `Hiragino Sans GB` → `Microsoft YaHei UI` → `Noto Sans CJK SC`。像素画风仍保持无衬线；`--font-serif` 保留给需要宋体的地方 |
 
 为什么这样选：原来的栈把 Avenir Next / Trebuchet MS 放在最前，Mac 以外的机器上这些字体不存在，拉丁字母和数字就各自回退到不同的字体（截图里“1 / 200”是衬线、“40 × 26”是 DejaVu 无衬线，和旁边的中文都不是一家）。现在中文字体排在最前，拉丁字母和数字跟着中文用同一字族；PingFang、雅黑、Noto CJK 自带的拉丁字形质量足够。唯一的例外是“·”和“×”：CJK 字体把它们画成全角，“城市 1 · 人口 2”中间会空出一大块，所以加了一个只覆盖 U+00B7、U+00D7 的 `@font-face "UI Latin Marks"`，用 `local()` 取本机的 Helvetica Neue / Segoe UI / Arial / Liberation Sans / DejaVu Sans，不下载任何文件。没有自托管字体：要让中文、拉丁和数字同源，得打包一套 CJK 子集（几 MB 起），与“包体保持合理”冲突，收益又不如直接用系统 CJK 字体。
+
+**2026-12-05 字体调整**（用户反馈“整个游戏内部的字体不好看”，要求不用特殊字体、用浏览器和 Mac 系统自带的、**圆润一点**的字体）：Mac 上原来的标题栈落到 Songti SC（宋体发虚锐利），中途试过楷书 + Palatino 也偏锐利。现在绘卷主题的正文、标题、城市横幅、奖牌数字、结束回合按钮和手册统一改用系统圆体栈：`ui-rounded` / `SF Pro Rounded` 负责数字与拉丁字母，`Yuanti SC` / `STYuanti-SC`（圆体-简）负责简体中文，未安装圆体或非 Mac 环境平滑回退到苹方 / 微软雅黑 / Noto Sans CJK SC；不把日文圆体排在简体中文前，避免缺字混排。同步把绘卷标题过宽的衬线字距收紧到 `.03em`–`.05em`。仍然不打包、不下载任何字体。
 
 **字号阶梯**（px）：
 

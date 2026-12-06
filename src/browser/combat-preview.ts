@@ -10,6 +10,7 @@ import type { CombatTarget, MapUnit, PlayerView } from '../core/model.ts';
 import { previewAttack } from '../core/preview.ts';
 import type { AttackPreview } from '../core/preview.ts';
 import type { StrengthBreakdown } from '../core/strength.ts';
+import { cityName } from './city-names.ts';
 
 type Rect = { left: number; top: number; width: number; height: number };
 type Side = { name: string; owner: string; sprite: string; hp: number; maxHp: number };
@@ -37,7 +38,7 @@ export function combatCard(view: PlayerView, unitId: number, target: CombatTarge
   // Enemy buildings are hidden, so a city's full HP is unknown: use the base HP (or the current HP if higher).
   const hp = view.combat.cities[city.id]?.hp ?? 0;
   return { attacker: unitSide(unit, view), city: true, preview,
-    defender: { name: `城市 ${city.id}`, owner: ownerLabel(city.ownerId), sprite: '/buildings/headquarters.svg', hp, maxHp: Math.max(hp, contentForView(view).balance.city.baseHp) } };
+    defender: { name: cityName(view, city.id, city.ownerId), owner: ownerLabel(city.ownerId), sprite: '/buildings/headquarters.svg', hp, maxHp: Math.max(hp, contentForView(view).balance.city.baseHp) } };
 }
 
 const pct = (value: number, total: number) => `${Math.max(0, Math.min(100, value * 100 / Math.max(1, total)))}%`;

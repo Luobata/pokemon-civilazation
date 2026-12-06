@@ -4,6 +4,7 @@ import type { TargetPreview } from './target-preview.ts';
 import { describeTile } from './tile-info.ts';
 import { tileCoords, tileCoordsLabel } from './tile-coords.ts';
 import type { TileEntity } from './tile-info.ts';
+import { cityName } from './city-names.ts';
 
 const esc = (text: string | number) => String(text).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!);
 const TONE_LABEL = { own: '己方', peace: '和平', enemy: '敌对', neutral: '中立', wild: '野生', info: '' } as const;
@@ -59,14 +60,14 @@ export function renderTilePanel(view: PlayerView, index: number | null, options:
     </article>`;
   root.innerHTML = `${head}
     <div class="tile-body">
-      <p class="tile-territory tone-${info.territory.tone}">${esc(info.territory.text)}${info.workedBy !== null ? ` · 城市 ${info.workedBy} 正在耕作` : ''}</p>
+      <p class="tile-territory tone-${info.territory.tone}">${esc(info.territory.text)}${info.workedBy !== null ? ` · ${esc(cityName(view, info.workedBy))} 正在耕作` : ''}</p>
       ${info.entities.map(entity).join('')}
       <section class="tile-terrain" aria-label="地形">
         <p class="section-label">耕作这一格</p>${yields}
         <dl><dt>移动消耗</dt><dd>${info.terrain.moveCost}</dd><dt>可进入</dt><dd>${esc(info.terrain.access)}</dd>
         ${info.terrain.defense ? `<dt>战斗</dt><dd>${esc(info.terrain.defense)}</dd>` : ''}<dt>精华</dt><dd>${esc(info.terrain.essence)}</dd></dl>
       </section>
-      ${info.visible ? '' : '<p class="tile-note">你现在看不到这里，显示的是上次看到时的样子：城市和其他文明的单位标着「第 N 轮所见」，单位现在可能已经离开；野生宝可梦不显示。</p>'}
+      ${info.visible ? '' : '<p class="tile-note">你现在看不到这里，显示的是上次看到时的样子：城市和其他文明的单位画得较淡，见到的轮次写在这里和鼠标提示里（拉近地图时单位旁也会标「第 N 轮」），单位现在可能已经离开；野生宝可梦不显示。</p>'}
     </div>`;
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-select-unit]')) button.addEventListener('click', () => options.onSelectUnit(Number(button.dataset.selectUnit)));
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-tile-action]')) button.addEventListener('click', () => options.onAction(actions[Number(button.dataset.tileAction)]));

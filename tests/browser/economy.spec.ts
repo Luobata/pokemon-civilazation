@@ -75,7 +75,8 @@ test('found city, finish production, save/load JSON and continue identically in 
   await page.locator('#found-city').click();
   const founded = await state(page), newCity = Object.values(founded.cities).filter(c => c.ownerId === 0).at(-1)!;
   expect(founded.units[settler.id]).toBeUndefined(); expect(newCity.population).toBe(1);
-  await expect(page.locator('#city-summary')).toContainText(`城市 ${newCity.id}`);
+  await expect(page.locator('#city-display-name')).not.toBeEmpty();
+  await expect(page.locator('#city-select')).toHaveValue(String(newCity.id));
   await page.locator('[data-production-kind="pokemon"]').click();
   await expect(page.locator('[data-production-option="pokemon:bulbasaur"]')).toContainText('妙蛙种子');
   await page.locator('[data-production-option="pokemon:bulbasaur"]').click();

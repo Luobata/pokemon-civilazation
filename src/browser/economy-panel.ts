@@ -42,8 +42,11 @@ import { cityProjectCandidates } from '../ai/project-plan.ts';
 import { installDataTips } from './ui-tip.ts';
 import { viewLegendCost } from '../core/legend-favor.ts';
 import type { UiIconName } from './ui-icons.ts';
+import { CITY_NAME_MAX_LENGTH } from '../content/city-names.ts';
+import { canRenameCities, cityName, cityNameHtml, escapeHtml, formatCityIdsInText } from './city-names.ts';
 
 let rendered = '';
+let renamingCityId: number | null = null;
 type LegacyProductionItem = Exclude<ProductionItem, { kind: 'district' }>;
 let productionKind: ProductionItem['kind'] = 'building';
 /** False until the player picks a production tab for this city: until then an empty tab falls through to one with items. */
@@ -110,7 +113,7 @@ function networkMarkup(view: PlayerView, cityId: number): string {
   const bonuses = network.bonuses[cityId] ?? [];
   const gym = view.expansion?.essences?.gyms.find(item => item.cityId === cityId)?.essence;
   return `<section id="city-network" class="city-network"><p class="section-label">城市网络${gym ? ` · ${ESSENCES[gym].name}系城市` : ''}</p>${bonuses.length
-    ? `<ul>${bonuses.map(bonus => `<li>${bonus.label}<b>${Object.entries(bonus.yield).map(([key, value]) => `${YIELD_LABEL[key as keyof typeof YIELD_LABEL]} +${value}`).join('、')}</b></li>`).join('')}</ul>`
+    ? `<ul>${bonuses.map(bonus => `<li>${escapeHtml(formatCityIdsInText(view, bonus.label))}<b>${Object.entries(bonus.yield).map(([key, value]) => `${YIELD_LABEL[key as keyof typeof YIELD_LABEL]} +${value}`).join('、')}</b></li>`).join('')}</ul>`
     : `<p class="unit-note">还没有来自其他城市的加成。${CITY_NETWORK_RULES.regionRadius} 格内的己方发电厂、花园会辐射过来；建属性道馆成为属性城市，同属性或互补属性的城市互相加成；用商队开通商路。</p>`}</section>`;
 }
 /** v19: registered species the city may not train yet, grouped by class, with what each still needs. */
@@ -188,8 +191,9 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   issue: (action: Command['action']) => void, disabled = false,
   onDistrictPlacement?: (cityId: number, kind: DistrictId) => void): void {
   const CONTENT = contentForView(view);
-  if (selectedCity !== previousCity) { productionKind = 'building'; kindChosen = false; citySection = 'production'; selectedBuilding = null; previousCity = selectedCity; }
-  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, disabled, productionKind, selectedBuilding, citySection, view.expansion?.governors]);
+  if (selectedCity !== previousCity) { productionKind = 'building'; kindChosen = false; citySection = 'production'; selectedBuilding = null; renamingCityId = null; previousCity = selectedCity; }
+  const currentCityName = selectedCity !== null ? cityName(view, selectedCity) : '';
+  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, renamingCityId, disabled, productionKind, selectedBuilding, citySection, view.expansion?.governors, view.expansion?.cityNames]);
   if (signature === rendered) return;
   rendered = signature;
   const root = document.querySelector<HTMLElement>('#economy')!;
@@ -272,7 +276,12 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   }).join('');
   const productionHelp = productionKind === 'project' ? PROJECT_HELP : productionKind === 'legend' ? '传说奇观全世界只有一座：先建成的文明得到它，别人在建的同名奇观作废并按一半退还金币。奇观跟着城市走。' : productionKind === 'district' ? '选择设施区类型，再在地图上选格预览；确认后才会加入队列。' : productionKind === 'logistics' ? (view.expansion?.cityNetwork ? `${usesBuilders(view) ? `工匠（${ROLE_POKEMON.builder.species}）修建地块改良，每个能建 ${BUILDER_RULES.charges} 处。` : ''}开拓队（${ROLE_POKEMON.settler.species}）建新城；随行宝可梦的属性决定新城的开局特长（只对开拓队有效）。商队需要本城有友好商店，走到另一座己方城市旁边即可开通商路（目的城 食物 +2、生产 +1，出发城 金币 +3）。${city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? '' : '本城还没有友好商店，不能训练商队。'}` : '训练完成后，开拓队出现在城市周围。选中它，前往新的土地建城。') : productionKind === 'pokemon' ? '训练已经登记的宝可梦。完成后在城市周围出场。' : '建筑留在这座城市内，建成后自动提供产出或训练效果。';
   const yieldCell = (key: keyof typeof YIELD_LABEL) => `<div class="yield-item ${key}">${uiIcon(key, { size: 18, label: YIELD_LABEL[key] })}<small aria-hidden="true">${YIELD_LABEL[key]}</small><strong>${city.yields[key]}</strong></div>`;
-  root.innerHTML = `<div class="economy-head"><div id="city-summary" class="city-summary"><h2 class="economy-title">城市 ${city.id}<span class="civ-badge">文明 ${view.playerId + 1}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>
+  const renameAllowed = canRenameCities(view);
+  const renameEditing = renameAllowed && renamingCityId === city.id;
+  const titleMarkup = renameEditing
+    ? `<form id="rename-city-form" class="rename-city-form"><input id="rename-city-input" type="text" maxlength="${CITY_NAME_MAX_LENGTH}" value="${cityNameHtml(view, city.id)}" aria-label="城市新名字" autocomplete="off"><button type="submit" id="rename-city-save" class="primary" ${disabled ? 'disabled' : ''}>保存</button><button type="button" id="rename-city-cancel">取消</button></form>`
+    : `<h2 class="economy-title"><span id="city-display-name">${cityNameHtml(view, city.id)}</span>${renameAllowed ? `<button type="button" id="rename-city-btn" class="quiet-button rename-city-btn" title="给这座城市改名（最多 ${CITY_NAME_MAX_LENGTH} 字）" ${disabled ? 'disabled' : ''}>改名</button>` : ''}<span class="civ-badge">文明 ${view.playerId + 1}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>`;
+  root.innerHTML = `<div class="economy-head"><div id="city-summary" class="city-summary">${titleMarkup}
     <p class="city-meta">人口 <b>${city.population}</b> · HP ${city.hp}/${maxCityHp(city, CONTENT)} · 观测者 ${city.population - city.workedTileIds.length} · <span id="city-growth-turns" class="${net > 0 ? '' : 'stalled'}">${growthText}</span>${bondAlert}</p></div>
     <div class="yield-grid" aria-label="城市产出">${yieldCell('food')}${yieldCell('production')}${yieldCell('gold')}${yieldCell('research')}</div>
     <p id="city-yields">产出：食物 ${city.yields.food} / 生产 ${city.yields.production} / 金币 ${city.yields.gold} / 科研 ${city.yields.research}</p></div>
@@ -313,6 +322,21 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     ${recovering.length ? `<section id="recovering-units" aria-label="休养单位"><p class="section-label">休养单位 ${recovering.length}</p><ul>${recovering.map(unit => `<li>${CONTENT.units[unit.kind === 'pokemon' ? unit.speciesId : unit.role].name} · HP ${unit.hp} · 剩余 ${unit.roundsLeft} 轮</li>`).join('')}</ul></section>` : ''}
     </section></div></div>`;
   const rerender = () => renderEconomyPanel(view, selectedCity, issue, disabled, onDistrictPlacement);
+  root.querySelector('#rename-city-btn')?.addEventListener('click', () => {
+    renamingCityId = city.id;
+    rerender();
+    const input = root.querySelector<HTMLInputElement>('#rename-city-input');
+    input?.focus();
+    input?.select();
+  });
+  root.querySelector('#rename-city-cancel')?.addEventListener('click', () => { renamingCityId = null; rerender(); });
+  root.querySelector('#rename-city-form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const value = root.querySelector<HTMLInputElement>('#rename-city-input')?.value.trim() ?? '';
+    renamingCityId = null;
+    if (value && value !== cityName(view, city.id)) issue({ type: 'RenameCity', cityId: city.id, name: value });
+    else rerender();
+  });
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-production-kind]')) button.addEventListener('click', () => {
     productionKind = button.dataset.productionKind as ProductionItem['kind']; kindChosen = true; selectedBuilding = null; rerender();
   });

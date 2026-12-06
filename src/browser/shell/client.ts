@@ -282,7 +282,7 @@ export function installClient(hooks: ClientHooks): void {
       if (label && toggles) toggles.append(label);
     }
     const moved = document.querySelector<HTMLElement>('#client-settings-moved');
-    for (const id of ['audio-settings-root', 'theme-settings', 'render-settings']) {
+    for (const id of ['audio-settings-root', 'theme-settings', 'render-settings', 'scene-settings']) {
       const element = document.querySelector<HTMLElement>(`#${id}`);
       if (element && moved) moved.append(element);
     }

@@ -11,6 +11,7 @@ import { hexDistance } from '../core/hex.ts';
 import type { MapUnit, PlayerView } from '../core/model.ts';
 import { ROLE_POKEMON } from '../content/roles.ts';
 import { conferenceDue } from './client-plans.ts';
+import { cityName } from './city-names.ts';
 
 /** `tip`: the chip's hover card (title and accessible description). */
 export type Reminder = { label: string; target: string; tip?: string };
@@ -63,7 +64,7 @@ export function turnReminders(view: PlayerView, content: Content, reviewed: Read
     && !view.units.some(guard => guard.ownerId === view.playerId && guard.kind === 'pokemon' && hexDistance(guard.position, unit.position, view.map) <= 1));
   if (exposed.length) items.push({ label: `${ROLE_POKEMON[civilianRole(exposed[0]!)!].unitName}有危险`, target: `danger:${exposed[0]!.id}` });
   const idleCities = idleCityIds(view).length;
-  if (idleCities) items.push({ label: `${idleCities} 城空闲`, target: 'city', tip: `城市 ${idleCityIds(view).join('、')} 的生产队列是空的：点击前往，城市面板里有一键「建议」。` });
+  if (idleCities) items.push({ label: `${idleCities} 城空闲`, target: 'city', tip: `${idleCityIds(view).map(id => cityName(view, id)).join('、')} 的生产队列是空的：点击前往，城市面板里有一键「建议」。` });
   const settler = view.units.find(unit => unit.ownerId === view.playerId && civilianRole(unit) === 'settler' && unit.actionLeft);
   if (settler && !exposed.some(unit => unit.id === settler.id)) items.push({ label: '开拓队：去建新城', target: `unit:${settler.id}` });
   const idleUnits = idleUnitIds(view).filter(id => !reviewed.has(id)).length;
@@ -83,7 +84,7 @@ export function turnStep(view: PlayerView, reminders: readonly Reminder[], selec
   if (cities.length) {
     // Stay on the selected city while it still needs production; otherwise go to the next idle one.
     const cityId = selection.cityId !== null && cities.includes(selection.cityId) ? selection.cityId : cycleId(cities, selection.cityId)!;
-    return { kind: 'city', label: `城市 ${cityId} 需要生产 ›`, cityId };
+    return { kind: 'city', label: `${cityName(view, cityId)} 需要生产 ›`, cityId };
   }
   const units = idleUnitIds(view).filter(id => !reviewed.has(id));
   if (units.length) return { kind: 'unit', label: `单位需要命令（${units.length}）›`, unitId: cycleId(units, selection.unitId)!, remaining: units.length };

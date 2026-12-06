@@ -28,11 +28,16 @@ import { captureBlocker, evolutionState } from './unit-action-bar.ts';
 import { depthWorldCards } from './late-game-ui.ts';
 import { CIV_SEAT_COLORS, civOrYou } from './civ-names.ts';
 import { conditionLines, duelConditions, rivalTrail } from './rival-tracker.ts';
+import { cityName } from './city-names.ts';
+import { GREAT_PEOPLE_BY_ID, GREAT_PERSON_CATEGORIES } from '../content/great-people.ts';
+import { NEST_TIER_NAMES, nestTier } from '../core/nest-growth.ts';
 
 type Pokemon = Extract<MapUnit, { kind: 'pokemon' }>;
 export type WorldCardId = 'gym' | 'rival' | 'conference' | 'contest' | 'nest' | 'sanctuary' | 'legend' | 'capture' | 'evolution'
   /** v26 late game (late-game-ui.ts). */
-  | 'season' | 'raid' | 'legendRace' | 'alarm' | 'goldSink';
+  | 'season' | 'raid' | 'legendRace' | 'alarm' | 'goldSink'
+  /** v28 phase 4: named Great People. */
+  | 'greatPerson';
 export type CardArt = { icon: UiIconName } | { sprite: string };
 /**
  * One next-action card. `tileIndex`: what the locate button centres on (always a tile the viewer sees or has explored);
@@ -97,8 +102,9 @@ export function worldCards(view: PlayerView, content: Content = contentForView(v
     const hunting = view.units.filter(unit => rivals.activeUnitIds.includes(unit.id));
     if (rivals.pending) {
       const left = rivals.pending.round - view.round, capital = player.headquartersCityId === rivals.pending.cityId;
-      cards.push({ id: 'rival', title: `劲敌${rivals.name}`, art: { icon: 'rival' }, status: `${left <= 0 ? '本轮' : `${left} 轮后`}登场 · ${capital ? '首都' : `城市 ${rivals.pending.cityId}`}`,
-        tip: `劲敌${rivals.name}第 ${rivals.encounter + 1} 次登场：第 ${rivals.pending.round} 轮，目标${capital ? '首都' : `城市 ${rivals.pending.cityId}`}（只有你看得到这条预告）。\n它带克制你御三家的宝可梦，停留 ${rivalStayRounds(content, rivals.encounter)} 轮后离开；全部击倒有奖励。`,
+      const targetName = capital ? `首都 ${cityName(view, rivals.pending.cityId)}` : cityName(view, rivals.pending.cityId);
+      cards.push({ id: 'rival', title: `劲敌${rivals.name}`, art: { icon: 'rival' }, status: `${left <= 0 ? '本轮' : `${left} 轮后`}登场 · ${targetName}`,
+        tip: `劲敌${rivals.name}第 ${rivals.encounter + 1} 次登场：第 ${rivals.pending.round} 轮，目标${targetName}（只有你看得到这条预告）。\n它带克制你御三家的宝可梦，停留 ${rivalStayRounds(content, rivals.encounter)} 轮后离开；全部击倒有奖励。`,
         urgency: left <= 2 ? 0 : 2, distance: 0, tileIndex: rivals.pending.tileIndex });
     } else if (rivals.activeUnitIds.length) {
       // Playtest 2026-11b N2 / O2: in sight, else last seen, else the warned arrival tile (rival-tracker.ts); the duel's conditions in the tip.
@@ -140,11 +146,47 @@ export function worldCards(view: PlayerView, content: Content = contentForView(v
       ...(contests.own.halls.length ? { action: { label: '举办', command: { type: 'HoldContest' } as Command['action'], available: canHold } } : {}) });
   }
 
+  // v28 phase 4: Great Person ready to activate or recruit.
+  const gp = exp.greatPeople;
+  if (gp) {
+    const ownedId = gp.owned[0];
+    const owned = ownedId ? GREAT_PEOPLE_BY_ID[ownedId] : null;
+    const recruitCat = GREAT_PERSON_CATEGORIES.find(cat => {
+      const id = gp.current[cat];
+      if (!id || gp.passed[cat] === id) return false;
+      const def = GREAT_PEOPLE_BY_ID[id];
+      return def !== undefined && (gp.points[cat] ?? 0) >= def.cost;
+    });
+    const recruitPerson = recruitCat ? GREAT_PEOPLE_BY_ID[gp.current[recruitCat]!] : null;
+    if (owned) {
+      const city = view.economy.cities[0];
+      cards.push({
+        id: 'greatPerson', title: `伟人待命 · ${owned.name}`, art: { icon: 'star' },
+        status: `${owned.title} · 可发动`,
+        tip: `${owned.name}（${owned.title}）：${owned.bio}\n效果：${owned.effectText}`,
+        urgency: 1, distance: null,
+        ...(!owned.needsCity || city ? { action: { label: '发动', command: owned.needsCity && city ? { type: 'ActivateGreatPerson', personId: owned.id, cityId: city.id } : { type: 'ActivateGreatPerson', personId: owned.id }, available: true } } : {}),
+      });
+    } else if (recruitCat && recruitPerson) {
+      cards.push({
+        id: 'greatPerson', title: `可招募伟人 · ${recruitPerson.name}`, art: { icon: 'star' },
+        status: `${recruitPerson.title} · ${gp.points[recruitCat]}/${recruitPerson.cost}`,
+        tip: `${recruitPerson.name}（${recruitPerson.title}）：${recruitPerson.bio}\n效果：${recruitPerson.effectText}`,
+        urgency: 1, distance: null,
+        action: { label: '招募', command: { type: 'RecruitGreatPerson', category: recruitCat }, available: true },
+      });
+    }
+  }
+
   // The nearest rampaging nest in sight.
   const nest = nearest(view, exp.world.nests);
-  if (nest) cards.push({ id: 'nest', title: '暴走巢穴', art: { icon: 'nest' }, status: `HP ${nest.item.hp}/${nest.item.maxHp} · 第 ${nest.item.nextSpawnRound} 轮刷新`,
-    tip: `巢穴 HP ${nest.item.hp}/${nest.item.maxHp}，第 ${nest.item.nextSpawnRound} 轮再派出野生宝可梦。派宝可梦到射程内清剿。`,
-    urgency: 2, distance: finite(nest.distance), tileIndex: nest.item.tileIndex });
+  if (nest) {
+    const isV28 = nest.item.tier !== undefined;
+    const tier = nestTier(nest.item);
+    cards.push({ id: 'nest', title: isV28 ? `${NEST_TIER_NAMES[tier]}（${tier} 级）` : '暴走巢穴', art: { icon: 'nest' }, status: `HP ${nest.item.hp}/${nest.item.maxHp} · 第 ${nest.item.nextSpawnRound} 轮刷新`,
+      tip: `${isV28 ? `${NEST_TIER_NAMES[tier]}（${tier} 级）` : '巢穴'} HP ${nest.item.hp}/${nest.item.maxHp}，第 ${nest.item.nextSpawnRound} 轮再派出野生宝可梦。派宝可梦到射程内清剿。`,
+      urgency: tier >= 2 ? 1 : 2, distance: finite(nest.distance), tileIndex: nest.item.tileIndex });
+  }
 
   // The nearest sanctuary in sight that still has something to do.
   const sanctuary = nearest(view, exp.civilization.sanctuaries.filter(site => !(site.ownerId === me && site.guardianDefeated)));

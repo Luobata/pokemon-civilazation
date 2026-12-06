@@ -28,6 +28,8 @@ import type { PlayerView } from '../core/model.ts';
 import { maxUnitHp } from '../core/unit.ts';
 import type { Yield } from '../content/economy.ts';
 import { BIOME_DISPLAY } from './canvas.ts';
+import { cityName } from './city-names.ts';
+import { NEST_GROWTH_RULES, NEST_TIER_NAMES, nestTier } from '../core/nest-growth.ts';
 import { tileYieldReader } from './tile-yields.ts';
 import { rivalUnitNote, v24TileEntities } from './gym-panel.ts';
 import { rivalTrailEntities } from './rival-tracker.ts';
@@ -110,15 +112,15 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
     const capital = city.headquartersOf !== undefined && city.headquartersOf !== null;
     const combat = view.combat.cities[city.id];
     if (city.ownerId === null) {
-      entities.push({ kind: 'city', tone, cityId: city.id, title: `中立营地 ${city.id}`, subtitle: `脱离了原文明的城市${civAside('neutralCamp')}`,
+      entities.push({ kind: 'city', tone, cityId: city.id, title: `${cityName(view, city.id, null)} · 中立营地`, subtitle: `脱离了原文明的城市${civAside('neutralCamp')}`,
         lines: [`HP ${combat?.hp ?? '未知'}`, '不属于任何文明，不产出也不能工作。'],
         hint: view.expansion?.bonds ? '在己方城市 6 格内可花 80 金和平收复；也可以攻打占领。' : '可以攻打占领。' });
     } else if (own) {
-      entities.push({ kind: 'city', tone, cityId: city.id, title: `城市 ${city.id}${capital ? ' · 首都' : ''}`, subtitle: '你的城市',
+      entities.push({ kind: 'city', tone, cityId: city.id, title: `${cityName(view, city.id)}${capital ? ' · 首都' : ''}`, subtitle: '你的城市',
         lines: [`人口 ${own.population} · HP ${own.hp}`, `每轮 食物 ${own.yields.food} · 生产 ${own.yields.production} · 金币 ${own.yields.gold} · 科研 ${own.yields.research}`],
         hint: '点击城市打开生产与地块管理。' });
     } else {
-      entities.push({ kind: 'city', tone, cityId: city.id, title: `城市 ${city.id}${capital ? ' · 首都' : ''}`, subtitle: `${civName(view, city.ownerId)} · ${RELATION_TEXT[tone]}`,
+      entities.push({ kind: 'city', tone, cityId: city.id, title: `${cityName(view, city.id, city.ownerId)}${capital ? ' · 首都' : ''}`, subtitle: `${civName(view, city.ownerId)} · ${RELATION_TEXT[tone]}`,
         lines: [`HP ${combat?.hp ?? '未知'}${combat ? ` · 反击攻击力 ${combat.counterAttack}` : ''}`, ...(capital ? ['首都被占领，该文明即出局。'] : [])],
         hint: tone === 'enemy' ? '交战中：可以用宝可梦攻击这座城市。' : '和平：需先在外交页面宣战才能攻击。' });
     }
@@ -127,7 +129,7 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
   if (!visible) {
     const remembered = rememberedCities(view).find(item => item.index === index);
     if (remembered) entities.push({ kind: 'memory', tone: relationTone(view, remembered.ownerId), cityId: remembered.cityId,
-      title: `${remembered.ownerId === null ? '中立营地' : '城市'} ${remembered.cityId}${remembered.capital ? ' · 首都' : ''}`,
+      title: `${cityName(view, remembered.cityId, remembered.ownerId)}${remembered.ownerId === null ? ' · 中立营地' : ''}${remembered.capital ? ' · 首都' : ''}`,
       subtitle: `${remembered.ownerId === null ? '中立' : remembered.ownerId === view.playerId ? '你的城市' : civName(view, remembered.ownerId)} · 第 ${remembered.round} 轮所见`,
       lines: ['在迷雾里：显示的是那一轮看到的样子，现在的主人和状态要走近才知道。'] });
     for (const ghost of rememberedUnits(view).filter(item => item.index === index)) {
@@ -200,9 +202,20 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
       lines: [`用途：${uses.join('、')}`, '城市耕作这一格：生产 +1'], hint: resource.remaining ? '宝可梦站在上面可以采集，只能采一次。' : undefined });
   }
   const nest = expansion?.world.nests.find(item => item.tileIndex === index);
-  if (nest) entities.push({ kind: 'nest', tone: 'wild', title: `${SPECIES_NAMES[nest.speciesId]}巢穴`, subtitle: `威胁${civAside('nest')}`,
-    lines: [...(nest.nextSpawnRound <= view.round + 1 ? ['⚠ 下一轮就会派出暴走宝可梦！把开拓队和工匠撤离，或派宝可梦守住。'] : []), `HP ${nest.hp}/${nest.maxHp} · 第 ${nest.nextSpawnRound} 轮刷出下一只`, `每 ${WORLD_DEFINITIONS.nests.spawnIntervalRounds} 轮刷出暴走宝可梦，它们会攻击所有文明。`],
-    hint: `宝可梦在射程内攻击巢穴可清除，奖励 ${WORLD_DEFINITIONS.nests.clearGoldReward} 金 + ${WORLD_DEFINITIONS.nests.clearSatisfactionReward} 满意度。` });
+  if (nest) {
+    const isV28Nest = nest.tier !== undefined;
+    const tier = nestTier(nest);
+    const reward = isV28Nest ? NEST_GROWTH_RULES.clearReward[tier] : { gold: WORLD_DEFINITIONS.nests.clearGoldReward, satisfaction: WORLD_DEFINITIONS.nests.clearSatisfactionReward, xp: 0 };
+    const nextGrowth = tier === 1 ? NEST_GROWTH_RULES.tier2Growth : tier === 2 ? NEST_GROWTH_RULES.tier3Growth : null;
+    entities.push({ kind: 'nest', tone: 'wild', title: `${SPECIES_NAMES[nest.speciesId]}${isV28Nest ? `${NEST_TIER_NAMES[tier]}（${tier} 级）` : '巢穴'}`, subtitle: `威胁${civAside('nest')}`,
+      lines: [
+        ...(nest.nextSpawnRound <= view.round + 1 ? ['⚠ 下一轮就会派出暴走宝可梦！把开拓队和工匠撤离，或派宝可梦守住。'] : []),
+        `HP ${nest.hp}/${nest.maxHp} · 第 ${nest.nextSpawnRound} 轮刷出下一只`,
+        ...(isV28Nest ? [nextGrowth !== null ? `成长进度 ${nest.growth ?? 0}/${nextGrowth}（满额后升级并进化刷出的暴走宝可梦；2 级起会向荒野分巢）` : '已成长至最高 3 级：会派出更强的进化体并向周围空地分巢！'] : []),
+        `每 ${WORLD_DEFINITIONS.nests.spawnIntervalRounds} 轮刷出暴走宝可梦，它们会攻击所有文明。`,
+      ],
+      hint: `宝可梦在射程内攻击巢穴可清除，奖励 ${reward.gold} 金 + ${reward.satisfaction} 满意度${reward.xp ? ` + ${reward.xp} 经验` : ''}。` });
+  }
   const ball = expansion?.opening?.itemBalls.find(item => item.tileIndex === index);
   if (ball) entities.push({ kind: 'resource', tone: 'info', title: '道具球', subtitle: `探索奖励${civAside('itemBall')}`,
     lines: ['里面装着一件随机道具：金币、科研、精灵球、树果或学习装置。'], hint: '任何己方单位走到这一格就会捡起来，先到先得。' });
@@ -262,11 +275,11 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
   const district = expansion?.districts?.tiles.find(item => item.tileIndex === index);
   if (district) {
     const tone = relationTone(view, district.ownerId);
-    entities.push({ kind: 'district', tone, title: DISTRICTS[district.kind].name, subtitle: (district.ownerId === null ? '停用的设施区（中立）' : district.ownerId === view.playerId ? `城市 ${district.cityId} 的设施区` : `${civName(view, district.ownerId)} 的设施区`) + civAside('district'),
+    entities.push({ kind: 'district', tone, title: DISTRICTS[district.kind].name, subtitle: (district.ownerId === null ? '停用的设施区（中立）' : district.ownerId === view.playerId ? `${cityName(view, district.cityId)} 的设施区` : `${civName(view, district.ownerId)} 的设施区`) + civAside('district'),
       lines: [`占用整格，不能耕作。${!visible && district.ownerId !== view.playerId ? `（第 ${district.lastSeenRound} 轮所见）` : ''}`] });
   }
   const districtProject = expansion?.districts?.projects.find(item => item.tileIndex === index);
-  if (districtProject) entities.push({ kind: 'construction', tone: 'own', title: `${DISTRICTS[districtProject.kind].name}（建造中）`, subtitle: `城市 ${districtProject.cityId} 的生产队列`,
+  if (districtProject) entities.push({ kind: 'construction', tone: 'own', title: `${DISTRICTS[districtProject.kind].name}（建造中）`, subtitle: `${cityName(view, districtProject.cityId)} 的生产队列`,
     lines: [`进度 ${districtProject.progress}/${DISTRICTS[districtProject.kind].cost}`] });
   const site = expansion?.districts?.constructionSites?.find(item => item.tileIndex === index);
   if (site) entities.push({ kind: 'construction', tone: relationTone(view, site.ownerId), title: '施工中', subtitle: civName(view, site.ownerId),

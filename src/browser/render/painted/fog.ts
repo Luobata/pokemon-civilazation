@@ -183,9 +183,10 @@ export function drawFogPainted(f: FogArgs): void {
   }
   g.restore();
   // 2. The land in ink: the map art's own props redrawn in brown ink when it covers the tile, else the procedural ink glyph.
+  // Built tiles suppress standing terrain ink because their painted improvement, district or town draws its own ink version above.
   for (const { index, p } of shown) {
     const biome = scene.tiles[index].biome;
-    if (!biome) continue;
+    if (!biome || (flags.built[index] && !flags.landmarks.has(index))) continue;
     const inked = inkedProp(scene, flags, index, R, sq);
     if (inked) { g.drawImage(inked.canvas, p.x - inked.ox * k, p.y - inked.oy * k, inked.canvas.width * k, inked.canvas.height * k); continue; }
     const glyph = inkGlyph(groundKind(scene, flags, index), Boolean(flags.hill[index]), Boolean(flags.peak[index]), variantOf(index), R, sq);

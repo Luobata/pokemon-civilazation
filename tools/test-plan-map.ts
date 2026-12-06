@@ -22,14 +22,14 @@ const MAP = ['map*.spec.ts', 'selection.spec.ts', 'combat-presentation.spec.ts',
 const VISUAL = ['map-25d.spec.ts', 'ui-painted.spec.ts', 'ui-icons.spec.ts', 'screen-scroll.spec.ts', 'interaction-review.spec.ts', 'm6ui.spec.ts',
   'presentation-batch3.spec.ts', 'world-ui.spec.ts', 'playtest-fixes-*.spec.ts', 'unit-action-bar.spec.ts', 'combat-presentation.spec.ts', 'city-panel.spec.ts',
   'fullscreen-map.spec.ts'];
-const BATTLE = ['combat*.spec.ts', 'battle-evo.spec.ts', 'depth-v26-battles.spec.ts', 'presentation-batch3.spec.ts', 'strength.spec.ts',
+const BATTLE = ['combat*.spec.ts', 'battle-evo.spec.ts', 'battle-hit-fx.spec.ts', 'depth-v26-battles.spec.ts', 'presentation-batch3.spec.ts', 'strength.spec.ts',
   'playtest-fixes-a.spec.ts', 'playtest-fixes-b.spec.ts', 'gym-circuit.spec.ts', 'rivals.spec.ts', 'p3-ui.spec.ts'];
 const UNITS = ['unit-action-bar.spec.ts', 'selection.spec.ts', 'promotions.spec.ts', 'roles.spec.ts', 'unit-classes.spec.ts', 'roster.spec.ts',
   'playtest-fixes-*.spec.ts', 'waypoints.spec.ts'];
 const CITY = ['city-panel.spec.ts', 'districts.spec.ts', 'economy.spec.ts', 'expansion*.spec.ts', 'tile-info.spec.ts', 'improvements-v23.spec.ts',
   'city-network.spec.ts', 'dedications.spec.ts', 'playtest-fixes-2cd.spec.ts', 'opening.spec.ts'];
 const RESEARCH = ['tech-tree.spec.ts', 'research-tasks.spec.ts', 'eras.spec.ts', 'era-honors.spec.ts', 'governments.spec.ts', 'gameplay-v2.spec.ts'];
-const DIPLOMACY = ['diplomacy.spec.ts', 'leaders.spec.ts', 'playtest-fixes-2e.spec.ts', 'civ-glossary.spec.ts'];
+const DIPLOMACY = ['diplomacy.spec.ts', 'leaders.spec.ts', 'playtest-fixes-2e.spec.ts', 'civ-glossary.spec.ts', 'phase3-character.spec.ts'];
 const WORLD = ['world-ui.spec.ts', 'gym-circuit.spec.ts', 'rivals.spec.ts', 'late-game-v26.spec.ts', 'legends.spec.ts', 'regional-dex.spec.ts',
   'strength.spec.ts', 'era-honors.spec.ts', 'playtest-fixes-*.spec.ts', 'presentation-batch3.spec.ts', 'depth-v26-battles.spec.ts'];
 const NOTICES = ['turn-feedback.spec.ts', 'interaction-review.spec.ts', 'presentation-batch3.spec.ts', 'playtest-fixes-2.spec.ts'];
@@ -49,12 +49,13 @@ export const SPEC_RULES: SpecRule[] = [
     why: 'game page wiring: every spec loads it' },
   { files: ['src/browser/render/**', 'src/browser/canvas.ts', 'src/browser/camera.ts', 'src/browser/terrain.ts', 'src/browser/map-icons.ts',
     'src/browser/sprites.ts', 'src/browser/building-art.ts', 'src/browser/site-pins.ts', 'src/browser/city-sites.ts', 'src/browser/tile-coords.ts',
-    'src/browser/ambient-transitions.ts', 'src/browser/fog-memory.ts'], specs: [...MAP, 'tile-info.spec.ts'], why: 'map rendering' },
+    'src/browser/ambient-transitions.ts', 'src/browser/fog-memory.ts', 'src/browser/yield-focus.ts', 'src/browser/lens-picker.ts'], specs: [...MAP, 'tile-info.spec.ts'],
+    why: 'map rendering (lenses and the yields a selection asks for: art-gameplay-next.md phase 1)' },
   { files: ['src/browser/theme.ts'], specs: [...MAP, ...VISUAL], why: 'theme switch (pixel / painted)' },
   { files: ['src/browser/audio/**', 'src/browser/music-director.ts'], specs: ['audio.spec.ts', 'combat-presentation.spec.ts'], why: 'audio' },
-  { files: ['src/browser/battle-*.ts', 'src/browser/lineup-picker.ts', 'src/browser/matchup-grid.ts', 'src/browser/evolution-panel.ts',
+  { files: ['src/browser/battle-*.ts', 'src/browser/fx/**', 'src/browser/lineup-picker.ts', 'src/browser/matchup-grid.ts', 'src/browser/evolution-panel.ts',
     'src/browser/combat-preview.ts', 'src/browser/target-preview.ts', 'src/browser/attack-reason.ts', 'src/browser/capture-reason.ts',
-    'src/browser/action-targets.ts'], specs: BATTLE, why: 'battle presentation and previews' },
+    'src/browser/action-targets.ts'], specs: BATTLE, why: 'battle presentation, game-kit FX adapter, and previews' },
   { files: ['src/browser/unit-panel.ts', 'src/browser/unit-action-bar.ts', 'src/browser/selection-panel.ts', 'src/browser/promotion-panel.ts'],
     specs: UNITS, why: 'unit panels' },
   { files: ['src/browser/waypoints.ts', 'src/browser/world-goto.ts', 'src/browser/client-plans.ts'], specs: ['waypoints.spec.ts', 'playtest-fixes-2.spec.ts', 'world-ui.spec.ts'],
@@ -64,8 +65,14 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/research-panel.ts', 'src/browser/research-card.ts', 'src/browser/tech-tree-panel.ts', 'src/browser/tech-info.ts',
     'src/browser/tree-links.ts', 'src/browser/unlock-icons.ts', 'src/browser/era-panel.ts', 'src/browser/policy-panel.ts'], specs: RESEARCH,
     why: 'research, eras and charters' },
-  { files: ['src/browser/diplomacy-panel.ts', 'src/browser/leader-panel.ts', 'src/browser/civ-names.ts', 'src/browser/civ-hint.ts'], specs: DIPLOMACY,
-    why: 'diplomacy, leaders and civ hints' },
+  { files: ['src/browser/diplomacy-panel.ts', 'src/browser/diplomacy-scene.ts', 'src/browser/leader-panel.ts', 'src/browser/civ-names.ts', 'src/browser/civ-hint.ts'], specs: DIPLOMACY,
+    why: 'diplomacy, leaders, meeting scenes and civ hints' },
+  { files: ['src/browser/city-names.ts', 'src/content/city-names.ts', 'src/core/city-names.ts'], specs: [...CITY, 'turn-and-rail.spec.ts', 'fullscreen-map.spec.ts', 'phase3-character.spec.ts'],
+    why: 'city display names and v28 city renaming (art-gameplay-next phase 3)' },
+  { files: ['src/browser/chronicle.ts', 'src/browser/chronicle-art.ts'], specs: ['phase3-character.spec.ts', 'turn-feedback.spec.ts'],
+    why: 'illustrated chronicle timeline and era review (art-gameplay-next phase 3)' },
+  { files: ['src/content/leader-agendas.ts', 'src/core/leader-agendas.ts', 'src/content/diplomacy-dialogue.ts'], specs: ['v28-grievances.spec.ts', 'phase3-character.spec.ts'],
+    why: 'v28 leader agendas and diplomacy meeting dialogue (art-gameplay-next phase 3)' },
   { files: ['src/browser/world-cards.ts', 'src/browser/gym-panel.ts', 'src/browser/league-*.ts', 'src/browser/rival-tracker.ts', 'src/browser/late-game-ui.ts',
     'src/browser/legend-panel.ts', 'src/browser/challenge-card.ts', 'src/browser/event-tracks.ts', 'src/browser/neutral-panel.ts', 'src/browser/victory-*.ts',
     'src/browser/outcome-panel.ts', 'src/browser/regional-dex-panel.ts', 'src/browser/strength-panel.ts'], specs: WORLD, why: 'world, league and late-game panels' },
@@ -73,7 +80,9 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/ui-icons.ts', 'src/browser/effect-icons.ts', 'src/browser/ui-tip.ts'], specs: ['ui-icons.spec.ts', 'ui-painted.spec.ts', 'tile-info.spec.ts'],
     why: 'icons and tooltips' },
   // docs/design/civ-mechanics-v28.md: the v28 mechanics (rules, AI and their page).
-  { files: ['src/core/v28.ts', 'src/core/stances.ts', 'src/core/roads.ts', 'src/core/disasters.ts', 'src/core/governors.ts', 'src/content/governors.ts', 'src/ai/governor-plan.ts', 'src/core/grievances.ts', 'src/ai/grievance-plan.ts', 'src/ai/disaster-plan.ts', 'src/ai/stance-plan.ts', 'src/guide/v28.ts'], specs: ['v28-*.spec.ts'], why: 'v28 mechanics' },
+  { files: ['src/core/v28.ts', 'src/core/stances.ts', 'src/core/roads.ts', 'src/core/disasters.ts', 'src/core/governors.ts', 'src/content/governors.ts', 'src/ai/governor-plan.ts', 'src/core/grievances.ts', 'src/ai/grievance-plan.ts', 'src/ai/disaster-plan.ts', 'src/ai/stance-plan.ts', 'src/guide/v28.ts'], specs: ['v28-*.spec.ts', 'phase4-v28-systems.spec.ts'], why: 'v28 mechanics' },
+  { files: ['src/content/great-people.ts', 'src/core/great-people.ts', 'src/core/nest-growth.ts', 'src/ai/great-people-plan.ts', 'src/ai/nest-plan.ts', 'src/browser/great-people-art.ts', 'src/browser/great-people-panel.ts'], specs: ['phase4-v28-systems.spec.ts', 'world-ui.spec.ts'],
+    why: 'v28 phase 4 nest growth and named Great People (art-gameplay-next G5)' },
   { files: ['src/browser/audit.ts', 'src/audit/**', 'audit.html', 'src/audit.css'], specs: ['audit.spec.ts'], why: 'audit page' },
   { files: ['src/browser/editor.ts', 'src/editor/**', 'editor.html', 'src/editor.css'], specs: ['entrypoints.spec.ts', 'expansion.spec.ts'], why: 'editor page' },
   { files: ['src/browser/multiplayer.ts', 'src/network/**', 'server/**', 'multiplayer.html', 'src/multiplayer.css'], specs: [...NETWORK, 'mobile-client.spec.ts'], why: 'multiplayer page and server' },

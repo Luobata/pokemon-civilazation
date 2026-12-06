@@ -28,6 +28,7 @@ import { ESSENCES } from '../content/essences.ts';
 const BIOME_LABEL = { grassland: '草原', forest: '森林', mountain: '山地', ocean: '海洋', desert: '荒漠', snow: '雪原', volcano: '火山' } as const;
 import { doctrineEffects } from '../core/leader-doctrines.ts';
 import { ROLE_CITY_ASSAULT } from '../core/role-tactics.ts';
+import { cityName, cityNameHtml } from './city-names.ts';
 import { improvementOptions, improvementYield } from '../core/improvements.ts';
 import { exertsZoc, ignoresZoc, usesTactics } from '../core/tactics.ts';
 import { CREW_SPECIALTIES, IMPROVEMENT_WORK, IMPROVEMENTS, crewSpecialtyFor } from '../content/improvements.ts';
@@ -113,9 +114,9 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
   }
   if (unit.kind === 'logistics' && unit.role === 'trader') {
     const destinations = tradeDestinations(view, unit.id);
-    root.innerHTML = `<div class="unit-card trader-card"><div class="unit-head"><div class="unit-portrait"><img src="${ROLE_POKEMON.trader.sprite}" alt="${ROLE_POKEMON.trader.species}" width="64" height="64"></div><div><strong>商队 · ${ROLE_POKEMON.trader.species}</strong><small>出发城市 ${unit.homeCityId ?? '—'} · 文明 ${view.playerId + 1}</small>${civHint('trader')}</div><span class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
+    root.innerHTML = `<div class="unit-card trader-card"><div class="unit-head"><div class="unit-portrait"><img src="${ROLE_POKEMON.trader.sprite}" alt="${ROLE_POKEMON.trader.species}" width="64" height="64"></div><div><strong>商队 · ${ROLE_POKEMON.trader.species}</strong><small>出发地：${unit.homeCityId !== undefined ? cityNameHtml(view, unit.homeCityId) : '—'} · 文明 ${view.playerId + 1}</small>${civHint('trader')}</div><span class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
       <p class="settler-intro">走到另一座己方城市旁边，开通商路：目的城 食物 +2、生产 +1，出发城 金币 +3，一直有效（城市易主则中断）。路上被敌人攻击会被打散。</p>
-      <ul class="trade-destinations">${destinations.map(item => `<li><button type="button" data-trade-route="${item.cityId}" ${busy || item.reason ? 'disabled' : ''}>通往城市 ${item.cityId}</button>${item.reason ? `<small>${item.reason}</small>` : ''}</li>`).join('') || '<li><small>还没有别的己方城市。</small></li>'}</ul>
+      <ul class="trade-destinations">${destinations.map(item => `<li><button type="button" data-trade-route="${item.cityId}" ${busy || item.reason ? 'disabled' : ''}>通往${cityNameHtml(view, item.cityId)}</button>${item.reason ? `<small>${item.reason}</small>` : ''}</li>`).join('') || '<li><small>还没有别的己方城市。</small></li>'}</ul>
       ${inBar ? '' : `<div class="unit-actions"><button id="move-unit" ${busy || !unit.actionLeft ? 'disabled' : ''}>${mode === 'move' ? '取消移动' : '移动'}</button></div>`}</div>`;
     root.querySelector('#move-unit')?.addEventListener('click', () => callbacks.mode(mode === 'move' ? null : 'move'));
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-trade-route]')) button.addEventListener('click', () => callbacks.issue?.({ type: 'EstablishTradeRoute', unitId: unit.id, toCityId: Number(button.dataset.tradeRoute) }));
@@ -143,7 +144,7 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
   const targetUnit = target?.kind === 'unit' ? view.units.find(unit => unit.id === target.id) : null;
   const targetLabel = targetUnit
     ? targetUnit.kind === 'pokemon' ? CONTENT.species[targetUnit.speciesId].name : '开拓队'
-    : target ? `城市 ${target.id}` : null;
+    : target ? cityName(view, target.id) : null;
   const attackPreview = mode === 'attack' && target ? previewAttack(view, unit.id, { kind: target.kind, id: target.id }) : null;
   const capturePreview = mode === 'capture' && target ? previewCapture(view, unit.id, target.id, ballId) : null;
   const reasonText = (reason: string) => ({ 'at-peace': '未处于战争状态', 'out-of-range': '超出射程', 'attack-unavailable': '当前不可攻击', 'capture-unavailable': '当前不可捕捉' })[reason] ?? reason;

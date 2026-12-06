@@ -52,7 +52,7 @@ export function hexPath(context: CanvasRenderingContext2D, x: number, y: number,
   context.closePath();
 }
 /** Adds a squashed hex to the current path (for one batched fill). */
-export function addHex(context: CanvasRenderingContext2D, x: number, y: number, radius: number, squash: number): void {
+export function addHex(context: CanvasPath, x: number, y: number, radius: number, squash: number): void {
   for (let k = 0; k < 6; k++) {
     const angle = (k * 60 - 30) * Math.PI / 180, px = x + radius * Math.cos(angle), py = y + radius * Math.sin(angle) * squash;
     if (k === 0) context.moveTo(px, py); else context.lineTo(px, py);

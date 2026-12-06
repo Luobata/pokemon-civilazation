@@ -1,5 +1,6 @@
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES, viewCasusBelli } from '../core/grievances.ts';
 import type { Command, PlayerView } from '../core/model.ts';
+import { LEADER_AGENDAS, STANDING_LABELS } from '../content/leader-agendas.ts';
 import { LEADERS } from '../content/leaders.ts';
 import { leaderArtPath } from './leader-panel.ts';
 import { civFlag, civName } from './civ-names.ts';
@@ -26,6 +27,13 @@ export function renderDiplomacyPanel(view: PlayerView, busy: boolean,
       .map(item => item.actorId === view.playerId ? `你在第 ${item.round} 轮谴责了对方` : `对方在第 ${item.round} 轮谴责了你`);
     return `<small class="diplomacy-grievance" data-grievance="${id}" title="对你的不满来源：${sources(theirs)}。你的不满来源：${sources(mine)}。">对你的不满 ${theirs?.value ?? 0} · 你的不满 ${mine?.value ?? 0}${denounced.length ? ` · ${denounced.join('；')}` : ''}</small>`;
   };
+  const agendaRow = (id: number) => {
+    const entry = grievances?.agendas?.[id];
+    if (!entry) return '';
+    const agenda = LEADER_AGENDAS[entry.agendaId];
+    const tip = `${agenda.summary} 偏好：${agenda.likes}；反感：${agenda.dislikes}。当前评估：${entry.reason}。`;
+    return `<small class="diplomacy-agenda standing-${entry.standing}" data-agenda="${id}" title="${tip}">议程 · ${agenda.name}（${STANDING_LABELS[entry.standing]}：${entry.reason}）</small>`;
+  };
   const warLabel = (id: number) => {
     const cause = viewCasusBelli(view, id);
     return cause === null ? '宣战' : `${CASUS_BELLI_NAMES[cause]}宣战（不满 +${GRIEVANCE_RULES.declare[cause]}）`;
@@ -42,7 +50,7 @@ export function renderDiplomacyPanel(view: PlayerView, busy: boolean,
     const cooldown = pair ? Math.max(0, pair.cooldownUntilRound - view.round) : 0;
     const proposal = pair?.proposal ? pair.proposal.proposerId === view.playerId ? '等待对方回应' : '待你回应' : '';
     const leader = civilization.leaderId === undefined ? null : LEADERS[civilization.leaderId];
-    return `<li><div class="diplomacy-civilization">${leader ? `<img class="diplomacy-leader-art" src="${leaderArtPath(leader.id)}" width="44" height="44" alt="${leader.name}像素头像">` : ''}<div class="diplomacy-identity"><strong class="diplomacy-name">${civFlag(view, civilization.id)}${civName(view, civilization.id)}</strong><small class="diplomacy-seat">文明 ${civilization.id + 1}</small><span class="diplomacy-status">${status}</span>${leader ? `<span class="diplomacy-leader-ability">技能 · ${leader.ability}</span><small class="diplomacy-leader-description">${leader.description}</small>` : ''}<small>${cooldown ? `冷却剩余 ${cooldown} 轮` : '无冷却'}${proposal ? ` · ${proposal}` : ''}</small>${grievanceRow(civilization.id)}</div></div><span class="diplomacy-actions">${denounceButton(civilization.id, pair)}<button data-war="${civilization.id}" ${busy || pair?.status !== 'peace' ? 'disabled' : ''}>${warLabel(civilization.id)}</button><button data-peace="${civilization.id}" ${busy || pair?.status !== 'war' || pair.proposal ? 'disabled' : ''}>停战</button></span></li>`;
+    return `<li><div class="diplomacy-civilization">${leader ? `<img class="diplomacy-leader-art" src="${leaderArtPath(leader.id)}" width="44" height="44" alt="${leader.name}像素头像">` : ''}<div class="diplomacy-identity"><strong class="diplomacy-name">${civFlag(view, civilization.id)}${civName(view, civilization.id)}</strong><small class="diplomacy-seat">文明 ${civilization.id + 1}</small><span class="diplomacy-status">${status}</span>${leader ? `<span class="diplomacy-leader-ability">技能 · ${leader.ability}</span><small class="diplomacy-leader-description">${leader.description}</small>` : ''}${agendaRow(civilization.id)}<small>${cooldown ? `冷却剩余 ${cooldown} 轮` : '无冷却'}${proposal ? ` · ${proposal}` : ''}</small>${grievanceRow(civilization.id)}</div></div><span class="diplomacy-actions">${denounceButton(civilization.id, pair)}<button data-war="${civilization.id}" ${busy || pair?.status !== 'peace' ? 'disabled' : ''}>${warLabel(civilization.id)}</button><button data-peace="${civilization.id}" ${busy || pair?.status !== 'war' || pair.proposal ? 'disabled' : ''}>停战</button></span></li>`;
   }).join('')}</ul>`;
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-war]')) button.addEventListener('click', () => {
     confirmWar = Number(button.dataset.war);

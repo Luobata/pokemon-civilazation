@@ -18,6 +18,18 @@ export function storedTheme(): string | null {
 export function saveTheme(theme: Theme): void {
   try { localStorage.setItem(THEME_KEY, theme); } catch { /* private mode: the choice lasts for this page */ }
 }
+/**
+ * The map toolbar's 地块产出 toggle (Y): remembered once the player flips it. Until then it follows the theme — off on the 绘卷 map
+ * (docs/design/art-gameplay-next.md phase 1: yields show for the selected city, settler or builder), on for the frozen pixel maps.
+ */
+export const YIELDS_KEY = 'pokeciv.mapYields';
+export const defaultYields = (theme: Theme) => theme !== 'painted';
+export function storedYields(): boolean | null {
+  try { const value = localStorage.getItem(YIELDS_KEY); return value === '1' ? true : value === '0' ? false : null; } catch { return null; }
+}
+export function saveYields(on: boolean): void {
+  try { localStorage.setItem(YIELDS_KEY, on ? '1' : '0'); } catch { /* private mode: the choice lasts for this page */ }
+}
 /** Marks the document so the theme's CSS applies (`html.theme-painted`). */
 export function applyTheme(theme: Theme): void {
   document.documentElement.classList.toggle('theme-painted', theme === 'painted');
@@ -30,7 +42,7 @@ export function applyTheme(theme: Theme): void {
 // only (nothing is bundled or hotlinked): a CJK face comes first so Latin letters and numerals render from the same family as the
 // Chinese around them instead of falling back to a different face; "UI Latin Marks" (an @font-face in styles.css) only narrows
 // "·" and "×".
-/** UI sans: PingFang (macOS / iOS), Microsoft YaHei (Windows), Noto Sans CJK / Source Han Sans (Linux, Android). */
-export const FONT_UI = '"UI Latin Marks", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", system-ui, sans-serif';
-/** Display serif of the 绘卷 (painted) theme: titles, medallion numbers, map banners. */
-export const FONT_DISPLAY = '"UI Latin Marks", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", "Songti SC", "STSong", "SimSun", serif';
+/** Rounded system font stack (base.css --font-rounded): SF Pro Rounded + Yuanti SC on macOS, clean sans fallbacks elsewhere. */
+export const FONT_UI = '"UI Latin Marks", ui-rounded, "SF Pro Rounded", "Yuanti SC", "STYuanti-SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", system-ui, sans-serif';
+/** Display role of the 绘卷 (painted) theme — titles, medallion numbers, map banners: same rounded system stack (base.css --font-rounded). */
+export const FONT_DISPLAY = FONT_UI;

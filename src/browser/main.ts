@@ -34,6 +34,9 @@ import { loadPokemonSprites } from './sprites.ts';
 import { closeScreen, installScreens, onScreenChange, openScreen, revealPanel } from './screens.ts';
 import { clientTurnEnded, initialClientMode, installClient, saveFileViaShell, syncClient } from './shell/client.ts';
 import { renderDiplomacyPanel, hasPendingPeace } from './diplomacy-panel.ts';
+import { DiplomacySceneController, diplomacyScenesEnabled, setDiplomacyScenesEnabled } from './diplomacy-scene.ts';
+import { ChronicleLog } from './chronicle.ts';
+import { cityName, rememberCityNames } from './city-names.ts';
 import { renderOutcome } from './outcome-panel.ts';
 import { renderNeutralPanel } from './neutral-panel.ts';
 import type { AiPersonality, Command, DisasterFrequency, GameSetup, PlayerView, VisibleEvent } from '../core/model.ts';
@@ -51,13 +54,16 @@ import { constructionNotice, districtPreviewMarkup } from './district-panel.ts';
 import type { DistrictId } from '../content/districts.ts';
 import { BIOME_DISPLAY, FACTION_LEGEND } from './canvas.ts';
 import { FACTIONS, RENDER_MODE_KEY, applyRenderMode, createMapRenderer, requestedRenderMode } from './render/index.ts';
-import type { DebugOverlay, RenderMode } from './render/index.ts';
+import type { AnimationFrame, DebugOverlay, RenderMode } from './render/index.ts';
 import { createMinimap } from './render/minimap.ts';
-import { applyTheme, requestedTheme, saveTheme, storedTheme } from './theme.ts';
+import { applyTheme, defaultYields, requestedTheme, saveTheme, saveYields, storedTheme, storedYields } from './theme.ts';
 import { onMapArtChange } from './render/painted/map-art.ts';
 import { locateTrack } from './render/animation.ts';
 import { describeTile, tileSummary } from './tile-info.ts';
-import { revealCount } from './fog-memory.ts';
+import { rememberedUnits, revealCount } from './fog-memory.ts';
+import { yieldFocusTiles } from './yield-focus.ts';
+import { createLensPicker } from './lens-picker.ts';
+import { lensAvailable } from './render/lens.ts';
 import { renderTilePanel } from './tile-panel.ts';
 import { HEX_RADIUS, fitCamera, fitKnownCamera, hexToWorld, minZoom, tileToScreen, zoomAt } from './camera.ts';
 import type { Camera, Point } from './camera.ts';
@@ -128,13 +134,22 @@ let driver: GameSession;
 const storedRenderMode = (() => { try { return localStorage.getItem(RENDER_MODE_KEY); } catch { return null; } })();
 let theme = requestedTheme(location.search, storedTheme());
 applyTheme(theme);
+showYields.checked = storedYields() ?? defaultYields(theme);
 const initialRenderMode: RenderMode = theme === 'painted' ? 'painted' : requestedRenderMode(location.search, storedRenderMode);
 applyRenderMode(initialRenderMode);
 const renderer = createMapRenderer(canvas, { mode: initialRenderMode });
 const pickIndex = (point: Point, view: PlayerView) => hexToIndex(renderer.pick(point, camera), view.map);
 
-let frameRequested = false;
+let frameRequested = false, fullFrameNeeded = true, ambientTimer: number | null = null;
+function clearAmbientTimer() {
+  if (ambientTimer !== null) { window.clearTimeout(ambientTimer); ambientTimer = null; }
+}
 function requestFrame() {
+  fullFrameNeeded = true;
+  clearAmbientTimer();
+  if (session && !frameRequested) { frameRequested = true; requestAnimationFrame(frame); }
+}
+function requestCanvasFrame() {
   if (session && !frameRequested) { frameRequested = true; requestAnimationFrame(frame); }
 }
 
@@ -196,7 +211,12 @@ document.querySelector<HTMLAnchorElement>('#open-audit')!.addEventListener('clic
   } catch (error) { ui.notice = `无法打开审计副本：${String(error)}`; controls(); }
 });
 
-const minimap = createMinimap(document.querySelector<HTMLElement>('.stage')!, FACTIONS, world => {
+// The bottom-left corner of the map: the minimap and, beside it, the lens picker and the active lens's legend (phase 1).
+const mapCorner = document.createElement('div');
+mapCorner.className = 'map-corner';
+document.querySelector<HTMLElement>('.stage')!.append(mapCorner);
+const lensPicker = createLensPicker(mapCorner, id => { ui.lens = id; requestFrame(); });
+const minimap = createMinimap(mapCorner, FACTIONS, world => {
   ui.deferredFocus = null;
   camera.x = canvas.clientWidth / 2 - world.x * camera.zoom;
   camera.y = canvas.clientHeight / 2 - world.y * camera.zoom;
@@ -204,6 +224,8 @@ const minimap = createMinimap(document.querySelector<HTMLElement>('.stage')!, FA
 });
 
 const reviewedUnits = new ReviewedUnits();
+export const diplomacyScene = new DiplomacySceneController(() => { if (session) requestFrame(); });
+export const chronicle = new ChronicleLog();
 let countdownRound = -1;
 let turnState: TurnStep | null = null;
 // Phones start with the opening goals folded into a chip: the map is small enough already.
@@ -347,7 +369,7 @@ function controls() {
     ? previewDistrict(view, ui.districtPlacement.cityId, ui.districtPlacement.kind, ui.districtPlacement.tileIndex) : null;
   selection.textContent = unit && ui.inspectedTile !== null ? `${unitDefinition(unit, CONTENT).name} → ${tileSummary(describeTile(view, ui.inspectedTile))} · 右侧可直接攻击或捕捉`
     : unit ? `${unitDefinition(unit, CONTENT).name} · 行动点 ${unit.actionLeft} · ${goToOrders.has(unit.id) ? `路标${goToEta(view, unit.id)}` : unit.actionLeft ? '点击高亮格直接移动，右键远处的格子设路标' : '本回合已行动'}`
-    : ui.selectedCity !== null ? `已选城市 ${ui.selectedCity} · 在城市面板建造、训练或采购`
+    : ui.selectedCity !== null ? `已选 ${cityName(view, ui.selectedCity)} · 在城市面板建造、训练或采购`
     : ui.inspectedTile !== null ? `查看：${tileSummary(describeTile(view, ui.inspectedTile))}`
     : '点选城市管理生产，点选单位执行行动，点任意地块查看详情；拖动地图平移，滚轮缩放。';
   actionNotice.textContent = ui.notice || (pendingPeace ? '请先回应停战提议。' : ui.districtPlacement ? '设施区选址：点击格子预览，再确认入队。Esc 取消。' : ui.actionMode === 'attack' ? (targets.length ? `攻击模式：${targets.length} 个可攻击目标（红色虚线）。点目标看战斗预览，再点一次即攻击。Esc 取消。` : '攻击模式：射程内没有可攻击的目标（和平中的文明不能攻击）。Esc 取消。')
@@ -410,7 +432,10 @@ function controls() {
   renderResearchPanel(view, issue, disabled);
   renderNeutralPanel(view, ui.neutralCity, issue, disabled);
   renderDiplomacyPanel(view, busy() || ended, issue);
-  renderOutcome(view, newGame);
+  rememberCityNames(view);
+  chronicle.renderLogPanel();
+  chronicle.renderEraReview(() => { controls(); requestFrame(); });
+  renderOutcome(view, newGame, chronicle.timelineMarkup(chronicle.entries(), true));
   renderLeagueResult(view, openReplay);
   renderBattleLog(view, openReplay);
   renderBallStock(view, openBallShop);
@@ -532,6 +557,8 @@ function issue(action: Command['action'], successNotice?: string) {
   const view = currentView();
   if (busy() || view.outcome) return;
   if (action.type !== 'RespondPeace' && hasPendingPeace(view)) { ui.notice = '请先接受或拒绝停战提议。'; controls(); return; }
+  rememberCityNames(view);
+  const queueStart = session.presentationQueue.length;
   rememberChallenge(view, action);
   const result = session.issue(action);
   if (!result.ok && isPreviewedChallenge(action)) challengeCardResult(view, null);
@@ -555,8 +582,14 @@ function issue(action: Command['action'], successNotice?: string) {
       startQueuedResearch();
       clientTurnEnded();
     }
-    applyCommandStateEffects(ui, action, currentView());
-    if (action.type === 'FoundCity') ui.notice = `城市 ${ui.selectedCity} 已建立。现在可以建造建筑或训练新的单位。`;
+    const afterView = currentView();
+    const newEvents = session.presentationQueue.slice(queueStart);
+    rememberCityNames(afterView);
+    chronicle.observe(view, afterView, newEvents, { live: true });
+    diplomacyScene.observe(view, afterView, newEvents);
+    applyCommandStateEffects(ui, action, afterView);
+    if (action.type === 'FoundCity' && ui.selectedCity !== null) ui.notice = `${cityName(afterView, ui.selectedCity)} 已建立。现在可以建造建筑或训练新的单位。`;
+    if (action.type === 'RenameCity') ui.notice = `已将城市改名为「${cityName(afterView, action.cityId)}」。`;
     advanceToNextUnit(action);
   }
   controls(); requestFrame();
@@ -604,7 +637,7 @@ function confirmDistrictPlacement() {
     if (result.dropPlacement) { cancelDistrictPlacement(); return; }
     ui.notice = result.reason; controls(); return;
   }
-  issue(result.action, `设施区已加入城市 ${result.cityId} 队列；格子已预订。`);
+  issue(result.action, `设施区已加入${cityName(currentView(), result.cityId)}队列；格子已预订。`);
 }
 
 /** `?gameplay=` wins (tests, links); otherwise the new-game menu's 玩法版本 (default v27; v28 is the opt-in rules set). */
@@ -660,33 +693,68 @@ function evolveSelected(intoSpeciesId?: SpeciesId) {
 }
 
 // ---------- Frame loop ----------
-onMapArtChange(() => requestFrame());
-function frame(now: number) {
-  frameRequested = false;
-  const { animation, queueLength } = presentation.advanceAndSample(now, animate.checked);
-  const view = currentView();
-  if (ui.deferredFocus && !busy()) focusHex(ui.deferredFocus);
+/** The lens to draw: only on the 绘卷 map, and only one this game has (a v27 game has no 灾害 lens). */
+function activeLens(view: PlayerView) {
+  return theme === 'painted' && ui.lens && lensAvailable(view, ui.lens) ? ui.lens : null;
+}
+const ghostTileCache = new WeakMap<PlayerView, Set<number>>();
+/** Tiles with a remembered unit: hovering one redraws the map so its 「第 N 轮」 shows. */
+function ghostTiles(view: PlayerView): Set<number> {
+  let tiles = ghostTileCache.get(view);
+  if (!tiles) { tiles = new Set(rememberedUnits(view).map(item => item.index)); ghostTileCache.set(view, tiles); }
+  return tiles;
+}
+onMapArtChange(() => requestCanvasFrame());
+function mapRenderInput(view: PlayerView, animation: AnimationFrame) {
   const paths = ui.selected === null ? {} : reachablePaths(view, ui.selected);
   const targets = ui.selected === null ? [] : actionTargets(view, ui.selected, ui.actionMode, ui.selectedBall).map(target => hexToIndex(target.position, view.map)!);
-  const drawStarted = performance.now();
-  presentation.lastRenderStats = renderer.render({
+  return {
     view: import.meta.env.DEV && god.checked ? developerAdapter.getDebugView() : view, camera, animation,
     selected: ui.selected, selectedCity: ui.selectedCity, reachable: Object.keys(paths).map(Number), cursorIndex: ui.keyboardIndex,
     actionMode: ui.actionMode, actionTargets: targets, pendingTargetIndex: ui.pendingTarget?.index, inspectedTile: ui.inspectedTile,
     debugOverlay: import.meta.env.DEV ? document.querySelector<HTMLSelectElement>('#debug-overlay')!.value as DebugOverlay : 'none',
     districtPlacement: ui.districtPlacement ? { sites: districtSites(view, ui.districtPlacement.cityId, ui.districtPlacement.kind), selectedTileIndex: ui.districtPlacement.tileIndex } : undefined,
     goTo: goToRoute(view),
-    layers: { yields: showYields.checked },
-  });
+    layers: { yields: showYields.checked, lens: activeLens(view) },
+    yieldFocus: yieldFocusTiles(view, ui.selected, selectedSites(view).map(site => site.position)),
+    hoverIndex: ui.hoverIndex,
+    recentDisasters: presentation.recentDisastersFor(view.round),
+  };
+}
+function frame(now: number) {
+  frameRequested = false;
+  clearAmbientTimer();
+  const full = fullFrameNeeded;
+  fullFrameNeeded = false;
+  // Phase 2 (A6): animated 绘卷 map — active only in painted theme with 移动动画 checked, reduced-motion off and the map visible.
+  const screenOpen = !document.querySelector<HTMLElement>('#screen-host')!.hidden || diplomacyScene.isOpen() || chronicle.hasEraReview();
+  const ambientOn = theme === 'painted' && animate.checked && !presentation.reducedMotion() && !document.hidden && !screenOpen;
+  if (!full && !presentation.isBusy()) {
+    // Canvas-only tick (ambient clock, newly loaded sprites/SVG art): repaint without calling presentation.afterFrame() / controls().
+    presentation.lastRenderStats = renderer.render(mapRenderInput(currentView(), ambientOn ? { poses: [], effects: [], ambient: now } : { poses: [], effects: [] }));
+    if (ambientOn && !frameRequested && ambientTimer === null) ambientTimer = window.setTimeout(() => { ambientTimer = null; requestCanvasFrame(); }, 34);
+    return;
+  }
+  const { animation, queueLength } = presentation.advanceAndSample(now, animate.checked);
+  const view = currentView();
+  if (ui.deferredFocus && !busy()) focusHex(ui.deferredFocus);
+  const frameAnimation = ambientOn ? { ...animation, ambient: now } : animation;
+  const drawStarted = performance.now();
+  presentation.lastRenderStats = renderer.render(mapRenderInput(view, frameAnimation));
   updateCombatCard(view);
   updateSitePins(view);
   minimap.update(view, camera, { width: canvas.clientWidth, height: canvas.clientHeight });
+  lensPicker.update(theme === 'painted' ? view : null, activeLens(view));
   recordFrameDuration(ui, performance.now() - drawStarted);
   if (import.meta.env.DEV) {
     const metrics = computeFrameMetrics(ui);
     frameMetricsElement.textContent = `帧绘制耗时（最近 ${metrics.samples} 帧）：${metrics.last.toFixed(2)} ms\n均值 ${metrics.mean.toFixed(2)} ms · p95 ${metrics.p95.toFixed(2)} ms · 最大 ${metrics.max.toFixed(2)} ms`;
   }
   presentation.afterFrame(queueLength);
+  // Keep the animated 绘卷 layer ticking smoothly (~30 fps) via canvas-only ambient ticks without rebuilding HUD DOM or caches.
+  if (ambientOn && !frameRequested && ambientTimer === null) {
+    ambientTimer = window.setTimeout(() => { ambientTimer = null; requestCanvasFrame(); }, 34);
+  }
 }
 
 function openReplay(replay: BattleReplay) {
@@ -804,6 +872,10 @@ function newGame() {
     ui.deferredFocus = null; ui.frameDurations.length = 0;
     rail.clear(); countdownRound = -1; reviewedUnits.clear();
     presentation.reset(true); resetGoTo();
+    const freshView = currentView();
+    rememberCityNames(freshView);
+    diplomacyScene.reset(freshView);
+    chronicle.reset(freshView);
     sequence.value = '0';
     canvas.hidden = false;
     fitKnown();
@@ -899,6 +971,14 @@ const tooltip = createMapTooltip({
   },
 });
 
+function setHover(index: number | null) {
+  if (index === ui.hoverIndex) return;
+  const before = ui.hoverIndex;
+  ui.hoverIndex = index;
+  if (!session) return;
+  const ghosts = ghostTiles(currentView());
+  if ((before !== null && ghosts.has(before)) || (index !== null && ghosts.has(index))) requestFrame();
+}
 installMapPointerControls({
   canvas, camera,
   getView: () => session ? currentView() : null,
@@ -909,9 +989,10 @@ installMapPointerControls({
   onPan: () => { ui.deferredFocus = null; requestFrame(); },
   onZoom: () => { ui.deferredFocus = null; requestFrame(); },
   onClick: index => { tooltip.resetKey(); activateIndex(index); },
-  onLeave: () => tooltip.hide(),
+  onLeave: () => { tooltip.hide(); setHover(null); },
   onHover: (event, point, index, dragging) => {
     tooltip.update(event, point, index, dragging);
+    setHover(dragging || event.pointerType !== 'mouse' ? null : index);
     if (!dragging && ui.goToMode && index !== ui.goToHover) { ui.goToHover = index; requestFrame(); }
     if (!dragging && ui.districtPlacement && index !== null && index !== ui.districtPlacement.tileIndex) {
       ui.districtPlacement.tileIndex = index; controls(); requestFrame();
@@ -981,9 +1062,14 @@ document.querySelector('#fit-known')!.addEventListener('click', () => { if (sess
   toggle.addEventListener('click', () => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { /* refused by the browser */ }); });
   document.addEventListener('fullscreenchange', () => { toggle.textContent = document.fullscreenElement ? '退出全屏' : '全屏'; toggle.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement))); });
 }
-/** The map is behind something modal: a screen, a native dialog, the battle replay, the lineup picker or a wonder's story card. */
+/** The map is behind something modal: a screen, a native dialog, the battle replay, the lineup picker, diplomacy scene, era review or a wonder's story card. */
 const mapBlocked = () => !session || !document.querySelector<HTMLElement>('#screen-host')!.hidden
-  || Boolean(document.querySelector('dialog[open], #battle-viewer, #lineup-picker:not([hidden]), .legend-arrival'));
+  || Boolean(document.querySelector('dialog[open], #battle-viewer, #lineup-picker:not([hidden]), .legend-arrival, #diplomacy-meeting, #era-review'));
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  if (diplomacyScene.isOpen()) { event.stopImmediatePropagation(); event.preventDefault(); diplomacyScene.dismiss(); return; }
+  if (chronicle.hasEraReview()) { event.stopImmediatePropagation(); event.preventDefault(); chronicle.dismissEraReview(); controls(); requestFrame(); }
+}, true);
 installCameraPan({ camera, isBlocked: mapBlocked, onPan: () => { ui.deferredFocus = null; tooltip.hide(); requestFrame(); } });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Home' || event.ctrlKey || event.metaKey || event.altKey || mapBlocked()) return;
@@ -1002,13 +1088,22 @@ document.querySelector('#replay')!.addEventListener('click', () => {
     driver.replayTo(Number(sequence.value));
     clearSelectionState(ui); ui.deferredFocus = null;
     presentation.clearMemories(); presentation.reset(false); resetGoTo();
+    const replayedView = currentView();
+    rememberCityNames(replayedView);
+    diplomacyScene.reset(replayedView);
+    chronicle.reset(replayedView);
     skip();
   } catch (error) { ui.notice = error instanceof Error ? error.message : String(error); controls(); }
 });
 document.querySelector('#resume')!.addEventListener('click', () => {
   if (transitionBlocked()) return;
   driver.resumeFromReplay(); resetGoTo(); clearSelectionState(ui); ui.deferredFocus = null;
-  presentation.clearMemories(); controls(); requestFrame();
+  presentation.clearMemories();
+  const resumedView = currentView();
+  rememberCityNames(resumedView);
+  diplomacyScene.reset(resumedView);
+  chronicle.reset(resumedView);
+  controls(); requestFrame();
 });
 
 const saveKey = 'pokemon-civilization-save';
@@ -1020,6 +1115,10 @@ function load(text: string) {
   ui.deferredFocus = null; ui.frameDurations.length = 0; ui.notice = '读档完成';
   rail.clear(); countdownRound = -1; reviewedUnits.clear();
   presentation.reset(true); resetGoTo();
+  const loadedView = currentView();
+  rememberCityNames(loadedView);
+  diplomacyScene.reset(loadedView);
+  chronicle.reset(loadedView);
   fitKnown();
   // The explored-land framing keeps the selected city in view; centre on it only when it fell outside (a very wide empire).
   const focusCity = currentView().economy.cities.find(city => city.id === ui.selectedCity);
@@ -1054,7 +1153,10 @@ document.querySelector<HTMLInputElement>('#import-save')!.addEventListener('chan
 });
 
 god.addEventListener('change', skip);
-showYields.addEventListener('change', requestFrame);
+animate.addEventListener('change', () => { if (!animate.checked) clearAmbientTimer(); if (session) requestFrame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearAmbientTimer(); else if (session) requestFrame(); });
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => { if (session) requestFrame(); });
+showYields.addEventListener('change', () => { saveYields(showYields.checked); requestFrame(); });
 if (!import.meta.env.DEV) {
   document.querySelector<HTMLElement>('#god-label')!.hidden = true;
   frameMetricsElement.hidden = true;
@@ -1077,6 +1179,11 @@ document.querySelector<HTMLElement>('#audio-settings-root')!.innerHTML = audioSe
     renderer.setMode(mode);
     if (session) fit();
   });
+  document.querySelector('#render-settings')!.insertAdjacentHTML('afterend', `<fieldset class="audio-settings scene-settings" id="scene-settings"><legend>会面场景</legend>
+    <label class="audio-mute"><input id="diplomacy-scenes-toggle" type="checkbox"${diplomacyScenesEnabled() ? ' checked' : ''} />v28 外交会面场景</label></fieldset>`);
+  document.querySelector<HTMLInputElement>('#diplomacy-scenes-toggle')!.addEventListener('change', event => {
+    setDiplomacyScenesEnabled((event.target as HTMLInputElement).checked);
+  });
 }
 {
   const renderSettings = document.querySelector<HTMLFieldSetElement>('#render-settings')!;
@@ -1087,6 +1194,7 @@ document.querySelector<HTMLElement>('#audio-settings-root')!.innerHTML = audioSe
   document.querySelector('#theme-settings')!.addEventListener('change', event => {
     theme = (event.target as HTMLInputElement).value === 'painted' ? 'painted' : 'pixel';
     saveTheme(theme); applyTheme(theme);
+    if (storedYields() === null) showYields.checked = defaultYields(theme);
     renderSettings.disabled = theme === 'painted';
     const pixelMode = requestedRenderMode(location.search.replace(/[?&]theme=[^&]*/, ''), (() => { try { return localStorage.getItem(RENDER_MODE_KEY); } catch { return null; } })());
     for (const input of renderSettings.querySelectorAll<HTMLInputElement>('input')) input.checked = theme === 'pixel' && input.value === pixelMode;
@@ -1113,7 +1221,7 @@ for (const faction of FACTION_LEGEND) {
 }
 renderLeaderSetup();
 newGame();
-loadPokemonSprites(requestFrame);
+loadPokemonSprites(requestCanvasFrame);
 installClient({
   selectionKey: () => ui.selected !== null || ui.selectedCity !== null || ui.neutralCity !== null || ui.inspectedTile !== null
     ? `${ui.selected}|${ui.selectedCity}|${ui.neutralCity?.id ?? ''}|${ui.inspectedTile}` : '',

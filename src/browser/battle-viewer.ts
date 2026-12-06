@@ -17,6 +17,7 @@ import type { UiIconName } from './ui-icons.ts';
 import { placeCard } from './combat-preview.ts';
 import { attackSound } from './audio/sfx.ts';
 import type { SoundId } from './audio/sfx.ts';
+import { BATTLE_HIT_FX_DURATION_MS, drawBattleHitFx } from './fx/battle-hit.ts';
 
 // ---------- timeline ----------
 
@@ -238,6 +239,7 @@ function draw(state: Viewer, dt: number): boolean {
       context.fillStyle = hpColor(hp, fighter.maxHp); context.fillRect(left, top, Math.max(hp > 0 ? 1 : 0, Math.round(width * hp / fighter.maxHp)), 2);
     }
   }
+  let activeFxRecipe = '';
   if (strike && attacker && defender && state.motion) {
     const from = positions.get(attacker.id)!, to = positions.get(defender.id)!, color = TYPE_COLORS[strike.typeId] ?? '#FFFDF7';
     const fromPoint = { x: from.x, y: from.feet - from.size * .5 }, toPoint = { x: to.x, y: to.feet - to.size * .45 };
@@ -251,9 +253,28 @@ function draw(state: Viewer, dt: number): boolean {
       }
       context.globalAlpha = 1;
     }
-    if (local >= impact && !state.fired.has(`hit:${index}`)) {
-      state.fired.add(`hit:${index}`);
-      burst(toPoint.x, toPoint.y, color, effectTone(strike.effectiveness) === 'super' ? 22 : 12);
+    const hitElapsed = local - impact;
+    if (hitElapsed >= 0 && hitElapsed <= BATTLE_HIT_FX_DURATION_MS) {
+      // Route B step 5: battle-hit impact FX evaluated from unmodified game-kit core.json recipes.
+      const actorScale = Math.max(0.38, Math.min(0.68, from.size / 64));
+      const targetScale = Math.max(0.38, Math.min(0.68, to.size / 64));
+      const drawn = drawBattleHitFx(
+        context,
+        {
+          actor: { x: fromPoint.x, y: fromPoint.y, footY: from.feet, scale: actorScale },
+          target: { x: toPoint.x, y: toPoint.y, footY: to.feet, scale: targetScale },
+          elapsedMs: hitElapsed,
+          typeId: strike.typeId,
+          ranged: attacker.ranged,
+          effectiveness: strike.effectiveness,
+          ko: strike.fainted,
+          seed: `${battleIndex}:${beat.kind === 'strike' ? beat.strike : index}:${strike.round}:${strike.attackerId}:${strike.defenderId}`,
+          team: attacker.side === 'home' ? 0 : 1,
+        },
+        { width: ARENA_WIDTH, height: ARENA_HEIGHT },
+        { maxFlashAlpha: 0.24 },
+      );
+      if (drawn.items.length > 0) activeFxRecipe = drawn.recipe;
     }
     if (local >= impact && local < impact + 760) {
       const t = (local - impact) / 760;
@@ -262,6 +283,8 @@ function draw(state: Viewer, dt: number): boolean {
       if (tone !== 'normal' && local > impact + 120) outlined(context, EFFECT_TEXT[tone].replace(/[！…]+$/, ''), toPoint.x, toPoint.y + 4, 6, tone === 'super' ? '#8FE3A0' : tone === 'weak' ? '#F2C14E' : '#C9D2D6');
     }
   }
+  if (activeFxRecipe) state.root.dataset.fxRecipe = activeFxRecipe;
+  else delete state.root.dataset.fxRecipe;
   const particles = stepParticles(context, dt);
   // Classic info boxes: the side's last active Pokémon with its HP, and one ball per team member.
   for (const side of ['away', 'home'] as const) infoBox(context, battle, side, focusOf(replay, plan, index, battleIndex, side), hpOf, hpStart, battleIndex);
@@ -563,3 +586,10 @@ export function closeBattleViewer(): void {
   state.onClose?.();
 }
 export const battleViewerOpen = () => viewer !== null;
+/** Seeks the open battle viewer to a deterministic timestamp (ms), optionally pausing playback. */
+export function seekBattleViewer(timeMs: number, pause = true): boolean {
+  if (!viewer) return false;
+  if (pause) viewer.playing = false;
+  seek(viewer, timeMs);
+  return true;
+}

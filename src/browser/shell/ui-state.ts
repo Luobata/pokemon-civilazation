@@ -4,6 +4,7 @@ import type { BallId } from '../../content/economy.ts';
 import type { Hex } from '../../core/hex.ts';
 import type { CitySummary, PlayerView } from '../../core/model.ts';
 import type { Camera } from '../camera.ts';
+import type { LensId } from '../render/lens.ts';
 import type { ActionMode, PendingTarget } from '../unit-panel.ts';
 
 export type DistrictPlacement = { cityId: number; kind: DistrictId; tileIndex: number | null };
@@ -23,6 +24,10 @@ export type UIState = {
   selectedBall: BallId;
   goToMode: boolean;
   goToHover: number | null;
+  /** Tile under the mouse (a remembered unit shows its round there; art-gameplay-next.md phase 1). */
+  hoverIndex: number | null;
+  /** The active map lens (绘卷 only), or null. */
+  lens: LensId | null;
   arrivedUnitId: number | null;
   notice: string;
   deferredFocus: Hex | null;
@@ -45,6 +50,8 @@ export function createUIState(): UIState {
     selectedBall: 'pokeBall',
     goToMode: false,
     goToHover: null,
+    hoverIndex: null,
+    lens: null,
     arrivedUnitId: null,
     notice: '',
     deferredFocus: null,

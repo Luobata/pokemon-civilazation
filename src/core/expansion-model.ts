@@ -23,6 +23,8 @@ import type { RoadEvent, RoadsState, RoadView } from './roads.ts';
 import type { DisasterEvent, DisastersState, DisasterView } from './disasters.ts';
 import type { GovernorAction, GovernorEvent, GovernorsState, GovernorView } from './governors.ts';
 import type { GrievanceAction, GrievanceEvent, GrievancesState, GrievanceView } from './grievances.ts';
+import type { CityNameAction, CityNameEvent, CityNamesState } from './city-names.ts';
+import type { GreatPeopleAction, GreatPeopleEvent, GreatPeopleState, GreatPeopleView } from './great-people.ts';
 import type { StanceAction } from './stances.ts';
 import type { LandmarkEvent, LandmarkState, LandmarkView } from './landmarks.ts';
 import type { GymCircuitAction, GymCircuitEvent, GymCircuitState, GymCircuitView } from './gym-circuit.ts';
@@ -84,6 +86,10 @@ export type ExpansionState = {
   governors?: GovernorsState;
   /** gameplayVersion 28 only (§1-E). */
   grievances?: GrievancesState;
+  /** gameplayVersion 28 only (art-gameplay-next phase 3): player-edited city names by cityId. */
+  cityNames?: CityNamesState;
+  /** gameplayVersion 28 only (art-gameplay-next phase 4): competitive named Great People pool. */
+  greatPeople?: GreatPeopleState;
   /** gameplayVersion >= 24 only (docs/design/world-v24.md): A3 landmarks, B gym circuit, C rival trainers, D research tasks. */
   landmarks?: LandmarkState;
   gymCircuit?: GymCircuitState;
@@ -99,13 +105,13 @@ export type ExpansionState = {
   /** gameplayVersion >= 27 only (docs/design/pace-v27.md §4), created at the first completed city project or legend trail. */
   cityProjects?: CityProjectState;
 };
-export type ExpansionView = { version: 1; world: WorldView; civilization: CivilizationView; leaders: LeaderSystemsView; improvements?: ImprovementView; discoveries?: TechId[]; policies?: PolicyView; essences?: EssenceView; eraAbilities?: EraAbilityView; bonds?: Record<number, { bond: number; pressure: BondBreakdown }>; rareBerries?: RareBerryView; contests?: ContestView; faith?: FaithView; districts?: DistrictView; eraHonors?: EraHonorView; promotions?: PromotionView; legends?: LegendView; cityNetwork?: CityNetworkView; opening?: OpeningView; roads?: RoadView; disasters?: DisasterView; governors?: GovernorView; grievances?: GrievanceView;
+export type ExpansionView = { version: 1; world: WorldView; civilization: CivilizationView; leaders: LeaderSystemsView; improvements?: ImprovementView; discoveries?: TechId[]; policies?: PolicyView; essences?: EssenceView; eraAbilities?: EraAbilityView; bonds?: Record<number, { bond: number; pressure: BondBreakdown }>; rareBerries?: RareBerryView; contests?: ContestView; faith?: FaithView; districts?: DistrictView; eraHonors?: EraHonorView; promotions?: PromotionView; legends?: LegendView; cityNetwork?: CityNetworkView; opening?: OpeningView; roads?: RoadView; disasters?: DisasterView; governors?: GovernorView; grievances?: GrievanceView; cityNames?: CityNamesState; greatPeople?: GreatPeopleView;
   landmarks?: LandmarkView; gymCircuit?: GymCircuitView; rivals?: RivalView; researchTasks?: ResearchTaskView;
   goldSinks?: GoldSinkView; contestSeasons?: ContestSeasonView; raids?: RaidView; victoryWatch?: VictoryWatchView;
   wildEncounters?: WildEncounterView; cityProjects?: CityProjectView };
 export type ExpansionAction = WorldAction | CivilizationAction | LeaderAction | ImprovementAction | PolicyAction | EssenceAction | EraAbilityAction | BondAction | RareBerryAction | ContestAction | FaithAction | PromotionAction | CityNetworkAction | DedicationAction | PillageAction | GymCircuitAction
-  | GoldSinkAction | ContestSeasonAction | RivalDuelAction | MaxRaidAction | StanceAction | GovernorAction | GrievanceAction;
-export type ExpansionEvent = WorldEvent | CivilizationEvent | LeaderEvent | ImprovementEvent | DiscoveryEvent | PolicyEvent | EssenceEvent | EraAbilityEvent | BondEvent | RareBerryEvent | ContestEvent | FaithEvent | EraHonorEvent | PromotionEvent | LegendEvent | CityNetworkEvent | OpeningEvent | DedicationEvent | PillageEvent | RoadEvent | DisasterEvent | GovernorEvent | GrievanceEvent
+  | GoldSinkAction | ContestSeasonAction | RivalDuelAction | MaxRaidAction | StanceAction | GovernorAction | GrievanceAction | CityNameAction | GreatPeopleAction;
+export type ExpansionEvent = WorldEvent | CivilizationEvent | LeaderEvent | ImprovementEvent | DiscoveryEvent | PolicyEvent | EssenceEvent | EraAbilityEvent | BondEvent | RareBerryEvent | ContestEvent | FaithEvent | EraHonorEvent | PromotionEvent | LegendEvent | CityNetworkEvent | OpeningEvent | DedicationEvent | PillageEvent | RoadEvent | DisasterEvent | GovernorEvent | GrievanceEvent | CityNameEvent | GreatPeopleEvent
   | LandmarkEvent | GymCircuitEvent | RivalEvent | ResearchTaskEvent
   | GoldSinkEvent | ContestSeasonEvent | RaidEvent | RivalDuelEvent | LegendRaceEvent | OpeningGiftEvent | VictoryWatchEvent
   | OpeningSafetyEvent | CityProjectEvent;

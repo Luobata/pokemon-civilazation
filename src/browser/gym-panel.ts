@@ -19,6 +19,7 @@ import { pokemonPortrait, pokemonSpritePath } from './sprites.ts';
 import { artImage, typeBadge, uiIcon } from './ui-icons.ts';
 import type { TileEntity } from './tile-info.ts';
 import { civFlag, civLeaderName, civName, civOrYou } from './civ-names.ts';
+import { cityName } from './city-names.ts';
 
 /** Primary and secondary type of a species (the battle's order: the primary type attacks). */
 export const speciesTypes = (content: Content, id: SpeciesId): TypeId[] => {
@@ -76,7 +77,8 @@ export function v24TileEntities(view: PlayerView, index: number): (TileEntity & 
   const rivals = view.expansion?.rivals, pending = rivals?.pending;
   if (rivals && pending?.tileIndex === index) {
     const capital = view.economy.player.headquartersCityId === pending.cityId;
-    entities.push({ kind: 'rival', tone: 'enemy', title: `⚠ 劲敌${rivals.name}将在第 ${pending.round} 轮出现`, subtitle: `目标：${capital ? '首都' : `城市 ${pending.cityId}`}（只有你看得到这条预告）`,
+    const targetName = capital ? `首都 ${cityName(view, pending.cityId)}` : cityName(view, pending.cityId);
+    entities.push({ kind: 'rival', tone: 'enemy', title: `⚠ 劲敌${rivals.name}将在第 ${pending.round} 轮出现`, subtitle: `目标：${targetName}（只有你看得到这条预告）`,
       // v26: the first visit brings a Pokémon neutral to the starter (rivalNeutrals), the later ones its counters.
       lines: [`劲敌第 ${rivals.encounter + 1} 次登场，带着${rivals.encounter === 0 ? '一只与你御三家属性互不克制' : '克制你御三家'}的宝可梦。它们只打你的宝可梦和城市（城市不会低于 1 HP），不打开拓队、工匠和商队，${rivalStayRounds(contentForView(view), rivals.encounter)} 轮后离开。`],
       hint: '在目标城市附近留几只宝可梦；全部击倒有奖励。' });
@@ -124,7 +126,7 @@ export function v24PanelCards(view: PlayerView, button: (label: string, action: 
           : button('挑战四天王', { type: 'ChallengeEliteFour', unitIds: own.map(unit => unit.id) }, elite === null) + (elite ? `<small class="gym-blocker">${esc(gymBlockerText(elite))}</small>` : '')));
   }
   if (rivals) {
-    const status = rivals.pending ? `⚠ 第 ${rivals.pending.round} 轮登场，目标：${view.economy.player.headquartersCityId === rivals.pending.cityId ? '首都' : `城市 ${rivals.pending.cityId}`}`
+    const status = rivals.pending ? `⚠ 第 ${rivals.pending.round} 轮登场，目标：${view.economy.player.headquartersCityId === rivals.pending.cityId ? `首都 ${cityName(view, rivals.pending.cityId)}` : cityName(view, rivals.pending.cityId)}`
       : rivals.activeUnitIds.length ? `正在你的领土附近（第 ${rivals.encounter} 次登场，还剩 ${rivals.activeUnitIds.length} 只）`
       : rivals.nextArrival !== null ? `下一次登场：第 ${rivals.nextArrival} 轮（提前 ${RIVAL_RULES_V24.warningRounds} 轮预告）` : '三次登场都已结束。';
     const outcomes = rivals.outcomes.map((outcome, index) => `第 ${index + 1} 次：${({ defeated: '击退', departed: '离开', skipped: '未登场' } as const)[outcome]}`).join(' · ');

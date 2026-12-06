@@ -9,6 +9,7 @@ import type { LegendView } from '../core/legends.ts';
 import type { PlayerView } from '../core/model.ts';
 import { civHint } from './civ-hint.ts';
 import { civOrYou } from './civ-names.ts';
+import { cityNameHtml } from './city-names.ts';
 import { contentForView } from '../content/units.ts';
 import { viewLegendCost } from '../core/legend-favor.ts';
 import { legendFavorChip, legendTrailNote } from './city-projects-ui.ts';
@@ -71,8 +72,8 @@ export function legendScreenMarkup(view: PlayerView): string {
     const legend = LEGEND_WONDERS[id], wonder = legends.wonders.find(item => item.legendId === id), building = legends.building.find(item => item.legendId === id);
     const clue = legends.clues.includes(id), story = LEGEND_STORIES[id];
     const state: CardState = wonder ? wonder.ownerId === view.playerId ? 'mine' : 'theirs' : building ? 'building' : clue && legends.generation >= legend.generation ? 'ready' : clue ? 'clue' : legends.generation < legend.generation ? 'locked' : 'unknown';
-    const status = { mine: `已建成 · 你的城市 ${wonder?.cityId ?? ''}（第 ${wonder?.round} 轮）`, theirs: `已被${civName(wonder?.ownerId ?? null)}建成（第 ${wonder?.round} 轮）`,
-      building: `建造中 · 城市 ${building?.cityId} · ${building?.progress}/${building?.cost}`, ready: `有线索，可以开工（${siteText(legends, id)}）`,
+    const status = { mine: `已建成 · ${wonder?.cityId !== undefined ? cityNameHtml(view, wonder.cityId) : ''}（第 ${wonder?.round} 轮）`, theirs: `已被${civName(wonder?.ownerId ?? null)}建成（第 ${wonder?.round} 轮）`,
+      building: `建造中 · ${building ? cityNameHtml(view, building.cityId) : ''} · ${building?.progress}/${building?.cost}`, ready: `有线索，可以开工（${siteText(legends, id)}）`,
       clue: `有线索 · 进入第 ${legend.generation} 世代后可以开工`, unknown: `线索：${LEGEND_CLUE_TEXT(legend.clue)}`, locked: `第 ${legend.generation} 世代 · 线索：${LEGEND_CLUE_TEXT(legend.clue)}` }[state];
     const chapters = story ? [clue || wonder ? ['第一章 · 线索', story.clue] : null, building || state === 'mine' ? ['第二章 · 筑殿', story.building] : null,
       state === 'mine' ? ['终章 · 降临', story.complete] : null].filter((item): item is string[] => item !== null) : [];
