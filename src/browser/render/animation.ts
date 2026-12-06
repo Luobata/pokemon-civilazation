@@ -119,7 +119,13 @@ export class Timeline {
   advance(now: number): void {
     const gap = this.lastNow === null ? 0 : now - this.lastNow;
     this.lastNow = now;
-    if (gap > MAX_FRAME_GAP_MS) for (const item of this.running) if (item.track.paced) item.started += gap - 1000 / 60;
+    if (gap > MAX_FRAME_GAP_MS) {
+      for (const item of this.running) {
+        if (!item.track.paced) continue;
+        const trackGap = Math.min(gap, now - item.started);
+        if (trackGap > MAX_FRAME_GAP_MS) item.started += trackGap - 1000 / 60;
+      }
+    }
     const ended = this.running.filter(item => now - item.started >= item.track.duration);
     this.running = this.running.filter(item => !ended.includes(item));
     for (const item of this.running) cue(item, now - item.started);
@@ -403,10 +409,10 @@ export const AMBIENT_FADE_MS = 1200;
  * live lookup (a unit that can still move). Non-blocking: it plays alongside the event queue and never holds input.
  */
 export function pulseTrack(key: string, position: Hex | ((context: TrackContext) => Hex | undefined), color: string, label?: string, icon?: PulseIcon): Track {
-  return { key, duration: PULSE_MS, blocking: false,
+  return { key, duration: PULSE_MS, blocking: false, paced: true,
     sample(elapsed, context, frame) {
       const at = typeof position === 'function' ? position(context) : position;
-      if (at) frame.effects.push({ kind: 'pulse', position: at, color, progress: Math.min(1, elapsed / PULSE_MS), ...(label ? { label } : {}), ...(icon ? { icon } : {}) });
+      if (at) frame.effects.push({ kind: 'pulse', position: at, color, progress: clamp01(elapsed / PULSE_MS), ...(label ? { label } : {}), ...(icon ? { icon } : {}) });
     } };
 }
 /** depth-v26 §6.1 locate: the camera has centred on a tile; a gold chevron pulse repeats on it for 1.5 s. */
