@@ -7,6 +7,7 @@ import { hexToWorld } from '../camera.ts';
 import type { Point } from '../camera.ts';
 import type { SceneWeather, UnitMarkIdentity } from './scene.ts';
 import type { SpeciesId, TypeId } from '../../content/species.ts';
+import { clamp01, easeInOutQuad, easeOutQuad } from '../vendor/game-kit/timeline/index.ts';
 
 /** A hit landing on a tile: white flash, and with `burst` a game-kit battle-hit recipe in the attack type's palette. */
 export type MapEffect = {
@@ -118,7 +119,13 @@ export class Timeline {
   advance(now: number): void {
     const gap = this.lastNow === null ? 0 : now - this.lastNow;
     this.lastNow = now;
-    if (gap > MAX_FRAME_GAP_MS) for (const item of this.running) if (item.track.paced) item.started += gap - 1000 / 60;
+    if (gap > MAX_FRAME_GAP_MS) {
+      for (const item of this.running) {
+        if (!item.track.paced) continue;
+        const trackGap = Math.min(gap, now - item.started);
+        if (trackGap > MAX_FRAME_GAP_MS) item.started += trackGap - 1000 / 60;
+      }
+    }
     const ended = this.running.filter(item => now - item.started >= item.track.duration);
     this.running = this.running.filter(item => !ended.includes(item));
     for (const item of this.running) cue(item, now - item.started);
@@ -199,8 +206,6 @@ export function shakeAt(elapsed: number, amplitude: number): Point | null {
 }
 /** 2–6 px, growing with the damage dealt. */
 export const shakeAmplitude = (damage: number) => Math.max(2, Math.min(6, 2 + damage / 10));
-const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
-const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
 /** The type-matchup hint for an effectiveness percentage; none for neutral or unknown. */
 export function matchupHint(effectiveness: number | null | undefined): { text: string; tone: 'super' | 'weak' } | null {
   if (effectiveness === null || effectiveness === undefined || effectiveness === 100) return null;
@@ -259,14 +264,14 @@ export function battleTrack(spec: BattleSpec): Track {
   const ghost = (unit: UnitMarkIdentity, position: Point, elapsed: number, at: number, frame: AnimationFrame) => {
     const t = clamp01((elapsed - at) / GHOST_MS);
     if (t >= 1) return;
-    frame.poses.push({ unit, position: { x: position.x, y: position.y + (motion ? easeOut(t) * 9 : 0) }, ...(t > 0 ? { alpha: 1 - t, grey: true } : {}) });
+    frame.poses.push({ unit, position: { x: position.x, y: position.y + (motion ? easeOutQuad(t) * 9 : 0) }, ...(t > 0 ? { alpha: 1 - t, grey: true } : {}) });
   };
   return { key: spec.key, duration, onFinish: spec.onFinish, ...(cues ? { cues } : {}),
     sample(elapsed, _context, frame) {
       // Attacker: lunge out, hold until the hit, step back; a knocked-down attacker fades after the counter.
       if (spec.attackerUnit) {
         const reach = spec.ranged ? RANGED_LUNGE : LUNGE;
-        const out = elapsed < LUNGE_MS ? easeOut(elapsed / LUNGE_MS) : elapsed < impact ? 1 : 1 - clamp01((elapsed - impact) / 120);
+        const out = elapsed < LUNGE_MS ? easeOutQuad(elapsed / LUNGE_MS) : elapsed < impact ? 1 : 1 - clamp01((elapsed - impact) / 120);
         const position = motion ? lerp(home, aim, reach * out) : home;
         if (spec.attackerDown && counter !== null) ghost(spec.attackerUnit, position, elapsed, counter, frame);
         else if (motion && out > 0) frame.poses.push({ unit: spec.attackerUnit, position });
@@ -398,17 +403,16 @@ export const WONDER_PAN_MS = 400;
 export const WONDER_PILLAR_MS = 800;
 /** V11: day / night and weather cross-fade. */
 export const AMBIENT_FADE_MS = 1200;
-const easeInOut = (t: number) => t < .5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
 
 /**
  * V8 big-event pulse on a tile (city founded, district completed, promotion, wild spawn...). `position` may be a
  * live lookup (a unit that can still move). Non-blocking: it plays alongside the event queue and never holds input.
  */
 export function pulseTrack(key: string, position: Hex | ((context: TrackContext) => Hex | undefined), color: string, label?: string, icon?: PulseIcon): Track {
-  return { key, duration: PULSE_MS, blocking: false,
+  return { key, duration: PULSE_MS, blocking: false, paced: true,
     sample(elapsed, context, frame) {
       const at = typeof position === 'function' ? position(context) : position;
-      if (at) frame.effects.push({ kind: 'pulse', position: at, color, progress: Math.min(1, elapsed / PULSE_MS), ...(label ? { label } : {}), ...(icon ? { icon } : {}) });
+      if (at) frame.effects.push({ kind: 'pulse', position: at, color, progress: clamp01(elapsed / PULSE_MS), ...(label ? { label } : {}), ...(icon ? { icon } : {}) });
     } };
 }
 /** depth-v26 §6.1 locate: the camera has centred on a tile; a gold chevron pulse repeats on it for 1.5 s. */
@@ -444,7 +448,7 @@ export function formTrack(key: string, unit: UnitMarkIdentity, form: FormKind, c
       const progress = Math.min(1, elapsed / FORM_MS);
       frame.effects.push({ kind: 'form', position, form, color, progress });
       if (form === 'dynamax' && motion) {
-        const grow = progress < .35 ? easeOut(progress / .35) : progress < .7 ? 1 : 1 - easeInOut((progress - .7) / .3);
+        const grow = progress < .35 ? easeOutQuad(progress / .35) : progress < .7 ? 1 : 1 - easeInOutQuad((progress - .7) / .3);
         if (grow > 0) frame.poses.push({ unit, position: hexToWorld(position), scale: 1 + .5 * grow });
       }
     } };
@@ -471,7 +475,7 @@ export function wonderRevealTrack(spec: { key: string; city: Hex; motion: boolea
     ...(spec.onPillar ? { cues: [{ at: pan, run: spec.onPillar }] } : {}),
     sample(elapsed, _context, frame) {
       if (camera) {
-        const t = easeInOut(clamp01(elapsed / WONDER_PAN_MS)), lerp = (a: number, b: number) => a + (b - a) * t;
+        const t = easeInOutQuad(clamp01(elapsed / WONDER_PAN_MS)), lerp = (a: number, b: number) => a + (b - a) * t;
         frame.camera = { x: lerp(camera.from.x, camera.to.x), y: lerp(camera.from.y, camera.to.y), zoom: lerp(camera.from.zoom, camera.to.zoom) };
       }
       if (elapsed >= pan) frame.effects.push({ kind: 'pillar', position: spec.city, burst: spec.motion, progress: Math.min(1, (elapsed - pan) / WONDER_PILLAR_MS) });
@@ -482,7 +486,7 @@ type CameraPose = { x: number; y: number; zoom: number };
 /** V11: the night overlay cross-fades from `from` to `to` (0 day, 1 night). Non-blocking; one at a time. */
 export function nightTrack(from: number, to: number): Track {
   return { key: 'ambient:night', duration: AMBIENT_FADE_MS, blocking: false,
-    sample(elapsed, _context, frame) { frame.night = from + (to - from) * easeInOut(Math.min(1, elapsed / AMBIENT_FADE_MS)); } };
+    sample(elapsed, _context, frame) { frame.night = from + (to - from) * easeInOutQuad(Math.min(1, elapsed / AMBIENT_FADE_MS)); } };
 }
 /** How long newly seen or newly explored tiles take to fade in (the old cloud / parchment fading out over them). */
 export const REVEAL_FADE_MS = 260;
@@ -492,13 +496,13 @@ export const REVEAL_FADE_MS = 260;
  */
 export function revealTrack(serial: number, explored: readonly number[], visible: readonly number[]): Track {
   return { key: `ambient:reveal:${serial}`, duration: REVEAL_FADE_MS, blocking: false, paced: true,
-    sample(elapsed, _context, frame) { (frame.reveal ??= []).push({ explored, visible, alpha: 1 - easeOut(clamp01(elapsed / REVEAL_FADE_MS)) }); } };
+    sample(elapsed, _context, frame) { (frame.reveal ??= []).push({ explored, visible, alpha: 1 - easeOutQuad(clamp01(elapsed / REVEAL_FADE_MS)) }); } };
 }
 /** V11: a weather field fades in (no `field`: it is in the scene) or out (`field`: as last seen, no longer in the scene). */
 export function weatherFadeTrack(key: string, direction: 'in' | 'out', field?: SceneWeather): Track {
   return { key: `ambient:weather:${key}`, duration: AMBIENT_FADE_MS, blocking: false,
     sample(elapsed, _context, frame) {
-      const t = easeInOut(Math.min(1, elapsed / AMBIENT_FADE_MS));
+      const t = easeInOutQuad(Math.min(1, elapsed / AMBIENT_FADE_MS));
       (frame.weather ??= []).push({ key, alpha: direction === 'in' ? t : 1 - t, ...(field ? { field } : {}) });
     } };
 }

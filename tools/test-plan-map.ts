@@ -56,6 +56,8 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/battle-*.ts', 'src/browser/fx/**', 'src/browser/lineup-picker.ts', 'src/browser/matchup-grid.ts', 'src/browser/evolution-panel.ts',
     'src/browser/combat-preview.ts', 'src/browser/target-preview.ts', 'src/browser/attack-reason.ts', 'src/browser/capture-reason.ts',
     'src/browser/action-targets.ts'], specs: BATTLE, why: 'battle presentation, game-kit FX adapter, and previews' },
+  { files: ['src/browser/vendor/game-kit/**'], specs: [...MAP, ...BATTLE],
+    why: 'vendored game-kit timeline/easing, camera, rng, and replay-hash modules' },
   { files: ['src/browser/unit-panel.ts', 'src/browser/unit-action-bar.ts', 'src/browser/selection-panel.ts', 'src/browser/promotion-panel.ts'],
     specs: UNITS, why: 'unit panels' },
   { files: ['src/browser/waypoints.ts', 'src/browser/world-goto.ts', 'src/browser/client-plans.ts'], specs: ['waypoints.spec.ts', 'playtest-fixes-2.spec.ts', 'world-ui.spec.ts'],

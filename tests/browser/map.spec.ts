@@ -108,9 +108,13 @@ test('playing interpolation, skipping, and disabling animation preserve the same
     if (mode === 'disabled') await page.locator('#animate').uncheck();
     await clickMove(page);
     if (mode !== 'disabled') {
-      await expect(page.locator('#skip')).toBeEnabled();
-      await expect(page.locator('#end-turn')).toBeDisabled();
-      if (mode === 'skip') await page.locator('#skip').click();
+      await page.waitForFunction((shouldSkip) => {
+        const skip = document.querySelector('#skip') as HTMLButtonElement | null;
+        const endTurn = document.querySelector('#end-turn') as HTMLButtonElement | null;
+        if (!skip || !endTurn || skip.disabled || !endTurn.disabled) return false;
+        if (shouldSkip) skip.click();
+        return true;
+      }, mode === 'skip');
     }
     const authoritative = (await snapshot(page)).digest;
     await expect(page.locator('#end-turn')).toBeEnabled();

@@ -9,6 +9,7 @@ import { FONT_UI } from '../theme.ts';
 import { EVOLUTION_REVEAL_AT, IMPACT_MS, SWEEP_MS, SWEEP_RING_MS } from './animation.ts';
 import type { AnimationFrame, MapEffect, NumberTone } from './animation.ts';
 import { drawBattleHitFx } from '../fx/battle-hit.ts';
+import { easeOutQuad, fadeTail } from '../vendor/game-kit/timeline/index.ts';
 import type { RenderMode } from './projection.ts';
 import type { MapScene, SceneWeather } from './scene.ts';
 import { drawSpeciesSprite, drawSpriteFile } from './sprite-draw.ts';
@@ -368,29 +369,27 @@ const NUMBER_STYLES: Record<NumberTone, { color: string; scale: number; max: num
   damage: { color: '#FFF3E8', scale: .8, max: 30 }, counter: { color: '#FFD27A', scale: .62, max: 22 },
   super: { color: '#F2C14E', scale: .42, max: 17 }, weak: { color: '#B8C2BD', scale: .4, max: 16 }, tag: { color: '#D4DED5', scale: .4, max: 16 },
 };
-const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
-const fadeTail = (t: number, tail = .3) => t > 1 - tail ? Math.max(0, (1 - t) / tail) : 1;
 const RAINBOW = ['#E5554A', '#F2A33C', '#F2D64E', '#72C99E', '#4FA3D8', '#9B83D0'];
 
 function drawShatter(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'shatter' }>) {
   const { context, radius } = d, t = effect.progress, center = { x: p.x, y: p.y - radius * .2 };
   context.save();
   context.globalAlpha = 1 - t;
-  context.beginPath(); context.arc(center.x, center.y, radius * (.6 + .7 * easeOut(t)), 0, Math.PI * 2);
+  context.beginPath(); context.arc(center.x, center.y, radius * (.6 + .7 * easeOutQuad(t)), 0, Math.PI * 2);
   context.strokeStyle = MAX_SHIELD; context.lineWidth = Math.max(2, 5 * (1 - t)); context.stroke();
   if (effect.motion) {
     const count = Math.min(PARTICLES.length, 5 + effect.broken * 4);
     for (let index = 0; index < count; index++) {
       if (d.budget.particles <= 0) break;
       d.budget.particles--;
-      const particle = PARTICLES[index], reach = radius * (.3 + 1.3 * particle.speed * easeOut(t)), size = Math.max(2, Math.round(radius * (particle.size + .05) * (1 - t * .5)));
+      const particle = PARTICLES[index], reach = radius * (.3 + 1.3 * particle.speed * easeOutQuad(t)), size = Math.max(2, Math.round(radius * (particle.size + .05) * (1 - t * .5)));
       context.fillStyle = particle.white ? '#FFF8E5' : index % 2 ? MAX_SHIELD : MAX_RED;
       context.fillRect(Math.round(center.x + particle.dx * reach - size / 2), Math.round(center.y + particle.dy * reach + t * t * radius * .6 - size / 2), size, size);
     }
   }
   if (effect.phaseTwo) {
     context.globalAlpha = fadeTail(t, .35);
-    context.beginPath(); context.arc(center.x, center.y, radius * (effect.motion ? .8 + 1.2 * easeOut(t) : 1.1), 0, Math.PI * 2);
+    context.beginPath(); context.arc(center.x, center.y, radius * (effect.motion ? .8 + 1.2 * easeOutQuad(t) : 1.1), 0, Math.PI * 2);
     context.strokeStyle = MAX_PHASE_TWO; context.lineWidth = Math.max(3, radius * .16); context.stroke();
     outlinedText(d, '极巨护盾再展开', { x: p.x, y: p.y - radius * (1.5 + (effect.motion ? t * .3 : 0)) }, '#FFF8E5', Math.min(16, radius * .42));
   }
@@ -421,18 +420,18 @@ function drawEvolution(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'ev
   } else {
     const t = Math.min(1, (effect.elapsed - EVOLUTION_REVEAL_AT) / 700);
     context.globalAlpha = 1 - t;
-    context.beginPath(); context.arc(center.x, center.y, radius * (.5 + 1.1 * easeOut(t)), 0, Math.PI * 2);
+    context.beginPath(); context.arc(center.x, center.y, radius * (.5 + 1.1 * easeOutQuad(t)), 0, Math.PI * 2);
     context.strokeStyle = '#FFE08A'; context.lineWidth = Math.max(2, 5 * (1 - t)); context.stroke();
     for (const [index, particle] of PARTICLES.entries()) {
       if (d.budget.particles <= 0) break;
       d.budget.particles--;
-      const reach = radius * (.35 + (1.2 + particle.speed * .5) * easeOut(t)), arm = Math.max(1, Math.round(radius * .12 * (1 - t * .7)));
+      const reach = radius * (.35 + (1.2 + particle.speed * .5) * easeOutQuad(t)), arm = Math.max(1, Math.round(radius * .12 * (1 - t * .7)));
       const x = Math.round(center.x + particle.dx * reach), y = Math.round(center.y + particle.dy * reach);
       context.fillStyle = particle.white ? '#FFFDF7' : index % 2 ? '#F2C14E' : '#9CD6F2';
       context.fillRect(x - arm, y, arm * 2 + 1, 1 + (arm > 2 ? 1 : 0)); context.fillRect(x, y - arm, 1 + (arm > 2 ? 1 : 0), arm * 2 + 1);
     }
     context.globalAlpha = t > .75 ? Math.max(0, 1 - (t - .75) / .25) : 1;
-    outlinedText(d, '进化！', { x: center.x, y: center.y - radius * (1.05 + .25 * easeOut(t)) }, '#FFE08A', Math.min(22, radius * .62));
+    outlinedText(d, '进化！', { x: center.x, y: center.y - radius * (1.05 + .25 * easeOutQuad(t)) }, '#FFE08A', Math.min(22, radius * .62));
   }
   context.restore();
 }
@@ -540,7 +539,7 @@ function drawPulse(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'pulse'
   for (const delay of [0, .2]) {
     const local = (t - delay) / (1 - delay);
     if (local <= 0 || local >= 1) continue;
-    const grow = .55 + easeOut(local) * 1.05;
+    const grow = .55 + easeOutQuad(local) * 1.05;
     context.globalAlpha = 1 - local;
     context.beginPath();
     for (let corner = 0; corner < 6; corner++) {
@@ -552,7 +551,7 @@ function drawPulse(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'pulse'
     context.strokeStyle = effect.color; context.lineWidth = Math.max(2, 5 * (1 - local)); context.stroke();
   }
   context.globalAlpha = fadeTail(t);
-  const rise = easeOut(Math.min(1, t / .6)) * radius * .9;
+  const rise = easeOutQuad(Math.min(1, t / .6)) * radius * .9;
   if (effect.icon === 'chevron') {
     const w = Math.max(9, radius * .42);
     for (let i = 0; i < 3; i++) {
@@ -630,7 +629,7 @@ function drawForm(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'form' }
   context.save();
   if (effect.form === 'mega') {
     if (t < .3) { context.globalCompositeOperation = 'lighter'; polygon(d, p); context.fillStyle = `rgb(255 253 247 / ${Math.round((1 - t / .3) * 55)}%)`; context.fill(); context.globalCompositeOperation = 'source-over'; }
-    const r = radius * (.5 + .45 * easeOut(Math.min(1, t / .4))), spin = t * Math.PI * 2.5;
+    const r = radius * (.5 + .45 * easeOutQuad(Math.min(1, t / .4))), spin = t * Math.PI * 2.5;
     context.globalAlpha = fade; context.lineWidth = Math.max(3, radius * .14); context.lineCap = 'round';
     for (const [index, color] of RAINBOW.entries()) {
       const start = spin + index * Math.PI / 3;
@@ -641,13 +640,13 @@ function drawForm(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'form' }
     const beat = .5 + .5 * Math.sin(t * Math.PI * 6);
     for (const [index, scale] of [1.15, .95, .75].entries()) {
       context.globalAlpha = fade * (.22 + index * .12) * (.7 + .3 * beat);
-      context.beginPath(); context.arc(center.x, center.y, radius * scale * (1 + .2 * easeOut(Math.min(1, t / .35))), 0, Math.PI * 2);
+      context.beginPath(); context.arc(center.x, center.y, radius * scale * (1 + .2 * easeOutQuad(Math.min(1, t / .35))), 0, Math.PI * 2);
       context.strokeStyle = '#E5554A'; context.lineWidth = Math.max(4, radius * .22); context.stroke();
     }
     context.globalAlpha = fade;
     risingParticles(d, center, t, ['#E5554A', '#B84D45', '#F28B6E'], 1);
   } else if (effect.form === 'tera') {
-    const form = easeOut(Math.min(1, t / .25)), shatter = t > .75 ? (t - .75) / .25 : 0, w = radius * .95 * form, h = radius * 1.2 * form;
+    const form = easeOutQuad(Math.min(1, t / .25)), shatter = t > .75 ? (t - .75) / .25 : 0, w = radius * .95 * form, h = radius * 1.2 * form;
     const points = [[0, -1], [.75, -.45], [.75, .45], [0, 1], [-.75, .45], [-.75, -.45]].map(([x, y]) => ({ x: center.x + x * w * (1 + shatter * .6), y: center.y + y * h * (1 + shatter * .6) }));
     context.globalAlpha = 1 - shatter;
     context.beginPath(); points.forEach((q, i) => i ? context.lineTo(q.x, q.y) : context.moveTo(q.x, q.y)); context.closePath();
@@ -664,20 +663,20 @@ function drawForm(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'form' }
     context.restore();
     if (shatter > 0) risingParticles(d, center, t, [effect.color], .9);
   } else {
-    const grow = easeOut(Math.min(1, t / .2));
+    const grow = easeOutQuad(Math.min(1, t / .2));
     lightColumn(d, center, radius * (.4 + .6 * grow) * (1 + .08 * Math.sin(t * Math.PI * 8)), fade, '#F2C14E');
     context.globalAlpha = fade;
-    context.beginPath(); context.arc(center.x, center.y, radius * (.5 + .5 * easeOut(t)), 0, Math.PI * 2); context.strokeStyle = '#F2C14E'; context.lineWidth = 3; context.stroke();
+    context.beginPath(); context.arc(center.x, center.y, radius * (.5 + .5 * easeOutQuad(t)), 0, Math.PI * 2); context.strokeStyle = '#F2C14E'; context.lineWidth = 3; context.stroke();
   }
   context.restore();
 }
 
 function drawPillar(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'pillar' }>) {
-  const { context, radius } = d, t = effect.progress, grow = easeOut(Math.min(1, t / .25));
+  const { context, radius } = d, t = effect.progress, grow = easeOutQuad(Math.min(1, t / .25));
   lightColumn(d, p, radius * (.5 + 1 * grow), fadeTail(t, .35), '#F2C14E');
   context.save();
   context.globalAlpha = 1 - t;
-  context.beginPath(); context.arc(p.x, p.y, radius * (.6 + 1.2 * easeOut(t)), 0, Math.PI * 2); context.strokeStyle = '#FFE08A'; context.lineWidth = Math.max(2, 5 * (1 - t)); context.stroke();
+  context.beginPath(); context.arc(p.x, p.y, radius * (.6 + 1.2 * easeOutQuad(t)), 0, Math.PI * 2); context.strokeStyle = '#FFE08A'; context.lineWidth = Math.max(2, 5 * (1 - t)); context.stroke();
   context.globalAlpha = fadeTail(t, .35);
   if (effect.burst) risingParticles(d, p, t, ['#F2C14E', '#FFE08A'], 1.1);
   context.restore();

@@ -18,6 +18,7 @@ import { placeCard } from './combat-preview.ts';
 import { attackSound } from './audio/sfx.ts';
 import type { SoundId } from './audio/sfx.ts';
 import { BATTLE_HIT_FX_DURATION_MS, drawBattleHitFx } from './fx/battle-hit.ts';
+import { easeOutQuad, lerpClamped } from './vendor/game-kit/timeline/index.ts';
 
 // ---------- timeline ----------
 
@@ -61,8 +62,6 @@ function slots(side: ReplaySide, count: number): Slot[] {
   return Array.from({ length: count }, (_, index) => ({ x: Math.round(platform.x + (index - (count - 1) / 2) * spacing), feet: platform.y + (index % 2 ? -3 : 1), size }));
 }
 const hpColor = (hp: number, max: number) => hp * 2 > max ? '#58C878' : hp * 5 > max ? '#F2C14E' : '#E5554A';
-const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math.min(1, t));
-const easeOut = (t: number) => 1 - (1 - Math.max(0, Math.min(1, t))) ** 2;
 const nameOf = (fighter: ReplayFighter) => `${fighter.side === 'away' ? '对手的' : ''}${speciesDisplay(fighter.speciesId).name}`;
 /** Relay: the two Pokémon on the field at a beat (the lead at the intro, the strike's pair, the last pair afterwards); null = everyone (v24). */
 function relayField(battle: ReplayBattle, beat: Beat): Set<string> | null {
@@ -176,11 +175,11 @@ function draw(state: Viewer, dt: number): boolean {
   }
   const hpOf = (fighter: ReplayFighter) => {
     const start = hpStart.get(qid(battleIndex, fighter.id)) ?? fighter.hp;
-    if (strike && fighter.id === strike.defenderId && state.motion) return Math.round(lerp(start, strike.hpAfter, easeOut((local - impact) / 380)));
+    if (strike && fighter.id === strike.defenderId && state.motion) return Math.round(lerpClamped(start, strike.hpAfter, easeOutQuad((local - impact) / 380)));
     if (strike && fighter.id === strike.defenderId) return strike.hpAfter;
     if (beat.kind === 'intro' && battle.healed && fighter.side === 'home' && state.motion) {
       const before = battleIndex > 0 ? plan.hp[index - 1]?.get(qid(battleIndex - 1, fighter.id)) : undefined;
-      return before === undefined ? start : Math.round(lerp(before, start, easeOut((local - 300) / 500)));
+      return before === undefined ? start : Math.round(lerpClamped(before, start, easeOutQuad((local - 300) / 500)));
     }
     return start;
   };
@@ -195,29 +194,29 @@ function draw(state: Viewer, dt: number): boolean {
       if (at < 380) {
         // The Poké Ball arcs in from the side's corner.
         const from = fighter.side === 'home' ? { x: -8, y: 120 } : { x: ARENA_WIDTH + 8, y: 12 }, t = Math.max(0, at) / 380;
-        if (at > 0) ball(context, lerp(from.x, slot.x, t), lerp(from.y, slot.feet - 10, t) - Math.sin(t * Math.PI) * 26);
+        if (at > 0) ball(context, lerpClamped(from.x, slot.x, t), lerpClamped(from.y, slot.feet - 10, t) - Math.sin(t * Math.PI) * 26);
         continue;
       }
-      const grow = easeOut((at - 380) / 240);
+      const grow = easeOutQuad((at - 380) / 240);
       if (!state.fired.has(`out:${index}:${fighter.id}`)) { state.fired.add(`out:${index}:${fighter.id}`); burst(slot.x, slot.feet - slot.size * .45, '#FFFDF7', 6); }
       size = Math.max(4, Math.round(slot.size * (.25 + .75 * grow))); tint = '#FFFFFF'; tintAlpha = 1 - grow;
     }
     if (startHp <= 0 && !(strike && fighter.id === strike.defenderId)) continue; // fainted earlier: back in its ball
     if (strike?.sentIn?.some(item => item.id === fighter.id) && state.motion && local < LUNGE_AT + 120) {
       // Relay: sent in (after a faint or the automatic switch) — a white flash growing into the Pokémon.
-      const grow = easeOut(local / (LUNGE_AT + 120));
+      const grow = easeOutQuad(local / (LUNGE_AT + 120));
       if (!state.fired.has(`in:${index}:${fighter.id}`)) { state.fired.add(`in:${index}:${fighter.id}`); burst(slot.x, slot.feet - slot.size * .45, '#FFFDF7', 6); }
       size = Math.max(4, Math.round(slot.size * (.25 + .75 * grow))); tint = '#FFFFFF'; tintAlpha = 1 - grow;
     }
     if (strike && state.motion) {
       if (fighter.id === strike.attackerId && !fighter.ranged) {
-        const target = positions.get(strike.defenderId)!, reach = local < MELEE_IMPACT ? easeOut((local - LUNGE_AT) / (MELEE_IMPACT - LUNGE_AT)) : 1 - easeOut((local - MELEE_IMPACT) / 180);
-        x = Math.round(lerp(slot.x, target.x, reach * .55)); feet = Math.round(lerp(slot.feet, target.feet, reach * .55));
+        const target = positions.get(strike.defenderId)!, reach = local < MELEE_IMPACT ? easeOutQuad((local - LUNGE_AT) / (MELEE_IMPACT - LUNGE_AT)) : 1 - easeOutQuad((local - MELEE_IMPACT) / 180);
+        x = Math.round(lerpClamped(slot.x, target.x, reach * .55)); feet = Math.round(lerpClamped(slot.feet, target.feet, reach * .55));
       } else if (fighter.id === strike.attackerId && local < LUNGE_AT) feet -= Math.round(Math.sin(local / LUNGE_AT * Math.PI) * 3);
       if (fighter.id === strike.defenderId && local >= impact && local < impact + 300 && Math.floor((local - impact) / 50) % 2 === 0) { tint = '#FFFFFF'; tintAlpha = .85; }
       if (fighter.id === strike.defenderId && strike.fainted && local > impact + 520) {
         const t = (local - impact - 520) / 400;
-        sink = Math.round(easeOut(t) * size * .9); alpha = 1 - t * .7; tint = '#6F7B75'; tintAlpha = Math.min(.7, t);
+        sink = Math.round(easeOutQuad(t) * size * .9); alpha = 1 - t * .7; tint = '#6F7B75'; tintAlpha = Math.min(.7, t);
         if (t >= 1) continue;
       }
     } else if (strike && fighter.id === strike.defenderId && strike.fainted) continue;
@@ -226,7 +225,7 @@ function draw(state: Viewer, dt: number): boolean {
       if (won) feet -= Math.round(Math.abs(Math.sin(local / 160 * Math.PI)) * 3 * (local < 640 ? 1 : 0));
       else if (hp > 0) {
         // The beaten side's remaining Pokémon are recalled: a red silhouette shrinking into its ball.
-        const t = easeOut(local / 500); tint = '#E5554A'; tintAlpha = Math.min(1, t * 2); size = Math.max(2, Math.round(slot.size * (1 - t)));
+        const t = easeOutQuad(local / 500); tint = '#E5554A'; tintAlpha = Math.min(1, t * 2); size = Math.max(2, Math.round(slot.size * (1 - t)));
         if (t >= 1) continue;
       }
     } else if (beat.kind === 'result' && fighter.side !== battle.winner && hp > 0) continue;
@@ -247,7 +246,7 @@ function draw(state: Viewer, dt: number): boolean {
       // A type-coloured shot with a short square trail.
       const t = (local - LUNGE_AT) / (RANGED_IMPACT - LUNGE_AT);
       for (let tail = 3; tail >= 0; tail--) {
-        const at = Math.max(0, t - tail * .06), px = lerp(fromPoint.x, toPoint.x, at), py = lerp(fromPoint.y, toPoint.y, at) - Math.sin(at * Math.PI) * 10, size = 4 - tail;
+        const at = Math.max(0, t - tail * .06), px = lerpClamped(fromPoint.x, toPoint.x, at), py = lerpClamped(fromPoint.y, toPoint.y, at) - Math.sin(at * Math.PI) * 10, size = 4 - tail;
         context.globalAlpha = 1 - tail * .22; context.fillStyle = tail ? color : '#FFFDF7';
         context.fillRect(Math.round(px - size / 2), Math.round(py - size / 2), size + 1, size + 1);
       }
@@ -326,7 +325,7 @@ function infoBox(context: CanvasRenderingContext2D, battle: ReplayBattle, side: 
 function resultBanner(context: CanvasRenderingContext2D, replay: BattleReplay, t: number) {
   context.globalAlpha = .55 * t; context.fillStyle = '#071114'; context.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT); context.globalAlpha = 1;
   const icon = iconImage(replay.victory ? replay.kind === 'gym' ? 'badge' : replay.kind === 'guardian' ? 'tablet' : 'trophy' : 'damaged');
-  const size = Math.round(24 + 10 * easeOut(t));
+  const size = Math.round(24 + 10 * easeOutQuad(t));
   if (icon.complete && icon.naturalWidth) context.drawImage(icon, Math.round(ARENA_WIDTH / 2 - size / 2), Math.round(46 - size / 2), size, size);
   outlined(context, replay.victory ? '胜利！' : '落败……', ARENA_WIDTH / 2, 80, 14, replay.victory ? '#FFE08A' : '#E8B5AE');
   outlined(context, replay.outcome, ARENA_WIDTH / 2, 98, 7, '#FFF8E5');
