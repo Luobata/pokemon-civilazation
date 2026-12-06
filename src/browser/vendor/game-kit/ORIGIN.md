@@ -1,0 +1,5 @@
+- source: Luobata/game-kit
+- commit: f29531295254a3c6ce4ddc38dfae3a1944c644be
+- modules: modules/timeline@0.1.0, modules/camera@0.1.0, modules/rng@0.1.0, modules/replay-hash@0.1.0
+- copied_at: 2026-12-06
+- manifest: MANIFEST.json

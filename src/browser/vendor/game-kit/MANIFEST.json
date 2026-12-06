@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "upstream": {
+    "repo": "Luobata/game-kit",
+    "branch": "main",
+    "commit": "f29531295254a3c6ce4ddc38dfae3a1944c644be",
+    "shortCommit": "f295312",
+    "modules": {
+      "timeline": "0.1.0",
+      "camera": "0.1.0",
+      "rng": "0.1.0",
+      "replay-hash": "0.1.0"
+    }
+  },
+  "copiedAt": "2026-12-06",
+  "adaptations": [
+    "Rewrote relative import specifiers from .js to .ts in timeline/timeline.ts and module index.ts barrels to match pokemon-civilazation allowImportingTsExtensions, Node strip-types, and tools/test-plan.ts import graph resolution.",
+    "Kept easing.ts, camera.ts, rng.ts, replay-hash.ts, and all VERSION files byte-for-byte identical to upstream."
+  ],
+  "files": [
+    {
+      "path": "timeline/VERSION",
+      "upstreamPath": "modules/timeline/VERSION",
+      "upstreamSha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "sha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "modified": false
+    },
+    {
+      "path": "timeline/easing.ts",
+      "upstreamPath": "modules/timeline/easing.ts",
+      "upstreamSha256": "74d180e0395959dfc60f301ee2e832b5fa0f52a979cfb42ebecc0086584d3187",
+      "sha256": "74d180e0395959dfc60f301ee2e832b5fa0f52a979cfb42ebecc0086584d3187",
+      "modified": false
+    },
+    {
+      "path": "timeline/index.ts",
+      "upstreamPath": "modules/timeline/index.ts",
+      "upstreamSha256": "0c052893b8f265b6693d680a2ca40050ed99ef3b47980adb8f67f790823d5262",
+      "sha256": "a5cfbd3b4ea3e0b38402bd649c29a6b01267847b8e0227a0781ebd6dc270950b",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "timeline/timeline.ts",
+      "upstreamPath": "modules/timeline/timeline.ts",
+      "upstreamSha256": "a7564d882b047b5a216f3d7faacfbc95702f2fe1f1a707ff12a15130b7af767a",
+      "sha256": "2d9080782e7233770bb68e207f10e7258575b15422e3c9c3bb052c8af3dd3e2b",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "camera/VERSION",
+      "upstreamPath": "modules/camera/VERSION",
+      "upstreamSha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "sha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "modified": false
+    },
+    {
+      "path": "camera/camera.ts",
+      "upstreamPath": "modules/camera/camera.ts",
+      "upstreamSha256": "6c276e3f9bedf6cf32a08516f3e102955713f13eacdea214f618cb23c1aa6b87",
+      "sha256": "6c276e3f9bedf6cf32a08516f3e102955713f13eacdea214f618cb23c1aa6b87",
+      "modified": false
+    },
+    {
+      "path": "camera/index.ts",
+      "upstreamPath": "modules/camera/index.ts",
+      "upstreamSha256": "6a82f091e5fc2b03113f240e86b409c0da3f2e087b006d3de5466d8fc975ab3e",
+      "sha256": "cad1716eabbbd8d74270feb6b4c6c00b8665edf068a0c57dfc7d225892fe75c9",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "rng/VERSION",
+      "upstreamPath": "modules/rng/VERSION",
+      "upstreamSha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "sha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "modified": false
+    },
+    {
+      "path": "rng/index.ts",
+      "upstreamPath": "modules/rng/index.ts",
+      "upstreamSha256": "de4d64b652f3149a38f9bac4471497276ffc6f209a4e861624d4371b01999d8b",
+      "sha256": "6d1d6efd7abd9538a669325aefd181a54995274880b64f9aa593d44dfa4cdfb9",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "rng/rng.ts",
+      "upstreamPath": "modules/rng/rng.ts",
+      "upstreamSha256": "b2e8288e19d0eb8a60bdb0f0159846579b71a959dc4615033a9bd90a4688ff6e",
+      "sha256": "b2e8288e19d0eb8a60bdb0f0159846579b71a959dc4615033a9bd90a4688ff6e",
+      "modified": false
+    },
+    {
+      "path": "replay-hash/VERSION",
+      "upstreamPath": "modules/replay-hash/VERSION",
+      "upstreamSha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "sha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "modified": false
+    },
+    {
+      "path": "replay-hash/index.ts",
+      "upstreamPath": "modules/replay-hash/index.ts",
+      "upstreamSha256": "926d99d5a1b51511f699da7cdeec7f1892dc2d66cf6dab73fbe2ee7d40cc7667",
+      "sha256": "cfd1818251d2f0106bf1efdec456bc9e25e501a62862d6d03aa82162ffe57a5a",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "replay-hash/replay-hash.ts",
+      "upstreamPath": "modules/replay-hash/replay-hash.ts",
+      "upstreamSha256": "4865f6ec96db35e1bb1917b0db5d535565e73f18229438a11a635dbcd695bf4c",
+      "sha256": "4865f6ec96db35e1bb1917b0db5d535565e73f18229438a11a635dbcd695bf4c",
+      "modified": false
+    }
+  ]
+}
