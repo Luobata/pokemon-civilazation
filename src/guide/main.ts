@@ -1,4 +1,6 @@
 import { LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
+import './build-graph/styles.css';
+import { mountCivBuildGraph } from './build-graph/section.ts';
 import { SECTIONS } from './sections.ts';
 
 const main = document.querySelector<HTMLElement>('#guide-main')!;
@@ -46,4 +48,6 @@ const observer = new IntersectionObserver(entries => {
 for (const section of main.querySelectorAll('.guide-section')) observer.observe(section);
 
 if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+const buildGraphHost = document.querySelector<HTMLElement>('#civ-build-graph-app');
+if (buildGraphHost) mountCivBuildGraph(buildGraphHost);
 document.querySelector<HTMLElement>('#startup-notice')!.hidden = true;
