@@ -225,6 +225,8 @@ export class PresentationController {
       map: view.map, motion: !this.reducedMotion(), ranged: look.ranged, effectiveness: look.effectiveness, onFinish: finish, onImpact,
       ...(color(look.attackType) ? { attackColor: color(look.attackType) } : {}),
       ...(color(look.counterType) ? { counterColor: color(look.counterType) } : {}),
+      ...(look.attackType ? { attackType: look.attackType } : {}),
+      ...(look.counterType ? { counterType: look.counterType } : {}),
       ...(look.attacker ? { attackerUnit: look.attacker } : {}),
       ...(look.target ? { targetUnit: look.target } : {}),
       ...(look.targetDown ? { targetDown: look.targetTag } : {}),

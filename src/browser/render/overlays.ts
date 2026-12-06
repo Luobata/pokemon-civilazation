@@ -6,8 +6,9 @@ import type { Camera, Point } from '../camera.ts';
 import { drawIcon } from '../map-icons.ts';
 import type { IconName } from '../map-icons.ts';
 import { FONT_UI } from '../theme.ts';
-import { EVOLUTION_REVEAL_AT, SWEEP_MS, SWEEP_RING_MS } from './animation.ts';
+import { EVOLUTION_REVEAL_AT, IMPACT_MS, SWEEP_MS, SWEEP_RING_MS } from './animation.ts';
 import type { AnimationFrame, MapEffect, NumberTone } from './animation.ts';
+import { drawBattleHitFx } from '../fx/battle-hit.ts';
 import type { RenderMode } from './projection.ts';
 import type { MapScene, SceneWeather } from './scene.ts';
 import { drawSpeciesSprite, drawSpriteFile } from './sprite-draw.ts';
@@ -460,7 +461,7 @@ function drawProjectile(d: Draw, effect: Extract<MapEffect, { kind: 'projectile'
   context.restore();
 }
 
-function drawImpact(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'impact' }>) {
+function drawImpact(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'impact' }>, indexOf: (hex: Hex) => number | null) {
   const { context, radius } = d, t = effect.progress;
   context.save();
   if (t < .45) {
@@ -468,18 +469,30 @@ function drawImpact(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'impac
     polygon(d, p); context.fillStyle = `rgb(255 253 247 / ${Math.round((1 - t / .45) * 40)}%)`; context.fill();
     context.globalCompositeOperation = 'source-over';
   }
-  if (effect.burst) {
-    context.globalAlpha = 1 - t;
-    context.beginPath(); context.arc(p.x, p.y, radius * (.25 + .8 * easeOut(t)), 0, Math.PI * 2);
-    context.strokeStyle = effect.color; context.lineWidth = Math.max(1.5, 4 * (1 - t)); context.stroke();
-    const reach = radius * 1.05 * easeOut(t);
-    for (const particle of PARTICLES) {
-      if (d.budget.particles <= 0) break;
-      d.budget.particles--;
-      const size = Math.max(2, radius * particle.size * (1 - t * .6));
-      context.fillStyle = particle.white ? '#FFFDF7' : effect.color;
-      context.fillRect(Math.round(p.x + particle.dx * reach * particle.speed - size / 2), Math.round(p.y + particle.dy * reach * particle.speed - radius * .15 - size / 2), Math.ceil(size), Math.ceil(size));
-    }
+  if (effect.burst && d.budget.particles > 0) {
+    d.budget.particles = Math.max(0, d.budget.particles - 14);
+    const fromIndex = effect.from ? indexOf(effect.from) : null;
+    const rawFrom = fromIndex !== null ? d.centers[fromIndex] : null;
+    const fromPoint = rawFrom
+      ? { x: d.span ? rawFrom.x + Math.round((p.x - rawFrom.x) / d.span) * d.span : rawFrom.x, y: rawFrom.y }
+      : { x: p.x - radius * 1.4, y: p.y };
+    const scale = Math.max(0.42, Math.min(1.15, radius / 42));
+    drawBattleHitFx(
+      context,
+      {
+        actor: { x: fromPoint.x, y: fromPoint.y - radius * .15, footY: fromPoint.y + radius * .25, scale },
+        target: { x: p.x, y: p.y - radius * .15, footY: p.y + radius * .25, scale },
+        elapsedMs: t * IMPACT_MS,
+        typeId: effect.typeId,
+        fallbackColor: effect.color,
+        ranged: effect.ranged,
+        effectiveness: effect.effectiveness,
+        ko: effect.ko,
+        seed: effect.seed ?? ((effect.position.q * 73856093) ^ (effect.position.r * 19349663)),
+      },
+      { width: d.width, height: d.height },
+      { renderFlash: false },
+    );
   }
   context.restore();
 }
@@ -687,7 +700,7 @@ export function drawEffects(d: Draw, frame: AnimationFrame, indexOf: (hex: Hex) 
       context.beginPath(); context.arc(p.x, p.y, radius * grow, 0, Math.PI * 2);
       context.strokeStyle = effect.tone === 'error' ? '#E07A6D' : '#FFF3C4'; context.lineWidth = 3; context.stroke();
       context.restore();
-    } else if (effect.kind === 'impact') drawImpact(d, p, effect);
+    } else if (effect.kind === 'impact') drawImpact(d, p, effect, indexOf);
     else if (effect.kind === 'pulse') drawPulse(d, p, effect);
     else if (effect.kind === 'form') drawForm(d, p, effect);
     else if (effect.kind === 'evolution') drawEvolution(d, p, effect);

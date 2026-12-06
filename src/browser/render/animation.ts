@@ -6,10 +6,13 @@ import type { Hex, MapShape } from '../../core/hex.ts';
 import { hexToWorld } from '../camera.ts';
 import type { Point } from '../camera.ts';
 import type { SceneWeather, UnitMarkIdentity } from './scene.ts';
-import type { SpeciesId } from '../../content/species.ts';
+import type { SpeciesId, TypeId } from '../../content/species.ts';
 
-/** A hit landing on a tile: white flash, and with `burst` a ring and particles in the attack type's colour. */
-export type MapEffect = { kind: 'impact'; position: Hex; color: string; burst: boolean; progress: number }
+/** A hit landing on a tile: white flash, and with `burst` a game-kit battle-hit recipe in the attack type's palette. */
+export type MapEffect = {
+  kind: 'impact'; position: Hex; color: string; burst: boolean; progress: number;
+  typeId?: TypeId | null; ranged?: boolean; effectiveness?: number | null; ko?: boolean; from?: Hex; seed?: number;
+}
   /** A ranged attack in flight, in world coordinates (already the short way across a wrapping map's seam). */
   | { kind: 'projectile'; from: Point; to: Point; color: string; progress: number }
   /** Outlined combat text that pops, floats up and fades (`progress` 0..1 over its own life); `lift` raises it by hex radii. */
@@ -215,6 +218,8 @@ export type BattleSpec = {
   motion?: boolean;
   /** Colours of the attack's and the counter-attack's types (projectiles, particles). */
   attackColor?: string; counterColor?: string;
+  /** Element types of the attack and counter-attack for game-kit battle-hit FX palettes. */
+  attackType?: TypeId | null; counterType?: TypeId | null;
   /** Fought from two or more tiles: both strikes fly as projectiles. */
   ranged?: boolean;
   /** Type matchup of the hit, percent (100 neutral). */
@@ -271,7 +276,16 @@ export function battleTrack(spec: BattleSpec): Track {
         frame.effects.push({ kind: 'projectile', from: home, to: aim, color: attackColor, progress: (elapsed - PROJECTILE_FROM_MS) / (impact - PROJECTILE_FROM_MS) });
       if (elapsed >= impact) {
         const since = elapsed - impact;
-        if (since < IMPACT_MS) frame.effects.push({ kind: 'impact', position: target, color: attackColor, burst: motion, progress: since / IMPACT_MS });
+        if (since < IMPACT_MS) {
+          frame.effects.push({
+            kind: 'impact', position: target, color: attackColor, burst: motion, progress: since / IMPACT_MS,
+            from: attacker,
+            ...(spec.attackType !== undefined ? { typeId: spec.attackType } : {}),
+            ...(spec.ranged ? { ranged: true } : {}),
+            ...(spec.effectiveness !== undefined ? { effectiveness: spec.effectiveness } : {}),
+            ...(spec.targetDown ? { ko: true } : {}),
+          });
+        }
         if (since < NUMBER_MS) {
           frame.effects.push({ kind: 'number', position: target, text: `−${damage}`, tone: 'damage', progress: since / NUMBER_MS });
           if (hint) frame.effects.push({ kind: 'number', position: target, text: hint.text, tone: hint.tone, progress: since / NUMBER_MS, lift: .62 });
@@ -289,7 +303,15 @@ export function battleTrack(spec: BattleSpec): Track {
           frame.effects.push({ kind: 'projectile', from: there, to: back, color: counterColor, progress: (elapsed - impact - 40) / (counter - impact - 40) });
         if (elapsed >= counter) {
           const since = elapsed - counter;
-          if (since < IMPACT_MS) frame.effects.push({ kind: 'impact', position: attacker, color: counterColor, burst: motion, progress: since / IMPACT_MS });
+          if (since < IMPACT_MS) {
+            frame.effects.push({
+              kind: 'impact', position: attacker, color: counterColor, burst: motion, progress: since / IMPACT_MS,
+              from: target,
+              ...(spec.counterType !== undefined ? { typeId: spec.counterType } : {}),
+              ...(spec.ranged ? { ranged: true } : {}),
+              ...(spec.attackerDown ? { ko: true } : {}),
+            });
+          }
           if (since < NUMBER_MS) frame.effects.push({ kind: 'number', position: attacker, text: `反击 −${counterDamage}`, tone: 'counter', progress: since / NUMBER_MS });
           if (spec.attackerDown && since >= 80 && since < 80 + NUMBER_MS)
             frame.effects.push({ kind: 'number', position: attacker, text: spec.attackerDown, tone: 'tag', progress: (since - 80) / NUMBER_MS, lift: -.95 });

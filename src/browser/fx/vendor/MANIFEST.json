@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "upstream": {
+    "repo": "game-kit",
+    "branch": "main",
+    "commit": "f621cd6ce4a328e95e63da47e3a802eaa468ed75",
+    "shortCommit": "f621cd6",
+    "module": "modules/fx",
+    "version": "0.1.0"
+  },
+  "copiedAt": "2026-12-06",
+  "omitted": [
+    "modules/fx/pixi-backend.ts"
+  ],
+  "adaptations": [
+    "Omitted pixi-backend.ts and its export from index.ts to keep zero third-party runtime dependencies and preserve Canvas 2D rendering.",
+    "Rewrote relative import specifiers from .js to .ts in easing.ts, warp.ts, resolve.ts, validate.ts, and evaluate.ts to match pokemon-civilazation allowImportingTsExtensions, Node strip-types, and tools/test-plan.ts import graph resolution.",
+    "Copied data/poketactics-fx/core.json byte-for-byte without modification."
+  ],
+  "files": [
+    {
+      "path": "VERSION",
+      "upstreamPath": "modules/fx/VERSION",
+      "upstreamSha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "sha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "modified": false
+    },
+    {
+      "path": "types.ts",
+      "upstreamPath": "modules/fx/types.ts",
+      "upstreamSha256": "49813ec847ceaf166ab242049d93a084a06629bb78bbb2e91468e54b507295d4",
+      "sha256": "49813ec847ceaf166ab242049d93a084a06629bb78bbb2e91468e54b507295d4",
+      "modified": false
+    },
+    {
+      "path": "easing.ts",
+      "upstreamPath": "modules/fx/easing.ts",
+      "upstreamSha256": "e7d1f313942f47618e6c4b116abac45d6ec0d224850e9a176c3bb88b27923587",
+      "sha256": "1f6e93bf8c73490bb2a6377d16c678dfda6a8217060f77b85b119114228722fd",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "hash.ts",
+      "upstreamPath": "modules/fx/hash.ts",
+      "upstreamSha256": "01525b8be620c0129359927a942c8a3146d877bb7bbebfcbceb7436b3304349c",
+      "sha256": "01525b8be620c0129359927a942c8a3146d877bb7bbebfcbceb7436b3304349c",
+      "modified": false
+    },
+    {
+      "path": "warp.ts",
+      "upstreamPath": "modules/fx/warp.ts",
+      "upstreamSha256": "6caa275aa27896e97564168e2c4a37cff8c1a31b3e10933d4cde5bbaf726f0f7",
+      "sha256": "4646344ed53da45e684ace5383f737c9ff1786828430127de091966ca922276b",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "resolve.ts",
+      "upstreamPath": "modules/fx/resolve.ts",
+      "upstreamSha256": "052723a7eaeb7a6cb842ae519f00cef17a160d20cba42314de1b42fde7ec1a6b",
+      "sha256": "969e0b2e4d67cce7ddaca542c86fed9055bae6cee0044d1adb2564a0c9ba4e96",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "validate.ts",
+      "upstreamPath": "modules/fx/validate.ts",
+      "upstreamSha256": "2178f80317c4abe91791b7d889aca0815bf312e0ac01dbc1a9c16311e62c4284",
+      "sha256": "77a415749bce1b5edf4637438c7a2bb6ab62d8d57a074d6d949daf277e40ae16",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "evaluate.ts",
+      "upstreamPath": "modules/fx/evaluate.ts",
+      "upstreamSha256": "711a139900eaf6b5f32977d2f6d7ded04bd9f66354ea14325484cb9da5e76138",
+      "sha256": "cca0608dd02d839f26c866b9bacf22f752d9b82a3574c62df69443c2a18c37b6",
+      "modified": true,
+      "note": "import extension .js -> .ts only"
+    },
+    {
+      "path": "core.json",
+      "upstreamPath": "data/poketactics-fx/core.json",
+      "sourceRepo": "PokeTactics",
+      "sourceCommit": "f8a151412a009604b647a021057387c675b4a8e1",
+      "upstreamSha256": "a3f7331c6f57561d47a10106d65278735c29d4c7e173eb86875bb6ae1122eb57",
+      "sha256": "a3f7331c6f57561d47a10106d65278735c29d4c7e173eb86875bb6ae1122eb57",
+      "modified": false
+    }
+  ]
+}

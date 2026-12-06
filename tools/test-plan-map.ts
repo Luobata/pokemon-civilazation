@@ -22,7 +22,7 @@ const MAP = ['map*.spec.ts', 'selection.spec.ts', 'combat-presentation.spec.ts',
 const VISUAL = ['map-25d.spec.ts', 'ui-painted.spec.ts', 'ui-icons.spec.ts', 'screen-scroll.spec.ts', 'interaction-review.spec.ts', 'm6ui.spec.ts',
   'presentation-batch3.spec.ts', 'world-ui.spec.ts', 'playtest-fixes-*.spec.ts', 'unit-action-bar.spec.ts', 'combat-presentation.spec.ts', 'city-panel.spec.ts',
   'fullscreen-map.spec.ts'];
-const BATTLE = ['combat*.spec.ts', 'battle-evo.spec.ts', 'depth-v26-battles.spec.ts', 'presentation-batch3.spec.ts', 'strength.spec.ts',
+const BATTLE = ['combat*.spec.ts', 'battle-evo.spec.ts', 'battle-hit-fx.spec.ts', 'depth-v26-battles.spec.ts', 'presentation-batch3.spec.ts', 'strength.spec.ts',
   'playtest-fixes-a.spec.ts', 'playtest-fixes-b.spec.ts', 'gym-circuit.spec.ts', 'rivals.spec.ts', 'p3-ui.spec.ts'];
 const UNITS = ['unit-action-bar.spec.ts', 'selection.spec.ts', 'promotions.spec.ts', 'roles.spec.ts', 'unit-classes.spec.ts', 'roster.spec.ts',
   'playtest-fixes-*.spec.ts', 'waypoints.spec.ts'];
@@ -53,9 +53,9 @@ export const SPEC_RULES: SpecRule[] = [
     why: 'map rendering (lenses and the yields a selection asks for: art-gameplay-next.md phase 1)' },
   { files: ['src/browser/theme.ts'], specs: [...MAP, ...VISUAL], why: 'theme switch (pixel / painted)' },
   { files: ['src/browser/audio/**', 'src/browser/music-director.ts'], specs: ['audio.spec.ts', 'combat-presentation.spec.ts'], why: 'audio' },
-  { files: ['src/browser/battle-*.ts', 'src/browser/lineup-picker.ts', 'src/browser/matchup-grid.ts', 'src/browser/evolution-panel.ts',
+  { files: ['src/browser/battle-*.ts', 'src/browser/fx/**', 'src/browser/lineup-picker.ts', 'src/browser/matchup-grid.ts', 'src/browser/evolution-panel.ts',
     'src/browser/combat-preview.ts', 'src/browser/target-preview.ts', 'src/browser/attack-reason.ts', 'src/browser/capture-reason.ts',
-    'src/browser/action-targets.ts'], specs: BATTLE, why: 'battle presentation and previews' },
+    'src/browser/action-targets.ts'], specs: BATTLE, why: 'battle presentation, game-kit FX adapter, and previews' },
   { files: ['src/browser/unit-panel.ts', 'src/browser/unit-action-bar.ts', 'src/browser/selection-panel.ts', 'src/browser/promotion-panel.ts'],
     specs: UNITS, why: 'unit panels' },
   { files: ['src/browser/waypoints.ts', 'src/browser/world-goto.ts', 'src/browser/client-plans.ts'], specs: ['waypoints.spec.ts', 'playtest-fixes-2.spec.ts', 'world-ui.spec.ts'],
