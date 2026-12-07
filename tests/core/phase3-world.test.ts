@@ -1,24 +1,27 @@
 // docs/design/art-gameplay-next.md phase 3 (G1, G3, G4): city names, v28 city renaming,
 // leader agendas, diplomacy meeting dialogue/moods, and read-only illustrated chronicle.
 import { describe, expect, test } from 'vitest';
+import { planNext } from '../../src/ai/plan.ts';
+import { RULE_QUERIES } from '../../src/ai/query.ts';
+import { deserializeSave, serializeSave } from '../../src/app/save.ts';
 import { replay } from '../../src/app/session.ts';
 import type { CommandLog } from '../../src/app/session.ts';
 import { ChronicleLog } from '../../src/browser/chronicle.ts';
 import { cityBannerName, cityName } from '../../src/browser/city-names.ts';
-import { detectDiplomacyMeetings } from '../../src/browser/diplomacy-scene.ts';
+import { DiplomacySceneController, detectDiplomacyMeetings, knownDiplomacyCivIds, visibleForeignCivIds } from '../../src/browser/diplomacy-scene.ts';
 import { CITY_NAME_MAX_LENGTH, FALLBACK_CITY_NAMES, LEADER_CITY_NAMES, NEUTRAL_CITY_NAMES, defaultCityName, neutralCityName } from '../../src/content/city-names.ts';
 import { DIPLOMACY_DIALOGUE, DIPLOMACY_OCCASIONS, diplomacyMood, pickDiplomacyLine } from '../../src/content/diplomacy-dialogue.ts';
 import type { GameplayVersion } from '../../src/content/eras.ts';
 import { AGENDA_RULES, LEADER_AGENDAS } from '../../src/content/leader-agendas.ts';
 import { LEADER_IDS } from '../../src/content/leaders.ts';
-import { GAME_CONTENT } from '../../src/content/units.ts';
+import { GAME_CONTENT, contentFor } from '../../src/content/units.ts';
 import { createGame } from '../../src/core/game.ts';
 import { evaluateAgenda } from '../../src/core/leader-agendas.ts';
 import type { Command, GameSetup, GameState, VisibleEvent } from '../../src/core/model.ts';
 import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import { step } from '../../src/core/step.ts';
 import { gameVersions } from '../../src/core/versions.ts';
-import { observe } from '../../src/core/vision.ts';
+import { observe, projectEvents } from '../../src/core/vision.ts';
 
 const trioSetup = (gameplayVersion: GameplayVersion, ai = false): GameSetup => ({
   seed: 31415,
@@ -223,5 +226,92 @@ describe('phase 3 illustrated chronicle (G4)', () => {
       'cityFounded', 'firstContact', 'firstBattle', 'wonder', 'disaster', 'eraAdvance', 'cityLost', 'cityRecaptured',
     ]));
     expect(log.timelineMarkup()).toContain('data:image/');
+  });
+
+  test('C1: rebuildFromLog restores exact chronicle entries and metCivs after save/load of a mid-game save', () => {
+    const setup: GameSetup = {
+      seed: 7, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 28, disasters: 'low',
+      players: [
+        { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
+        { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'lance' },
+        { id: 2, controller: 'ai', personality: 'aggressive', leaderId: 'steven' },
+        { id: 3, controller: 'ai', personality: 'conservative', leaderId: 'misty' },
+      ],
+    };
+    const content = contentFor(setup);
+    let state = createGame(setup, content);
+    const commands: Command[] = [];
+    const liveChronicle = new ChronicleLog();
+    let batchStart = observe(state, 0, content);
+    liveChronicle.reset(batchStart);
+    let batchEvents: VisibleEvent[] = [];
+
+    while (!state.outcome && !(state.round >= 35 && state.activePlayerId === 0)) {
+      const actor = state.activePlayerId;
+      const actorView = observe(state, actor, content);
+      let command = planNext(actorView, { ...RULE_QUERIES, content }, []);
+      let result = step(state, command, content);
+      if (!result.ok) {
+        command = { actorId: actor, expectedSeq: state.commandSeq, action: { type: 'EndTurn' } };
+        result = step(state, command, content);
+      }
+      if (!result.ok) throw new Error(result.reason);
+      const prev = state;
+      state = result.state;
+      commands.push(command);
+      const projected = projectEvents(prev, state, result.events, 0, content);
+      if (projected.length) batchEvents.push(...projected);
+      const isHumanAction = command.actorId === 0 && command.action.type !== 'EndTurn';
+      const returnedToHuman = state.activePlayerId === 0 && prev.activePlayerId !== 0;
+      if (isHumanAction || returnedToHuman) {
+        const afterView = observe(state, 0, content);
+        liveChronicle.observe(batchStart, afterView, batchEvents, { live: false });
+        batchStart = afterView;
+        batchEvents = [];
+      }
+    }
+
+    expect(liveChronicle.entries().length).toBeGreaterThanOrEqual(2);
+    const commandLog: CommandLog = {
+      version: 1, ...gameVersions(setup), contentVersion: state.contentVersion, setup, commands,
+    };
+    const saveText = serializeSave(state, commandLog);
+    const loaded = deserializeSave(saveText, content);
+    const rebuilt = new ChronicleLog();
+    const { metCivs } = rebuilt.rebuildFromLog(loaded.log, loaded.state.commandSeq, content);
+
+    expect(rebuilt.entries()).toEqual(liveChronicle.entries());
+    expect([...metCivs].sort()).toEqual([...liveChronicle.metCivIds()].sort());
+    expect(rebuilt.hasEraReview()).toBe(false);
+  }, 60_000);
+
+  test('C1: DiplomacySceneController treats diplomacy-listed civs as known on loaded/mid-game saves without firing firstMeet', () => {
+    const v28 = createGame(trioSetup(28), GAME_CONTENT);
+    const round1View = observe(v28, 0);
+    // On a fresh round-1 game, unseen neighbors are NOT pre-marked met so firstMeet can trigger normally.
+    const unseenAtStart = knownDiplomacyCivIds(round1View).filter(id => !visibleForeignCivIds(round1View).includes(id));
+    expect(unseenAtStart.length).toBeGreaterThan(0);
+    const targetId = unseenAtStart[0]!;
+
+    const freshCtrl = new DiplomacySceneController();
+    freshCtrl.reset(round1View);
+    expect(freshCtrl.metCivIds().has(targetId)).toBe(false);
+    const afterSpot = structuredClone(round1View);
+    afterSpot.cities.push({ id: 900, ownerId: targetId, position: { q: 1, r: 1 }, headquartersOf: targetId });
+    const freshDetected = detectDiplomacyMeetings(round1View, afterSpot, [], freshCtrl.metCivIds());
+    expect(freshDetected.meetings.some(m => m.otherId === targetId && m.occasion === 'firstMeet')).toBe(true);
+
+    // On a loaded mid-game save (or explicit includeDiplomacyKnown), neighbors listed in diplomacy do NOT re-trigger firstMeet.
+    const midGameView = structuredClone(round1View);
+    midGameView.round = 60;
+    midGameView.commandSeq = 500;
+    const loadedCtrl = new DiplomacySceneController();
+    loadedCtrl.reset(midGameView);
+    expect(loadedCtrl.metCivIds().has(targetId)).toBe(true);
+    const nextTurnView = structuredClone(midGameView);
+    nextTurnView.round = 61;
+    nextTurnView.cities.push({ id: 901, ownerId: targetId, position: { q: 1, r: 1 }, headquartersOf: targetId });
+    const loadedDetected = detectDiplomacyMeetings(midGameView, nextTurnView, [], loadedCtrl.metCivIds());
+    expect(loadedDetected.meetings.filter(m => m.occasion === 'firstMeet')).toEqual([]);
   });
 });

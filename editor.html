@@ -16,27 +16,88 @@
   <details><summary>启动方式</summary><p>在项目目录运行 <code>npm run dev -- --host 127.0.0.1 --port 5173 --strictPort</code>；联机时另开终端运行 <code>npm run server</code>。如果服务已启动，请使用终端显示的地址。服务正常但页面仍未启动时，请刷新页面并检查浏览器控制台。</p></details>
 </aside>
 <main class="editor-shell">
-  <aside class="editor-aside">
-    <div><h1>内容编辑器</h1><p>深拷贝、校验、导出，并在隔离引擎中试跑。</p></div>
-    <div class="editor-actions">
-      <button id="load-baseline" type="button">载入基线</button>
-      <label class="editor-label">导入 JSON<input id="import-content" type="file" accept="application/json,.json"></label>
-      <button id="validate-content" type="button">校验并应用</button>
-      <button id="export-content" type="button">导出</button>
+  <header class="editor-topbar">
+    <div class="editor-brand">
+      <div class="editor-title-row">
+        <h1>内容编辑器</h1>
+        <a class="editor-back-link" href="/">← 返回游戏</a>
+      </div>
+      <p>结构化表单编辑、草稿自动保存、基线差异对比，并在隔离引擎中校验与试跑。</p>
     </div>
-    <p id="editor-notice" role="status">已载入生产内容基线。</p>
-    <p id="validation-result"></p>
-    <div><span class="editor-label">隔离模拟</span><div class="editor-actions"><button id="reset-simulation" type="button">重置</button><button id="run-turn" type="button">结束当前回合</button></div></div>
-    <p id="simulation-result"></p>
-  </aside>
-  <section class="editor-main">
-    <label class="editor-label" for="content-editor">完整内容 JSON（物种 / 建筑 / 科技 / 精灵球 / 平衡）</label>
-    <textarea id="content-editor" spellcheck="false"></textarea>
-    <div style="margin-top:12px"><label class="editor-label" for="simulation-action">高级命令 JSON（只影响隔离沙箱）</label>
-      <textarea id="simulation-action" spellcheck="false"></textarea>
-      <div class="editor-actions" style="margin-top:8px"><button id="run-action" type="button">执行命令</button></div>
+    <div class="editor-topbar-controls">
+      <div class="editor-mode-tabs" role="tablist" aria-label="编辑视图切换">
+        <button id="mode-form" type="button" role="tab" aria-selected="true" class="is-active" data-editor-mode="form">表单编辑</button>
+        <button id="mode-diff" type="button" role="tab" aria-selected="false" data-editor-mode="diff">差异视图 <span id="diff-count" class="count-pill">0</span></button>
+        <button id="mode-json" type="button" role="tab" aria-selected="false" data-editor-mode="json">高级 JSON</button>
+      </div>
+      <div class="editor-actions">
+        <button id="validate-content" type="button" class="editor-primary">校验并应用</button>
+        <button id="load-baseline" type="button">载入基线</button>
+        <button id="restore-draft" type="button" disabled>恢复草稿</button>
+        <label class="editor-file-btn">导入 JSON<input id="import-content" type="file" accept="application/json,.json"></label>
+        <button id="export-content" type="button">导出</button>
+      </div>
     </div>
+  </header>
+
+  <section class="editor-status-bar" aria-label="校验与草稿状态">
+    <div class="editor-status-main">
+      <p id="editor-notice" role="status">已载入生产内容基线。</p>
+      <div id="editor-error-meta" class="editor-error-meta" hidden>
+        <span id="editor-error-field" class="error-field-tag"></span>
+        <button id="editor-error-jump" type="button">定位到出错字段</button>
+      </div>
+    </div>
+    <span id="draft-status" class="draft-status" aria-live="polite">与基线一致</span>
   </section>
+
+  <div class="editor-workspace">
+    <aside class="editor-sidebar" aria-label="内容分类与条目列表">
+      <nav id="category-tabs" class="category-tabs" aria-label="内容分类"></nav>
+      <div class="sidebar-filter">
+        <input id="entry-search" type="search" placeholder="搜索中文名或 ID…" aria-label="搜索条目">
+        <label class="filter-toggle"><input id="filter-modified" type="checkbox">只看已改</label>
+      </div>
+      <ul id="entry-list" class="entry-list" aria-label="条目列表"></ul>
+    </aside>
+
+    <section class="editor-main">
+      <div id="panel-form" class="editor-panel" data-panel="form">
+        <div id="form-root" class="form-root"></div>
+      </div>
+
+      <div id="panel-diff" class="editor-panel" data-panel="diff" hidden>
+        <div id="diff-root" class="diff-root"></div>
+      </div>
+
+      <div id="panel-json" class="editor-panel" data-panel="json" hidden>
+        <div class="panel-head">
+          <label class="editor-label" for="content-editor">完整内容 JSON（高级视图：物种 / 单位 / 建筑 / 科技 / 精灵球 / 平衡 / 地形）</label>
+          <span class="editor-hint">修改后自动保存草稿，点「校验并应用」或切回「表单编辑」时会按同一规则校验。</span>
+        </div>
+        <textarea id="content-editor" spellcheck="false"></textarea>
+      </div>
+    </section>
+
+    <aside class="editor-aside" aria-label="隔离模拟沙箱">
+      <div class="aside-head">
+        <h2>隔离模拟沙箱</h2>
+        <p>使用校验通过的内容在独立引擎中试跑，不影响正式对局与存档。</p>
+      </div>
+      <p id="validation-result"></p>
+      <div class="editor-actions">
+        <button id="reset-simulation" type="button">重置</button>
+        <button id="run-turn" type="button">结束当前回合</button>
+      </div>
+      <p id="simulation-result"></p>
+      <details class="advanced-action-box">
+        <summary>高级命令 JSON（只影响隔离沙箱）</summary>
+        <label class="editor-label" for="simulation-action">命令载荷</label>
+        <textarea id="simulation-action" spellcheck="false"></textarea>
+        <div class="editor-actions" style="margin-top:8px"><button id="run-action" type="button">执行命令</button></div>
+      </details>
+    </aside>
+  </div>
 </main>
 <script type="module" src="/src/browser/editor.ts"></script>
 </body>

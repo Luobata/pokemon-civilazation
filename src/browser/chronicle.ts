@@ -5,8 +5,17 @@ import { eraDefinitions, eraState } from '../content/eras.ts';
 import { ERA_AGES } from '../content/era-honors.ts';
 import { LEADERS } from '../content/leaders.ts';
 import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
+import { contentFor } from '../content/units.ts';
+import type { Content } from '../content/units.ts';
 import { DISASTER_NAMES } from '../core/disasters.ts';
-import type { PlayerView, VisibleEvent } from '../core/model.ts';
+import { createGame } from '../core/game.ts';
+import { hexToIndex } from '../core/hex.ts';
+import { isMapUnit } from '../core/model.ts';
+import type { Command, GameEvent, GameState, PlayerView, VisibleEvent } from '../core/model.ts';
+import { step } from '../core/step.ts';
+import { observe, projectEvents, visibleTiles } from '../core/vision.ts';
+import type { ReplayStepObserver } from '../app/save.ts';
+import type { CommandLog } from '../app/session.ts';
 import { chronicleArtUrl } from './chronicle-art.ts';
 import type { ChronicleKind } from './chronicle-art.ts';
 import { CIV_SEAT_COLORS, civName } from './civ-names.ts';
@@ -34,6 +43,50 @@ const KIND_BADGE: Record<ChronicleKind, string> = {
   cityLost: '失城',
   cityRecaptured: '光复',
 };
+
+function isChronicleRelevantEvent(event: GameEvent, humanId: number, hadFirstBattle: boolean): boolean {
+  const p = event.payload;
+  if (p.type === 'CityFounded') return p.playerId === humanId;
+  if (p.type === 'LegendWonderCompleted') return p.playerId === humanId;
+  if (p.type === 'DisasterStruck') return true;
+  if (p.type === 'EraAgeBegan') return p.playerId === humanId;
+  if (p.type === 'CityDefected') return p.playerId === humanId;
+  if (p.type === 'BattleResolved') return !hadFirstBattle || p.capturedCity;
+  return false;
+}
+
+function hasNewVisibleForeignCiv(state: GameState, humanId: number, content: Content, metCivs: ReadonlySet<number>): boolean {
+  let hasUnmet = false;
+  for (const player of Object.values(state.players)) {
+    if (player.id !== humanId && !player.eliminated && !metCivs.has(player.id)) {
+      hasUnmet = true;
+      break;
+    }
+  }
+  if (!hasUnmet) return false;
+  const knowledge = state.knowledge[humanId];
+  if (knowledge) {
+    for (const city of Object.values(knowledge.lastKnownCities)) {
+      if (city.ownerId !== null && city.ownerId !== humanId && !metCivs.has(city.ownerId) && !state.players[city.ownerId]?.eliminated) {
+        return true;
+      }
+    }
+  }
+  const visible = visibleTiles(state, humanId, content);
+  for (const unit of Object.values(state.units)) {
+    if (!isMapUnit(unit) || unit.ownerId === null || unit.ownerId === humanId || metCivs.has(unit.ownerId)) continue;
+    if (state.players[unit.ownerId]?.eliminated) continue;
+    const idx = hexToIndex(unit.position, state.map);
+    if (idx !== null && visible.has(idx)) return true;
+  }
+  for (const city of Object.values(state.cities)) {
+    if (city.ownerId === null || city.ownerId === humanId || metCivs.has(city.ownerId)) continue;
+    if (state.players[city.ownerId]?.eliminated) continue;
+    const idx = hexToIndex(city.position, state.map);
+    if (idx !== null && visible.has(idx)) return true;
+  }
+  return false;
+}
 
 function currentEraMeta(view: PlayerView): { index: number; name: string } {
   const era = eraState(view.economy.player, view.eraProgression ?? 'simple-v1');
@@ -156,6 +209,114 @@ export class ChronicleLog {
       this.pendingEraReview = { eraName: afterEra.name, ageLabel, prevEraIndex: beforeEra.index, prevEraName: beforeEra.name, round: after.round };
     }
     return added;
+  }
+
+  /**
+   * Creates a single-pass replay observer that attaches to `deserializeSave` / `replay` with zero extra `step()`
+   * work and only calls `observe()` on boundaries where a chronicle milestone or first contact actually happens.
+   */
+  createReplayObserver(): ReplayStepObserver {
+    let humanId = 0;
+    let initialized = false;
+    let batchStartState: GameState | null = null;
+    let batchStartView: PlayerView | null = null;
+    let lastEraIndex = 0;
+    let batchRawSteps: Array<{ before: GameState; after: GameState; events: readonly GameEvent[] }> = [];
+
+    const ensureInit = (state: GameState, content: Content) => {
+      if (initialized) return;
+      initialized = true;
+      batchStartState = state;
+      batchStartView = observe(state, humanId, content);
+      this.reset(batchStartView);
+      lastEraIndex = eraState(state.players[humanId]!, state.setup.eraProgression ?? 'simple-v1').index;
+    };
+
+    return {
+      onStart: (initialState, content) => {
+        humanId = initialState.setup.players.find(player => player.controller === 'human')?.id ?? initialState.setup.players[0]?.id ?? 0;
+        initialized = false;
+        batchStartState = null;
+        batchStartView = null;
+        batchRawSteps = [];
+        if (initialState.activePlayerId === humanId || initialState.outcome) {
+          ensureInit(initialState, content);
+        }
+      },
+      onStep: (before, after, command: Command, events, index, total, content) => {
+        if (!initialized) {
+          if (after.activePlayerId === humanId || after.outcome || index === total - 1) {
+            ensureInit(after, content);
+          }
+          return;
+        }
+        if (events.some(event => isChronicleRelevantEvent(event, humanId, this.hadFirstBattle))) {
+          batchRawSteps.push({ before, after, events });
+        }
+        const isHumanAction = command.actorId === humanId && command.action.type !== 'EndTurn';
+        const returnedToHuman = after.activePlayerId === humanId && before.activePlayerId !== humanId;
+        const humanTurnRolled = command.actorId === humanId && command.action.type === 'EndTurn' && after.activePlayerId === humanId;
+        const isLast = index === total - 1;
+        if (!isHumanAction && !returnedToHuman && !humanTurnRolled && !isLast) return;
+
+        const nextEraIndex = eraState(after.players[humanId]!, after.setup.eraProgression ?? 'simple-v1').index;
+        const eraChanged = nextEraIndex > lastEraIndex;
+        const maybeReclaimed = this.lostCityIds.size > 0 && [...this.lostCityIds].some(cid => after.cities[cid]?.ownerId === humanId);
+        const newContact = hasNewVisibleForeignCiv(after, humanId, content, this.metCivs);
+
+        if (batchRawSteps.length > 0 || eraChanged || maybeReclaimed || newContact) {
+          const prevView = batchStartView ?? observe(batchStartState!, humanId, content);
+          const afterView = observe(after, humanId, content);
+          const projected: VisibleEvent[] = [];
+          for (const item of batchRawSteps) {
+            const p = projectEvents(item.before, item.after, item.events, humanId, content);
+            if (p.length) projected.push(...p);
+          }
+          this.observe(prevView, afterView, projected, { live: false });
+          batchStartView = afterView;
+        } else {
+          batchStartView = null;
+        }
+        batchStartState = after;
+        lastEraIndex = nextEraIndex;
+        batchRawSteps = [];
+      },
+    };
+  }
+
+  /** Replaces this chronicle's state with a staged instance (used after `deserializeSave` succeeds). */
+  adopt(other: ChronicleLog): void {
+    this.list = [...other.list];
+    this.serial = other.serial;
+    this.metCivs = new Set(other.metCivs);
+    this.lostCityIds = new Set(other.lostCityIds);
+    this.hadFirstBattle = other.hadFirstBattle;
+    this.accent = other.accent;
+    this.pendingEraReview = other.pendingEraReview;
+  }
+
+  /**
+   * Reconstructs chronicle milestones and met-civilization history by replaying `log` up to `through`
+   * at the same human-turn boundaries as live play. Backward-compatible with all existing save files.
+   */
+  rebuildFromLog(log: CommandLog, through = log.commands.length, content: Content = contentFor(log.setup)): { metCivs: Set<number> } {
+    const limit = Math.max(0, Math.min(through, log.commands.length));
+    const observer = this.createReplayObserver();
+    let state = createGame(log.setup, content);
+    observer.onStart?.(state, content);
+    for (let i = 0; i < limit; i += 1) {
+      const command = log.commands[i]!;
+      const prevState = state;
+      const result = step(prevState, command, content);
+      if (!result.ok) break;
+      state = result.state;
+      observer.onStep?.(prevState, state, command, result.events, i, limit, content);
+    }
+    return { metCivs: new Set(this.metCivs) };
+  }
+
+  metCivIds(): ReadonlySet<number> {
+    return this.metCivs;
   }
 
   entries(): readonly ChronicleEntry[] {

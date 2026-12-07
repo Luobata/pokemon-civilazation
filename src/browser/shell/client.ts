@@ -134,6 +134,11 @@ export function handleBack(hooks: Pick<ClientHooks, 'selectionKey' | 'actionKey'
     if (openOverlays().join(',') !== before) return true;
   }
   if (currentScreen() !== null) { closeScreen(); return true; }
+  if (document.documentElement.classList.contains('phone-lens-open')) {
+    document.documentElement.classList.remove('phone-lens-open');
+    document.querySelector('#phone-lens-toggle')?.setAttribute('aria-expanded', 'false');
+    return true;
+  }
   if (hooks && (hooks.actionKey() !== '' || hooks.selectionKey() !== '')) {
     const before = `${hooks.actionKey()}#${hooks.selectionKey()}`;
     hooks.escape();
@@ -155,6 +160,7 @@ const ICON = {
   legend: '<path fill="currentColor" d="M3 4h18v16H3Zm2 2v12h14V6Zm2 2h3v3H7Zm5 .5h5v2h-5ZM7 13h3v3H7Zm5 .5h5v2h-5Z"/>',
   save: '<path fill="currentColor" d="M4 3h13l3 3v15H4Zm3 2v5h9V5Zm1 9v5h8v-5Z"/>',
   centre: '<path fill="currentColor" d="M11 2h2v3.1A7 7 0 0 1 18.9 11H22v2h-3.1A7 7 0 0 1 13 18.9V22h-2v-3.1A7 7 0 0 1 5.1 13H2v-2h3.1A7 7 0 0 1 11 5.1Zm1 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/>',
+  lens: '<path fill="currentColor" d="M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5Zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/>',
 };
 const svg = (path: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 
@@ -206,7 +212,10 @@ export function installClient(hooks: ClientHooks): void {
     root.classList.toggle('client-shell', mode.shell);
     root.classList.toggle('orient-portrait', mode.phone && innerHeight > innerWidth);
     if (mode.phone && !built) build();
-    if (!mode.phone) root.classList.remove('drawer-open');
+    if (!mode.phone) {
+      root.classList.remove('drawer-open', 'phone-lens-open');
+      document.querySelector('#phone-lens-toggle')?.setAttribute('aria-expanded', 'false');
+    }
   };
 
   function build(): void {
@@ -228,12 +237,17 @@ export function installClient(hooks: ClientHooks): void {
     const mapFrame = document.querySelector<HTMLElement>('.map-frame');
     if (mapFrame) {
       mapFrame.insertAdjacentHTML('beforeend', `<div class="phone-map-tools" role="toolbar" aria-label="地图操作">
+        <button type="button" data-phone-map="lens" id="phone-lens-toggle" aria-label="信息透镜" aria-expanded="false" title="信息透镜">${svg(ICON.lens)}</button>
         <button type="button" data-phone-map="fit" aria-label="地图居中">${svg(ICON.centre)}</button>
         <button type="button" data-phone-map="in" aria-label="放大">＋</button>
         <button type="button" data-phone-map="out" aria-label="缩小">－</button></div>`);
       mapFrame.querySelector('.phone-map-tools')!.addEventListener('click', event => {
-        const action = (event.target as HTMLElement).closest<HTMLElement>('[data-phone-map]')?.dataset.phoneMap;
-        if (action === 'fit') hooks.fit();
+        const button = (event.target as HTMLElement).closest<HTMLElement>('[data-phone-map]');
+        const action = button?.dataset.phoneMap;
+        if (action === 'lens') {
+          const open = root.classList.toggle('phone-lens-open');
+          button?.setAttribute('aria-expanded', String(open));
+        } else if (action === 'fit') hooks.fit();
         else if (action === 'in') hooks.zoomBy(1.25);
         else if (action === 'out') hooks.zoomBy(0.8);
       });

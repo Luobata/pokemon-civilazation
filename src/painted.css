@@ -68,7 +68,6 @@ html.theme-painted .lens-legend ul { margin: 0; padding: 0; list-style: none; }
 html.theme-painted .lens-legend li { display: flex; align-items: center; gap: 6px; }
 html.theme-painted .lens-legend li i { flex: none; width: 14px; height: 10px; border-radius: 3px; opacity: .8; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 25%); }
 html.theme-painted .lens-legend p { margin: 5px 0 0; color: #5A4428; font-size: 11px; }
-html.layout-phone .map-corner :is(.lens-picker, .lens-legend) { display: none; }
 html.theme-painted .minimap canvas { border-radius: 2px; box-shadow: 0 0 0 1px var(--brass-lo); }
 
 /* ---------- Shared ornamental frame ---------- */

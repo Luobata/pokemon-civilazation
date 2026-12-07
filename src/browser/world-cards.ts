@@ -27,6 +27,8 @@ import type { UiIconName } from './ui-icons.ts';
 import { captureBlocker, evolutionState } from './unit-action-bar.ts';
 import { depthWorldCards } from './late-game-ui.ts';
 import { CIV_SEAT_COLORS, civOrYou } from './civ-names.ts';
+import { entrantName } from './league-card.ts';
+import { trainerChip, viewLeagueTrainer } from './trainer-card.ts';
 import { conditionLines, duelConditions, rivalTrail } from './rival-tracker.ts';
 import { cityName } from './city-names.ts';
 import { GREAT_PEOPLE_BY_ID, GREAT_PERSON_CATEGORIES } from '../content/great-people.ts';
@@ -284,8 +286,13 @@ export function bracketMarkup(view: PlayerView, season: ChampionshipSeason | und
   const entrant = (id: string) => season.entrants.find(item => item.entrantId === id)!;
   const who = (id: string) => {
     const item = entrant(id), lead = item.roster[0];
-    const name = item.playerId === null ? `NPC 训练家 ${id.split('-').at(-1)}` : civName(view, item.playerId);
-    const mark = item.playerId === null ? uiIcon('trainer', { size: 18, label: name }) : flagImage(CIV_COLORS[item.playerId] ?? '#5F6E66', { size: 18, label: name });
+    const name = item.playerId === null ? entrantName(view, item) : civName(view, item.playerId);
+    const trainer = item.playerId === null ? viewLeagueTrainer(view, id) : null;
+    const mark = trainer
+      ? trainerChip(view, trainer, 18)
+      : item.playerId === null
+        ? uiIcon('trainer', { size: 18, label: name })
+        : flagImage(CIV_COLORS[item.playerId] ?? '#5F6E66', { size: 18, label: name });
     return { name, mark, lead: lead ? artImage(pokemonSpritePath(lead.speciesId), { size: 32, label: `${name}的首发：${content.species[lead.speciesId]?.name ?? ''}` }) : '' };
   };
   const slot = (id: string, score: number, won: boolean) => {

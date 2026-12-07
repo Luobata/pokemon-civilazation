@@ -86,7 +86,7 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/content/great-people.ts', 'src/core/great-people.ts', 'src/core/nest-growth.ts', 'src/ai/great-people-plan.ts', 'src/ai/nest-plan.ts', 'src/browser/great-people-art.ts', 'src/browser/great-people-panel.ts'], specs: ['phase4-v28-systems.spec.ts', 'world-ui.spec.ts'],
     why: 'v28 phase 4 nest growth and named Great People (art-gameplay-next G5)' },
   { files: ['src/browser/audit.ts', 'src/audit/**', 'audit.html', 'src/audit.css'], specs: ['audit.spec.ts'], why: 'audit page' },
-  { files: ['src/browser/editor.ts', 'src/editor/**', 'editor.html', 'src/editor.css'], specs: ['entrypoints.spec.ts', 'expansion.spec.ts'], why: 'editor page' },
+  { files: ['src/browser/editor.ts', 'src/browser/editor-model.ts', 'src/editor/**', 'editor.html', 'src/editor.css'], specs: ['entrypoints.spec.ts', 'expansion.spec.ts', 'editor.spec.ts'], why: 'editor page' },
   { files: ['src/browser/multiplayer.ts', 'src/network/**', 'server/**', 'multiplayer.html', 'src/multiplayer.css'], specs: [...NETWORK, 'mobile-client.spec.ts'], why: 'multiplayer page and server' },
   { files: ['src/guide/**', 'guide.html', 'src/guide.css'], specs: [...GUIDE, 'mobile-client.spec.ts'], why: 'guide page (also embedded in the phone client)' },
   { files: ['src/mobile.css'], specs: ['mobile-client.spec.ts', 'entrypoints.spec.ts', 'shell.spec.ts'], why: 'phone / Android client layout (html.layout-phone only)' },

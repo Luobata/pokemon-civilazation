@@ -6,6 +6,7 @@ import type { RejectedCitySite } from '../ai/memory.ts';
 import { planNext } from '../ai/plan.ts';
 import { isMapUnit } from '../core/model.ts';
 import { deserializeSave, serializeSave } from './save.ts';
+import type { ReplayStepObserver } from './save.ts';
 import { contentFor, isStockContent } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { createGame } from '../core/game.ts';
@@ -20,7 +21,7 @@ import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 
 export type CommandLog = { version: 1; schemaVersion: GameState['schemaVersion']; rulesVersion: GameState['rulesVersion']; contentVersion: string; setup: GameSetup; commands: Command[]; aiRejectedCitySites?: RejectedCitySite[] };
 
-export function replay(log: CommandLog, through = log.commands.length, checkpoint?: GameState, content: Content = contentFor(log.setup)): GameState {
+export function replay(log: CommandLog, through = log.commands.length, checkpoint?: GameState, content: Content = contentFor(log.setup), observer?: ReplayStepObserver): GameState {
   const versions = gameVersions();
   if (log.version !== 1 || log.schemaVersion !== versions.schemaVersion || log.rulesVersion !== versions.rulesVersion || log.contentVersion !== content.version
     || !Number.isInteger(through) || through < 0 || through > log.commands.length) throw new Error('Unsupported log or replay sequence.');
@@ -32,10 +33,16 @@ export function replay(log: CommandLog, through = log.commands.length, checkpoin
     if (canonicalSerialize(source) !== canonicalSerialize(checkpoint)) throw new Error('Checkpoint does not match this log prefix.');
     state = clonePlain(checkpoint);
   }
-  for (const command of log.commands.slice(state.commandSeq, through)) {
-    const result = step(state, command, content);
-    if (!result.ok) throw new Error(`Replay rejected at ${state.commandSeq}: ${result.reason}`);
+  observer?.onStart?.(state, content);
+  const startSeq = state.commandSeq;
+  const total = through - startSeq;
+  for (let i = startSeq; i < through; i++) {
+    const command = log.commands[i]!;
+    const before = state;
+    const result = step(before, command, content);
+    if (!result.ok) throw new Error(`Replay rejected at ${before.commandSeq}: ${result.reason}`);
     state = result.state;
+    observer?.onStep?.(before, state, command, result.events, i - startSeq, total, content);
   }
   return state;
 }
@@ -151,9 +158,9 @@ export class GameSession {
     };
   }
   save(): string { return serializeSave(this.getState(), this.exportLog()); }
-  load(text: string): void {
+  load(text: string, observer?: ReplayStepObserver): void {
     const stock = isStockContent(this.content);
-    const save = deserializeSave(text, stock ? undefined : this.content);
+    const save = deserializeSave(text, stock ? undefined : this.content, observer);
     if (stock) this.content = contentFor(save.state.setup);
     this.state = save.state;
     this.commands = save.log.commands;
@@ -162,8 +169,8 @@ export class GameSession {
     this.lastRejected = null;
   }
   skipAnimations(): void { this.presentationQueue = []; }
-  replayTo(sequence: number): void {
-    this.state = replay(this.exportLog(), sequence, undefined, this.content);
+  replayTo(sequence: number, observer?: ReplayStepObserver): void {
+    this.state = replay(this.exportLog(), sequence, undefined, this.content, observer);
     this.presentationQueue = [];
     this.lastRejected = null;
   }

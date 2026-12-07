@@ -51,6 +51,57 @@ export function visibleForeignCivIds(view: PlayerView): number[] {
   }).sort((a, b) => a - b);
 }
 
+/** Foreign living civilizations with prior diplomatic history or explored territory in `view`. */
+export function interactedForeignCivIds(view: PlayerView): number[] {
+  const me = view.playerId;
+  const seen = new Set<number>(visibleForeignCivIds(view));
+  for (const pair of view.diplomacy) {
+    if (pair.a !== me && pair.b !== me) continue;
+    const other = pair.a === me ? pair.b : pair.a;
+    if (pair.status === 'war' || pair.changedAtRound > 1 || pair.declaredBy !== null || pair.proposal !== null) {
+      seen.add(other);
+    }
+  }
+  const grievances = view.expansion?.grievances;
+  if (grievances) {
+    for (const [id, entry] of Object.entries(grievances.againstYou)) if (entry.value > 0 || entry.sources.length > 0) seen.add(Number(id));
+    for (const [id, entry] of Object.entries(grievances.yours)) if (entry.value > 0 || entry.sources.length > 0) seen.add(Number(id));
+    for (const item of grievances.denounced) {
+      if (item.actorId === me) seen.add(item.targetId);
+      else if (item.targetId === me) seen.add(item.actorId);
+    }
+  }
+  for (const rel of view.expansion?.civilization?.relations ?? []) {
+    if (rel.allianceSinceRound !== null || rel.allianceProposal !== null || rel.tradeSinceRound !== null
+      || rel.tradeProposal !== null || rel.trust > 0 || rel.betrayedBy.length > 0) {
+      seen.add(rel.targetPlayerId);
+    }
+  }
+  for (const tileIndex of view.knowledge.exploredTileIds) {
+    const owners = view.territoryOwnerIds[tileIndex];
+    if (owners) for (const owner of owners) if (owner !== me) seen.add(owner);
+  }
+  return [...seen].filter(id => {
+    const civ = view.civilizations.find(item => item.id === id);
+    return civ !== undefined && !civ.eliminated;
+  }).sort((a, b) => a - b);
+}
+
+/** All living foreign civilizations already listed in the diplomacy screen (plus visible ones). */
+export function knownDiplomacyCivIds(view: PlayerView): number[] {
+  const me = view.playerId;
+  const seen = new Set<number>(interactedForeignCivIds(view));
+  for (const civ of view.civilizations) if (civ.id !== me && !civ.eliminated) seen.add(civ.id);
+  for (const pair of view.diplomacy) {
+    if (pair.a === me && pair.b !== me) seen.add(pair.b);
+    if (pair.b === me && pair.a !== me) seen.add(pair.a);
+  }
+  return [...seen].filter(id => {
+    const civ = view.civilizations.find(item => item.id === id);
+    return civ !== undefined && !civ.eliminated;
+  }).sort((a, b) => a - b);
+}
+
 /** Builds one meeting payload from the viewer's current v28 view. */
 export function buildDiplomacyMeeting(view: PlayerView, otherId: number, occasion: DiplomacyOccasion, initiator: DiplomacyMeeting['initiator']): DiplomacyMeeting | null {
   const civ = view.civilizations.find(item => item.id === otherId);
@@ -126,14 +177,31 @@ export class DiplomacySceneController {
     this.onChange = onChange;
   }
 
-  /** Resets met tracking on new game / load / replay so existing visibility never spams popups. */
-  reset(view: PlayerView): void {
+  /**
+   * Resets met tracking on new game / load / replay so existing visibility or known diplomacy neighbours never spam popups.
+   * For loaded/in-progress games (`includeDiplomacyKnown` or `round > 1 || commandSeq > 0`), all civilizations already
+   * listed in the diplomacy screen are treated as known so old neighbours never re-trigger "初次会面".
+   */
+  reset(view: PlayerView, options?: { metCivs?: Iterable<number>; includeDiplomacyKnown?: boolean } | Iterable<number>): void {
     this.met.clear();
-    for (const id of visibleForeignCivIds(view)) this.met.add(id);
+    const opts = options && Symbol.iterator in options ? { metCivs: options } : (options ?? {});
+    const includeDiplomacyKnown = opts.includeDiplomacyKnown ?? (view.round > 1 || view.commandSeq > 0);
+    for (const id of interactedForeignCivIds(view)) this.met.add(id);
+    if (includeDiplomacyKnown) {
+      for (const id of knownDiplomacyCivIds(view)) this.met.add(id);
+    }
+    if (opts.metCivs) {
+      for (const id of opts.metCivs) if (id !== view.playerId) this.met.add(id);
+    }
     this.queue = [];
     this.active = null;
     this.lastView = view;
     this.render();
+  }
+
+  /** Read-only snapshot of civilization IDs already considered met. */
+  metCivIds(): ReadonlySet<number> {
+    return this.met;
   }
 
   /** Evaluates one live turn/action transition and enqueues meetings when enabled in v28. */
@@ -141,6 +209,7 @@ export class DiplomacySceneController {
     this.lastView = after;
     const { meetings, newlyMet } = detectDiplomacyMeetings(before, after, events, this.met);
     for (const id of newlyMet) this.met.add(id);
+    for (const meeting of meetings) this.met.add(meeting.otherId);
     if (!meetings.length || !diplomacyScenesEnabled()) return;
     this.queue.push(...meetings);
     if (!this.active) this.advance();
@@ -175,6 +244,7 @@ export class DiplomacySceneController {
   }
 
   private render(): void {
+    if (typeof document === 'undefined') return;
     const root = document.querySelector<HTMLElement>('#diplomacy-meeting-root');
     if (!root) return;
     const item = this.active, view = this.lastView;

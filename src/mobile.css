@@ -68,9 +68,9 @@ html.layout-phone .stage .map-toolbar { display: none; }
 html.layout-phone .stage .map-frame figcaption { display: none; }
 html.layout-phone #map-tooltip { display: none !important; }
 
-/* Floating map buttons (centre / zoom), bottom-left above the safe area. */
+/* Floating map buttons (lens / centre / zoom), bottom-left above the safe area. */
 html.layout-phone .phone-map-tools {
-  position: absolute; left: calc(8px + var(--phone-safe-l)); bottom: 10px; z-index: 4;
+  position: absolute; left: calc(8px + var(--phone-safe-l)); bottom: 10px; z-index: 5;
   display: grid; gap: 6px;
 }
 html.layout-phone .phone-map-tools button {
@@ -79,8 +79,36 @@ html.layout-phone .phone-map-tools button {
 }
 html.layout-phone .phone-map-tools svg { width: 22px; height: 22px; }
 html.layout-phone.theme-painted .phone-map-tools button { border-color: var(--brass-lo); background: rgb(36 25 16 / 90%); color: var(--brass-hi); }
+html.layout-phone:not(.theme-painted) .phone-map-tools [data-phone-map="lens"] { display: none; }
+html.layout-phone.phone-lens-open .phone-map-tools [data-phone-map="lens"],
+html.layout-phone:has(.lens-legend:not([hidden])) .phone-map-tools [data-phone-map="lens"] {
+  border-color: var(--brass-hi, var(--gold));
+  background: linear-gradient(180deg, #543C24, #342416);
+  color: #FFF4D4;
+}
 .phone-map-tools, .drawer-tab, .rotate-hint { display: none; }
 html.layout-phone .phone-map-tools { display: grid; }
+
+/* Phone landscape information lens picker & legend (toggled by #phone-lens-toggle). */
+html.layout-phone .map-corner {
+  top: 42px; right: auto; bottom: auto; left: calc(60px + var(--phone-safe-l)); z-index: 8;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  max-width: calc(100% - var(--drawer-w) - 106px - var(--phone-safe-l) - var(--phone-safe-r));
+}
+html.layout-phone .map-corner .lens-picker { display: none; }
+html.layout-phone.theme-painted.phone-lens-open .map-corner .lens-picker:not([hidden]) {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 3px;
+  padding: 4px 5px;
+}
+html.layout-phone.theme-painted.phone-lens-open .map-corner .lens-picker .lens-title { display: none; }
+html.layout-phone.theme-painted.phone-lens-open .map-corner .lens-picker button {
+  min-width: 34px; min-height: 30px; padding: 2px 6px; font-size: 11px;
+}
+html.layout-phone.theme-painted .map-corner .lens-legend:not([hidden]) {
+  display: block; max-width: min(260px, 100%); padding: 6px 9px; font-size: 11px; line-height: 1.35;
+}
+html.layout-phone.theme-painted .map-corner .lens-legend ul { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+html.layout-phone.theme-painted .map-corner .lens-legend p { margin: 4px 0 0; font-size: 10.5px; }
 
 /* ---------- Context drawer: slide-over panel with a tab handle ---------- */
 html.layout-phone .context-drawer {
@@ -120,13 +148,13 @@ html.layout-phone .opening-goals:has(.goals-toggle[aria-expanded="false"]) { wid
 html.layout-phone .opening-goals:not([hidden]) ~ .hud-notices { left: calc(150px + var(--phone-safe-l)); }
 
 html.layout-phone .unit-action-bar {
-  top: auto; right: calc(var(--drawer-w) + 44px + var(--phone-safe-r)); bottom: calc(var(--turn-block-h, 82px) + 14px); left: auto; transform: none;
-  flex-wrap: nowrap; justify-content: flex-end; max-width: calc(100% - var(--drawer-w) - 110px); padding: 4px;
-  overflow-x: auto; scrollbar-width: none;
+  top: auto; right: calc(var(--drawer-w) + 42px + var(--phone-safe-r)); bottom: calc(var(--turn-block-h, 82px) + 10px); left: auto; transform: none;
+  z-index: 6; flex-wrap: wrap; justify-content: flex-start;
+  max-width: calc(100% - var(--drawer-w) - 104px - var(--phone-safe-l) - var(--phone-safe-r));
+  padding: 4px; overflow: visible;
 }
-html.layout-phone .unit-action-bar:has(.unit-action-menu) { overflow: visible; }
 html.layout-phone .unit-action-name { display: none; }
-html.layout-phone .unit-action { min-width: 48px; min-height: 48px; padding: 4px 5px 3px; }
+html.layout-phone .unit-action { min-width: 44px; min-height: 44px; padding: 3px 5px; }
 html.layout-phone .unit-action kbd { display: none; }
 html.layout-phone .unit-action-slot:hover .unit-action-tip { display: none; }
 html.layout-phone .unit-action-menu button { min-height: 42px; font-size: 13px; }
