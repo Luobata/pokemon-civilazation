@@ -5,7 +5,9 @@
 // depth-v26: the bracket is the sprite bracket of league-bracket.ts, and every match opens its replay (battle-viewer.ts).
 import type { ChampionshipEntrant, ChampionshipMatch, ChampionshipSeason } from '../core/civilization-systems.ts';
 import type { PlayerView } from '../core/model.ts';
+import { trainerArchetype } from '../content/conference.ts';
 import { contentForView } from '../content/units.ts';
+import { leagueTrainerId } from '../core/league-roster.ts';
 import { artImage, escapeAttr, statChip, uiIcon } from './ui-icons.ts';
 import { pokemonSpritePath } from './sprites.ts';
 import { leagueBracketMarkup } from './league-bracket.ts';
@@ -34,6 +36,11 @@ export function entrantName(view: PlayerView, entrant: Pick<ChampionshipEntrant,
   // v27 ⑥: a roster trainer goes by title and name.
   const trainer = viewLeagueTrainer(view, entrant.entrantId);
   if (trainer) return trainerDisplayName(trainer);
+  const archetypeId = leagueTrainerId(entrant.entrantId);
+  if (archetypeId) {
+    const archetype = trainerArchetype(archetypeId);
+    return entrant.name ? `${archetype.title} ${entrant.name}` : archetype.title;
+  }
   return entrant.name ? `训练家 ${entrant.name}` : `联盟训练家 ${entrant.entrantId.split('-').at(-1)}`;
 }
 const ownEntrant = (view: PlayerView, season: ChampionshipSeason) => season.entrants.find(entrant => entrant.playerId === view.playerId) ?? null;

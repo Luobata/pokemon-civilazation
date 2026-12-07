@@ -34,7 +34,7 @@ test.describe('phone landscape', () => {
     expect(map.width).toBeGreaterThanOrEqual(900);
     expect(map.height).toBeGreaterThanOrEqual(412 - 46);
     await expect(page.locator('.map-toolbar')).toBeHidden();
-    await expect(page.locator('.phone-map-tools button')).toHaveCount(3);
+    await expect(page.locator('.phone-map-tools button')).toHaveCount(4);
     // Every launcher entry and the end-turn button are tap-sized.
     for (const box of await page.locator('.launcher button:visible, #end-turn, #drawer-tab, .phone-map-tools button').evaluateAll(items =>
       items.map(item => item.getBoundingClientRect()).filter(rect => rect.width > 0).map(rect => ({ w: rect.width, h: rect.height })))) {
@@ -165,5 +165,92 @@ test.describe('phone landscape', () => {
     await expect(page.locator('#dev-drawer')).toBeHidden();
     for (let i = 0; i < 7; i++) await page.locator('#client-version').tap();
     await expect(page.locator('#client-dev-hint')).toBeVisible();
+  });
+});
+
+test.describe('phone landscape 844x390 (C3: drawer action bar clearance & info lenses)', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  test('drawer open at 844x390 keeps move/goto/attack fully visible, unoccluded and tappable, and supports info lenses', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(String(error)));
+
+    await page.goto('/?seed=12345&gameplay=28&size=24x16&layout=phone');
+    await expect(page.locator('html')).toHaveClass(/layout-phone/);
+
+    // Select a Pokémon unit (not a settler) so the context drawer opens and the full v28 action bar (move/goto/attack/capture/...) appears.
+    const pokemonUnitId = await page.evaluate(() => {
+      const units = (window as unknown as { PokemonCivShell: { probe: { units(): Array<{ id: number; kind: string }> } } }).PokemonCivShell.probe.units();
+      return units.find(u => u.kind === 'pokemon')?.id ?? null;
+    });
+    expect(pokemonUnitId).not.toBeNull();
+    const pokemonReminder = page.locator(`#turn-reminders [data-reminder="unit:${pokemonUnitId}"]`);
+    if (await pokemonReminder.count()) {
+      await pokemonReminder.tap();
+    } else {
+      await page.locator('#turn-reminders [data-reminder^="unit:"]').first().tap();
+      if (!(await page.locator('#unit-action-bar [data-action="attack"]').count())) {
+        await page.locator('[data-cycle-unit="next"]').tap();
+      }
+    }
+    await expect.poll(async () => (await shellState(page)).drawer).toBe(true);
+    await expect(page.locator('#context-drawer')).toBeInViewport();
+    await expect(page.locator('#unit-action-bar')).toBeVisible();
+
+    const toolsBox = (await page.locator('.phone-map-tools').boundingBox())!;
+    const tabBox = (await page.locator('#drawer-tab').boundingBox())!;
+    const turnBox = (await page.locator('.turn-block').boundingBox())!;
+
+    for (const action of ['move', 'goto', 'attack'] as const) {
+      const btn = page.locator(`#unit-action-bar [data-action="${action}"]`);
+      await expect(btn, `button ${action} visible`).toBeVisible();
+      const box = (await btn.boundingBox())!;
+      expect(box.x, `${action} left >= 0`).toBeGreaterThanOrEqual(0);
+      expect(box.y, `${action} top >= 0`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${action} right <= 844`).toBeLessThanOrEqual(844);
+      expect(box.y + box.height, `${action} bottom <= 390`).toBeLessThanOrEqual(390);
+      expect(overlaps(box, toolsBox), `${action} must not overlap left .phone-map-tools`).toBe(false);
+      expect(overlaps(box, tabBox), `${action} must not overlap #drawer-tab`).toBe(false);
+      expect(overlaps(box, turnBox), `${action} must not overlap .turn-block`).toBe(false);
+
+      // Verify hit-testing at the center of the button hits the button itself (not occluded by any overlay).
+      const hitAction = await page.evaluate(({ x, y }) => {
+        const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-action]');
+        return el?.dataset.action ?? null;
+      }, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      expect(hitAction, `${action} center hit-test`).toBe(action);
+    }
+
+    // Actually tap Move and verify it enters move mode while the drawer stays open.
+    await page.locator('#unit-action-bar [data-action="move"]').tap();
+    await expect(page.locator('#unit-action-bar [data-action="move"]')).toHaveClass(/selected/);
+    await page.locator('#unit-action-bar [data-action="move"]').tap();
+
+    // Information lens entry in the phone map toolbar toggles picker + legend.
+    const lensToggle = page.locator('#phone-lens-toggle');
+    await expect(lensToggle).toBeVisible();
+    await expect(page.locator('.lens-picker')).toBeHidden();
+    await lensToggle.tap();
+    await expect(page.locator('.lens-picker')).toBeVisible();
+    await expect(page.locator('.lens-picker [data-lens="settle"]')).toBeVisible();
+    await expect(page.locator('.lens-picker [data-lens="disaster"]')).toBeVisible();
+
+    await page.locator('.lens-picker [data-lens="settle"]').tap();
+    await expect(page.locator('.lens-legend')).toBeVisible();
+    await expect(page.locator('.lens-legend')).toContainText('建城');
+
+    await page.locator('.lens-picker [data-lens="disaster"]').tap();
+    await expect(page.locator('.lens-legend')).toContainText('火山喷发');
+
+    // Turning lens off hides the legend; tapping toggle closes the lens picker.
+    await page.locator('.lens-picker [data-lens=""]').tap();
+    await expect(page.locator('.lens-legend')).toBeHidden();
+    await lensToggle.tap();
+    await expect(page.locator('.lens-picker')).toBeHidden();
+
+    expect(errors).toEqual([]);
   });
 });

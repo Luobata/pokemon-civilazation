@@ -40,6 +40,7 @@ test('new games expose real leader abilities, cooldowns and all expansion system
 test('editor validates modified content and executes commands in its isolated engine', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/editor.html');
+  await page.locator('#mode-json').click();
   const content = await page.locator('#content-editor').inputValue();
   const draft = JSON.parse(content); draft.balls.pokeBall.goldCost += 1;
   await page.locator('#content-editor').fill(JSON.stringify(draft));

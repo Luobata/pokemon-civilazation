@@ -4,6 +4,7 @@
 // opponent column; then registration and the turn ended with Shift+click until the season is played.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { TRAINER_ARCHETYPES } from '../../src/content/conference.ts';
 import type { PlayerView } from '../../src/core/model.ts';
 import { closeScreen, openScreen } from './ui.ts';
 import { leagueFixture } from './fixtures/league-v27.ts';
@@ -33,6 +34,14 @@ test('league trainers: roster, nemesis, profile card, lineup picker, bracket por
 
   // World page: the roster strip (8 portraits; trainers met so far in colour) and the announced trainers, the nemesis first.
   await openScreen(page, 'world');
+  // C2: world conference bracket must display Chinese league trainer names with zero internal IDs.
+  const worldBracket = page.locator('#expansion-panel .conference-bracket');
+  await expect(worldBracket).toBeVisible();
+  const worldBracketText = (await worldBracket.textContent()) ?? '';
+  expect(worldBracketText).not.toContain('NPC 训练家');
+  for (const arch of TRAINER_ARCHETYPES) {
+    expect(worldBracketText, `world bracket leaked ${arch.id}`).not.toContain(arch.id);
+  }
   const league = page.locator('details[data-system="s27-championship"]');
   await league.locator('summary').first().click();
   const strip = league.locator('.league-roster-strip li');

@@ -9,7 +9,11 @@ import { createGame } from '../../src/core/game.ts';
 import { observe } from '../../src/core/vision.ts';
 import { step } from '../../src/core/step.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
-import { worldCards, worldCardsMarkup } from '../../src/browser/world-cards.ts';
+import { bracketMarkup, worldCards, worldCardsMarkup } from '../../src/browser/world-cards.ts';
+import { entrantName, leagueResultMarkup } from '../../src/browser/league-card.ts';
+import { TRAINER_ARCHETYPES } from '../../src/content/conference.ts';
+import { leagueEntrantId, leagueRoster } from '../../src/core/league-roster.ts';
+import type { ChampionshipEntrant, ChampionshipSeason } from '../../src/core/civilization-systems.ts';
 import { BANNER_HEIGHT, BANNER_IDS, BANNER_WIDTH, bannerGrid, bannerUrl } from '../../src/browser/victory-banners.ts';
 import { UI_ICON_NAMES } from '../../src/browser/ui-icons.ts';
 
@@ -74,4 +78,70 @@ test('victory banners are full 120×24 pixel grids with a palette colour per cel
     expect(bannerUrl(id)).toMatch(/^data:image\/svg\+xml,/);
   }
   for (const name of ['locate', 'rival', 'trainer', 'tablet', 'flag'] as const) expect(UI_ICON_NAMES).toContain(name);
+});
+
+test('C2: world conference bracket uses Chinese league trainer names matching chronicle/log with zero leaked internal IDs', () => {
+  const content = contentFor(setup);
+  const state = createGame(setup, content);
+  const view = observe(state, 0, content);
+  const roster = leagueRoster(view.seed, content);
+  expect(roster).toHaveLength(TRAINER_ARCHETYPES.length);
+
+  // Test all 8 NPC trainer archetypes across two 6-entrant seasons so every archetype ID is rendered.
+  const batches = [roster.slice(0, 6), [...roster.slice(2, 8)]];
+  for (const [idx, group] of batches.entries()) {
+    const entrants: ChampionshipEntrant[] = group.map((trainer, slot) => ({
+      entrantId: trainer.entrantId,
+      playerId: null,
+      name: trainer.name,
+      unitIds: [],
+      power: 500 + slot * 10,
+      roster: [{
+        id: `${trainer.entrantId}-1-0`, unitId: null, side: 'away', speciesId: trainer.signature.earlyId,
+        typeIds: [trainer.primaryType], hp: 90, maxHp: 100, attack: 40, defense: 35, power: 10,
+      }],
+    }));
+    const emptyBattle = { seed: 1, rounds: [], winnerSide: 'home' as const };
+    const season: ChampionshipSeason = {
+      season: idx + 1,
+      round: 25 * (idx + 1),
+      entrants,
+      matches: [
+        { label: 'preliminary-1', entrantIds: [entrants[2]!.entrantId, entrants[3]!.entrantId], winnerEntrantId: entrants[2]!.entrantId, scores: [80, 0], battle: emptyBattle },
+        { label: 'preliminary-2', entrantIds: [entrants[4]!.entrantId, entrants[5]!.entrantId], winnerEntrantId: entrants[4]!.entrantId, scores: [75, 0], battle: emptyBattle },
+        { label: 'semifinal-1', entrantIds: [entrants[0]!.entrantId, entrants[4]!.entrantId], winnerEntrantId: entrants[0]!.entrantId, scores: [70, 0], battle: emptyBattle },
+        { label: 'semifinal-2', entrantIds: [entrants[1]!.entrantId, entrants[2]!.entrantId], winnerEntrantId: entrants[1]!.entrantId, scores: [65, 0], battle: emptyBattle },
+        { label: 'final', entrantIds: [entrants[0]!.entrantId, entrants[1]!.entrantId], winnerEntrantId: entrants[0]!.entrantId, scores: [60, 0], battle: emptyBattle },
+      ],
+      championEntrantId: entrants[0]!.entrantId,
+      championPlayerId: null,
+    };
+
+    const viewWithSeason = structuredClone(view);
+    viewWithSeason.expansion!.civilization.championship.history = [season];
+    const worldHtml = bracketMarkup(viewWithSeason, season, { own: 0, need: 2 });
+    const logHtml = leagueResultMarkup(viewWithSeason, season.season);
+    const visibleText = worldHtml.replace(/<[^>]+>/g, ' ');
+
+    expect(visibleText).not.toContain('NPC 训练家');
+    for (const arch of TRAINER_ARCHETYPES) {
+      expect(visibleText).not.toContain(arch.id);
+      expect(visibleText).not.toContain(leagueEntrantId(arch.id));
+    }
+    for (const trainer of group) {
+      const expected = entrantName(viewWithSeason, { entrantId: trainer.entrantId, playerId: null, name: trainer.name });
+      expect(expected).toBe(`${trainer.title} ${trainer.name}`);
+      expect(visibleText).toContain(expected);
+      expect(logHtml).toContain(expected);
+    }
+  }
+
+  // Fallback for every archetype ID even if omitted from roster, plus v26 named NPC and rival entrants.
+  for (const arch of TRAINER_ARCHETYPES) {
+    const label = entrantName(view, { entrantId: leagueEntrantId(arch.id), playerId: null });
+    expect(label).toContain(arch.title);
+    expect(label).not.toContain(arch.id);
+  }
+  expect(entrantName(view, { entrantId: 'npc-1-2', playerId: null, name: '青岚' })).toBe('训练家 青岚');
+  expect(entrantName(view, { entrantId: 'rival-0', playerId: null, name: '青绿' })).toBe('劲敌青绿');
 });

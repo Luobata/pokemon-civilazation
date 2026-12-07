@@ -1082,16 +1082,21 @@ document.querySelector('#export')!.addEventListener('click', () => {
   const link = document.createElement('a'); link.href = url; link.download = `pokemon-${currentView().seed}-commands.json`;
   link.click(); URL.revokeObjectURL(url);
 });
+function restoreNarrativeFromDriver(view: PlayerView) {
+  const { metCivs } = chronicle.rebuildFromLog(driver.exportLog(), view.commandSeq);
+  diplomacyScene.reset(view, { metCivs, includeDiplomacyKnown: true });
+}
 document.querySelector('#replay')!.addEventListener('click', () => {
   if (transitionBlocked()) return;
   try {
-    driver.replayTo(Number(sequence.value));
+    const staged = new ChronicleLog();
+    driver.replayTo(Number(sequence.value), staged.createReplayObserver());
     clearSelectionState(ui); ui.deferredFocus = null;
     presentation.clearMemories(); presentation.reset(false); resetGoTo();
     const replayedView = currentView();
     rememberCityNames(replayedView);
-    diplomacyScene.reset(replayedView);
-    chronicle.reset(replayedView);
+    chronicle.adopt(staged);
+    diplomacyScene.reset(replayedView, { metCivs: staged.metCivIds(), includeDiplomacyKnown: true });
     skip();
   } catch (error) { ui.notice = error instanceof Error ? error.message : String(error); controls(); }
 });
@@ -1101,15 +1106,15 @@ document.querySelector('#resume')!.addEventListener('click', () => {
   presentation.clearMemories();
   const resumedView = currentView();
   rememberCityNames(resumedView);
-  diplomacyScene.reset(resumedView);
-  chronicle.reset(resumedView);
+  restoreNarrativeFromDriver(resumedView);
   controls(); requestFrame();
 });
 
 const saveKey = 'pokemon-civilization-save';
 function load(text: string) {
   if (transitionBlocked()) return;
-  driver.load(text); closeScreen();
+  const staged = new ChronicleLog();
+  driver.load(text, staged.createReplayObserver()); closeScreen();
   clearSelectionState(ui);
   ui.selectedCity = currentView().economy.cities[0]?.id ?? null;
   ui.deferredFocus = null; ui.frameDurations.length = 0; ui.notice = '读档完成';
@@ -1117,8 +1122,8 @@ function load(text: string) {
   presentation.reset(true); resetGoTo();
   const loadedView = currentView();
   rememberCityNames(loadedView);
-  diplomacyScene.reset(loadedView);
-  chronicle.reset(loadedView);
+  chronicle.adopt(staged);
+  diplomacyScene.reset(loadedView, { metCivs: staged.metCivIds(), includeDiplomacyKnown: true });
   fitKnown();
   // The explored-land framing keeps the selected city in view; centre on it only when it fell outside (a very wide empire).
   const focusCity = currentView().economy.cities.find(city => city.id === ui.selectedCity);

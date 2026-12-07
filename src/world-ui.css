@@ -28,7 +28,8 @@
 .bracket-match { position: relative; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .bracket-round:not(.bracket-champion) .bracket-match::after { content: ""; position: absolute; top: 25%; right: -10px; width: 9px; height: 50%; border: 2px solid #34504C; border-left: 0; border-radius: 0 6px 6px 0; }
 .bracket-slot { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 2px 6px; border: 1px solid #2E4448; border-radius: 6px; background: #13252A; color: var(--ink-muted); font-size: var(--text-xs); }
-.bracket-slot span { overflow: hidden; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.bracket-slot > span:not(.trainer-chip) { overflow: hidden; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.bracket-slot .trainer-chip { flex: none; overflow: visible; }
 .bracket-slot b { font-variant-numeric: tabular-nums; }
 .bracket-slot.won { border-color: #8A7340; background: #2A2A1C; color: #F3E7C9; }
 .bracket-slot.won b { color: var(--gold); }

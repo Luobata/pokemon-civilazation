@@ -4,11 +4,16 @@ import { step } from '../core/step.ts';
 import { GAME_CONTENT, contentFor } from '../content/units.ts';
 import { isLeaderId } from '../content/leaders.ts';
 import type { Content } from '../content/units.ts';
-import type { GameState } from '../core/model.ts';
+import type { Command, GameEvent, GameState } from '../core/model.ts';
 import { canonicalSerialize } from '../core/snapshot.ts';
 import { observe } from '../core/vision.ts';
 import { hexToIndex } from '../core/hex.ts';
 import type { CommandLog } from './session.ts';
+
+export type ReplayStepObserver = {
+  onStart?: (initialState: GameState, content: Content) => void;
+  onStep?: (before: GameState, after: GameState, command: Command, events: readonly GameEvent[], index: number, total: number, content: Content) => void;
+};
 
 export type SaveFile = {
   formatVersion: 1; schemaVersion: GameState['schemaVersion']; rulesVersion: GameState['rulesVersion']; contentVersion: string;
@@ -18,7 +23,7 @@ export function serializeSave(state: GameState, log: CommandLog): string {
   return JSON.stringify({ formatVersion: 1, schemaVersion: state.schemaVersion, rulesVersion: state.rulesVersion,
     contentVersion: state.contentVersion, state, log } satisfies SaveFile, null, 2);
 }
-export function deserializeSave(text: string, content?: Content): SaveFile {
+export function deserializeSave(text: string, content?: Content, observer?: ReplayStepObserver): SaveFile {
   const save = JSON.parse(text) as SaveFile;
   let derived: Content | undefined;
   try { derived = save?.state?.setup ? contentFor(save.state.setup) : undefined; } catch { derived = undefined; }
@@ -34,10 +39,15 @@ export function deserializeSave(text: string, content?: Content): SaveFile {
     || canonicalSerialize(state.setup) !== canonicalSerialize(save.log.setup)) throw new Error('存档状态与命令日志不匹配。');
   if (state.setup.expansionVersion !== 1 || state.expansion?.version !== 1 || save.log.commands.length > 100_000) throw new Error('扩展规则版本或日志大小无效。');
   let verified = createGame(save.log.setup, activeContent);
-  for (const command of save.log.commands.slice(0, state.commandSeq)) {
-    const result = step(verified, command, activeContent);
+  observer?.onStart?.(verified, activeContent);
+  const limit = state.commandSeq;
+  for (let i = 0; i < limit; i++) {
+    const command = save.log.commands[i]!;
+    const before = verified;
+    const result = step(before, command, activeContent);
     if (!result.ok) throw new Error('扩展存档命令无法重放。');
     verified = result.state;
+    observer?.onStep?.(before, verified, command, result.events, i, limit, activeContent);
   }
   if (canonicalSerialize(verified) !== canonicalSerialize(state)) throw new Error('扩展存档与权威重放不匹配。');
   const memory = save.log.aiRejectedCitySites;
