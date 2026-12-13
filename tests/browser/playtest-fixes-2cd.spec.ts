@@ -130,7 +130,9 @@ test('O3, U-c, idle cities: the conference registration routes the end-turn butt
   const fixture = conferenceFixture();
   await importSave(page, fixture.save);
   // O3: the to-do chip, and a plain click on the end-turn button opens the registration (once a round).
+  await page.locator('#orders').click();
   await expect(page.locator('[data-reminder="conference"]')).toBeVisible();
+  await page.locator('#orders').click();
   const button = page.locator('#end-turn');
   for (let guard = 0; guard < 4 && await button.getAttribute('data-state') !== 'conference'; guard++) {
     // Earlier to-dos (a dedication, research, a charter) come first: handle them the quick way, then the conference.
@@ -146,7 +148,10 @@ test('O3, U-c, idle cities: the conference registration routes the end-turn butt
     await page.screenshot({ path: `${dir}/o3-conference-picker.png` });
     await page.keyboard.press('Escape');
     await expect(button).not.toHaveAttribute('data-state', 'conference');
-  } else await page.locator('[data-reminder="conference"]').click();
+  } else {
+    await page.locator('#orders').click();
+    await page.locator('[data-reminder="conference"]').click();
+  }
   await page.keyboard.press('Escape');
   // U-c: 物资采购 (from the top-bar ball stock) lists the gold sinks; the unit panel of a Pokémon in or beside a city offers training and TMs.
   await page.locator('#hud-balls').click();

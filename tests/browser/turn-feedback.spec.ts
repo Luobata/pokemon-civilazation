@@ -14,6 +14,7 @@ test('v16: the starting settler stands beside the capital and a reminder leads t
   expect(hexDistance(capital.position, settler.position!, game.map)).toBe(1);
   const reminder = page.locator(`[data-reminder="unit:${settler.id}"]`);
   await expect(reminder).toHaveText('开拓队：去建新城');
+  await page.locator('#orders').click();
   await reminder.click();
   await expect(page.locator('.settler-card')).toBeVisible();
   await expect(page.locator('#action-notice')).toContainText('至少 4 格');

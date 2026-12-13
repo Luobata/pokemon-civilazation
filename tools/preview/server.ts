@@ -21,7 +21,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { execFileSync } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -315,6 +315,8 @@ async function main(): Promise<void> {
   const apiRoot = resolve(args['api-root'] ?? join(here, '..', '..'));
   const host = args.host ?? '0.0.0.0';
   const port = Number(args.port ?? 8860);
+  const release = join(apiRoot, 'release.json');
+  const info = existsSync(release) ? { commit: JSON.parse(readFileSync(release, 'utf8')).commit } : gitInfo(apiRoot);
   const mod = await import(pathToFileURL(join(apiRoot, 'server', 'server.ts')).href) as ServerModule;
   const api = mod.createNetworkServer({ persistenceDirectory: args['save-dir'] ? resolve(args['save-dir']) : null });
   const handler = createPreviewHandler({
@@ -322,7 +324,7 @@ async function main(): Promise<void> {
     appDir: args['app-dir'] ? resolve(args['app-dir']) : null,
     caCert: args['ca-cert'] ? resolve(args['ca-cert']) : null,
     api,
-    info: { ...gitInfo(apiRoot), startedAt: new Date().toISOString(), tls: Boolean(args['tls-port']) },
+    info: { ...info, startedAt: new Date().toISOString(), tls: Boolean(args['tls-port']) },
   });
   createHttpServer(nodeListener(handler, 'http')).listen(port, host, () => {
     console.log(`preview http://${host}:${port}/  root=${root}  api=${apiRoot}`);

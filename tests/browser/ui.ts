@@ -9,6 +9,7 @@ export async function openScreen(page: Page, id: ScreenId): Promise<void> {
   const target = page.locator(`#screen-${id}`);
   if (await target.isVisible()) return;
   await closeScreen(page);
+  if (id !== 'menu') await page.locator('#field-book').click();
   await page.locator(`[data-open-screen="${id}"]`).click();
   await expect(target).toBeVisible();
 }
@@ -31,4 +32,43 @@ export async function openDevDrawer(page: Page): Promise<void> {
 export async function startNewGame(page: Page): Promise<void> {
   await openScreen(page, 'menu');
   await page.locator('#new-game').click();
+}
+
+/** Use the real settings and selection entrances after a narrow reflow. */
+export async function stopAnimation(page: Page): Promise<void> {
+  const moved = await page.locator('#screen-settings #animate').count();
+  if (moved) {
+    await openScreen(page, 'menu');
+    await page.locator('[data-client-open="settings"]').click();
+  }
+  await page.locator('#animate').uncheck();
+  if (moved) await closeScreen(page);
+}
+export async function showDetails(page: Page): Promise<void> {
+  if (await page.locator('#drawer-tab[aria-expanded="false"]').isVisible()) await page.locator('#drawer-tab').click();
+  await expect(page.locator('#context-drawer')).toBeInViewport();
+}
+export async function fitMap(page: Page): Promise<void> {
+  if (await page.locator('#fit').isVisible()) await page.locator('#fit').click();
+  else {
+    if (await page.locator('#drawer-tab[aria-expanded="true"]').isVisible()) await page.locator('#drawer-tab').click();
+    await page.locator('[data-phone-map="fit"]').click();
+  }
+}
+
+/** A full-window map extends underneath floating cards. Drag a covered tile into open space before touching it. */
+export async function visibleMapPoint(page: Page, locate: () => Promise<{ x: number; y: number }>) {
+  let point = await locate();
+  const onMap = ({ x, y }: { x: number; y: number }) => document.elementFromPoint(x, y)?.id === 'map';
+  if (!await page.evaluate(onMap, point)) {
+    const centre = await page.evaluate(() => ({ x: innerWidth / 2, y: innerHeight / 2 }));
+    expect(await page.evaluate(onMap, centre)).toBe(true);
+    await page.mouse.move(centre.x, centre.y);
+    await page.mouse.down();
+    await page.mouse.move(2 * centre.x - point.x, 2 * centre.y - point.y);
+    await page.mouse.up();
+    point = await locate();
+  }
+  expect(await page.evaluate(onMap, point)).toBe(true);
+  return point;
 }

@@ -10,6 +10,7 @@ test('charters, policy cards and end-turn reminders work in the page', async ({ 
   await page.goto('/');
   await expect(page.locator('#turn-reminders')).toContainText('选择研究');
   await expect(page.locator('#turn-reminders')).toContainText('选择规章');
+  await page.locator('#orders').click();
   await page.locator('[data-reminder="unit"]').click();
   await expect(page.locator('#selection')).toContainText('行动点 1');
   await openScreen(page, 'policy');
@@ -47,7 +48,9 @@ test('era ability panel lists generation unlocks and the unit panel explains loc
   await page.locator('#era-progression').selectOption('full-v1');
   await startNewGame(page);
   await expect(page.locator('#era-panel .era-abilities')).toContainText('朱紫 · 太晶化');
+  await page.locator('#orders').click();
   await page.locator('[data-reminder="unit"]').click();
+  await page.locator('#orders').click();
   await page.locator('[data-reminder="unit"]').click();
   await expect(page.locator('#era-ability-box')).toContainText('进入金银世代后解锁昼夜');
 });

@@ -1,4 +1,3 @@
-import { viewFaithWinCount } from '../core/opening-safety.ts';
 import { victoryTargets } from '../content/opening.ts';
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import { LEGENDS } from '../content/faith-legends.ts';
@@ -16,7 +15,7 @@ import type { WorldCardId } from './world-cards.ts';
 import { installDataTips } from './ui-tip.ts';
 import { civName } from './civ-names.ts';
 
-type Path = { id: string; name: string; value: number; target: number; detail: string; hint: string; nav?: string; blocked?: boolean;
+type Path = { id: string; name: string; value: number; target: number; detail: string; hint: string; nav?: string; blocked?: boolean; percent?: number;
   /** Playtest 2026-11 U9: where the target number comes from (the target's one hover card on the victory page). */
   why: string };
 /** Civilization-style victory overview: every win path the current game enables, with own progress and the visible leader. */
@@ -54,32 +53,19 @@ export function victoryPaths(view: PlayerView): Path[] {
   if (exp.faith) {
     const mine = exp.faith.faiths.find(item => item.founderId === view.playerId);
     const top = [...exp.faith.faiths].filter(item => item.founderId !== view.playerId).sort((a, b) => b.followers - a.followers)[0];
-    const knownCities = [...view.cities, ...view.economy.cities,
-      ...Object.entries(view.knowledge.lastKnownCities).map(([cityId, city]) => ({ ...city, id: Number(cityId) }))];
-    const missingRivals = mine ? unconvertedRivals(view).length : rivals.length;
-    // v26: an eliminated rival counts too, through its former capital (whoever holds it now).
-    const fallen = (view.gameplayVersion ?? 0) >= 26 ? view.civilizations.filter(civ => civ.id !== view.playerId && civ.eliminated) : [];
-    const missingFallen = fallen.filter(civ => !knownCities.some(city => city.headquartersOf === civ.id && exp.faith!.cityFaith[city.id] === view.playerId)).length;
-    paths.push({ id: 'faith', name: '传说共鸣（宗教）', value: mine?.followers ?? 0, target: Math.max(victoryTargets(view).faithMinimumCities, viewFaithWinCount(exp.faith)),
-      detail: `${mine ? `${LEGENDS[mine.legend].name}信仰` : '尚未创立'}${top ? ` · 对手最多 ${top.followers} 城（${LEGENDS[top.legend].name}）` : ''}${missingRivals ? ` · 仍有 ${missingRivals} 个对手未皈依` : ''}${missingFallen ? ` · ${missingFallen} 个已出局文明的旧首都未皈依` : ''}`,
-      hint: fallen.length ? '信仰城市达到全图 60%，每个对手至少 1 城信仰；已出局的文明要它的旧首都信仰（v26）。' : '信仰城市达到全图 60%，且每个对手至少 1 城信仰。',
-      nav: '#expansion-panel', blocked: missingRivals + missingFallen > 0,
-      why: `取两者较大：${view.roundLimit} 轮对局至少 ${victoryTargets(view).faithMinimumCities} 座，全图有主城市 ${exp.faith.totalCities} × ${exp.faith.winSharePercent ?? Math.round(exp.faith.winShare * 100)}% = ${viewFaithWinCount(exp.faith)} 座；另外每个对手至少 1 城信你的信仰。` });
+    const { totalCities, winSharePercent, victory } = exp.faith;
+    const requirements = '每个在场对手至少 1 城皈依' + (view.gameplayVersion === 29 ? '，每个出局对手的旧首都也要皈依（不论归属）' : '');
+    const missing = victory.opponents.filter(civ => !civ.converted).map(civ => civName(view, civ.id) + (civ.eliminated ? '的旧首都' : ''));
+    const detail = [mine ? LEGENDS[mine.legend].name + '信仰' : '尚未创立', `全图含中立城 ${totalCities}/${victory.minimum} 座`,
+      top && `对手最多 ${top.followers} 城（${LEGENDS[top.legend].name}）`, missing.length && '未皈依：' + missing.join('、')].filter(Boolean).join(' · ');
+    paths.push({ id: 'faith', name: '传说共鸣（宗教）', value: victory.followers, target: victory.target,
+      detail, hint: `全图至少 ${victory.minimum} 城，其中 ${winSharePercent}% 皈依。${requirements}。`,
+      nav: '#expansion-panel', blocked: victory.blocked, percent: victory.percent,
+      why: `全图至少 ${victory.minimum} 座才能判胜。含中立城共 ${totalCities} 座 × ${winSharePercent}%，向上取整需 ${victory.target} 座皈依。${requirements}。` });
   }
   return paths;
 }
 const titleTarget = (view: PlayerView) => (view.gameplayVersion ?? 0) >= 21 ? victoryTargets(view).championshipTitles : CIVILIZATION_CONTENT.championship.titlesNeededForVictory;
-/** Living rivals without a known city of the viewer's faith. */
-function unconvertedRivals(view: PlayerView) {
-  const faith = view.expansion?.faith;
-  const rivals = view.civilizations.filter(civ => civ.id !== view.playerId && !civ.eliminated);
-  if (!faith) return rivals;
-  const knownCities = [...view.cities, ...view.economy.cities,
-    ...Object.entries(view.knowledge.lastKnownCities).map(([cityId, city]) => ({ ...city, id: Number(cityId) }))];
-  return rivals.filter(rival => !Object.entries(faith.cityFaith).some(([cityId, founderId]) => founderId === view.playerId
-    && knownCities.some(city => city.id === Number(cityId) && city.ownerId === rival.id)));
-}
-
 // ---------- route maps (depth-v26 §6.3): milestones as named icons, done / reached / ahead ----------
 
 type Node = { icon: string; label: string; state: 'done' | 'next' | 'todo' };
@@ -130,16 +116,15 @@ function routeNodes(view: PlayerView, path: Path): { nodes: Node[]; groups?: num
     }
     case 'faith': {
       const faith = exp?.faith, mine = faith?.faiths.find(item => item.founderId === view.playerId);
-      const missing = new Set(unconvertedRivals(view).map(civ => civ.id));
       const founded = [node(named('faith', mine ? `已创立${LEGENDS[mine.legend].name}信仰` : '创立传说信仰 · 下一步'), '创立', mine ? 'done' : 'next')];
       const shown = Math.min(path.target, 12);
       const cities = Array.from({ length: shown }, (_, index) => {
         const count = Math.ceil((index + 1) * path.target / shown);
         return node(named('wonder', `信仰城市 ${count}/${path.target}`, 18), '城市', path.value >= count ? 'done' : 'todo');
       });
-      const rivals = view.civilizations.filter(civ => civ.id !== view.playerId && !civ.eliminated).map(civ => {
-        const label = `${civName(view, civ.id)}${missing.has(civ.id) ? ' · 还没有信仰城市' : ' · 已有信仰城市'}`;
-        return node(flagImage(civColor(civ.id), { size: 18, label }), label, missing.has(civ.id) ? 'todo' : 'done');
+      const rivals = (faith?.victory.opponents ?? []).map(civ => {
+        const label = `${civName(view, civ.id)}${civ.eliminated ? ' · 已出局 · 旧首都' : ' · 城市'}${civ.converted ? '已皈依' : '未皈依'}`;
+        return node(flagImage(civColor(civ.id), { size: 18, label }), label, civ.converted ? 'done' : 'todo');
       });
       return { nodes: [...founded, ...cities, ...rivals], groups: [founded.length, cities.length, rivals.length] };
     }
@@ -168,7 +153,7 @@ export function renderVictoryPanel(view: PlayerView): void {
   installDataTips();
   const opened = root.querySelector<HTMLDetailsElement>('details')?.open ?? false;
   const paths = victoryPaths(view);
-  const percent = (path: Path) => Math.min(path.blocked ? 99 : 100, Math.round(path.value / Math.max(1, path.target) * 100));
+  const percent = (path: Path) => path.percent ?? Math.min(path.blocked ? 99 : 100, Math.round(path.value / Math.max(1, path.target) * 100));
   const best = [...paths].sort((a, b) => percent(b) - percent(a))[0];
   const cards = worldCards(view);
   const routeMarkup = (path: Path) => {

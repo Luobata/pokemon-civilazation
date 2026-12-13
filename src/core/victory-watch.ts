@@ -6,8 +6,7 @@ import { victoryTargets } from '../content/opening.ts';
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import type { Content } from '../content/units.ts';
 import { CONTEST_RULES, contestMinimum } from './contests.ts';
-import { faithCities } from './faith-legends.ts';
-import { faithWinCount } from './opening-safety.ts';
+import { faithVictory, victoryRoster } from './faith-legends.ts';
 import { contentFor } from '../content/units.ts';
 import type { EventPayload, GameState } from './model.ts';
 
@@ -22,22 +21,23 @@ export type VictoryWatchEvent = { type: 'VictoryWatchAlarm'; public: true; playe
 
 /** Per-route progress of one civilization in percent (floored; 100 = the route's target). */
 export function victoryProgress(state: GameState, playerId: number, content?: Content): Record<VictoryRoute, number> {
-  const exp = state.expansion!, alive = state.turnOrder.filter(id => !state.players[id].eliminated), rivals = alive.filter(id => id !== playerId);
+  const exp = state.expansion!, roster = victoryRoster(state), alive = roster.filter(id => !state.players[id].eliminated), rivals = alive.filter(id => id !== playerId);
   const percent = (value: number, target: number) => target > 0 ? Math.floor(Math.min(value, target) * 100 / target) : 0;
   const pokedex = Object.values(exp.world.players[playerId]?.pokedex ?? {}).filter(record => record.observed && (record.battled || record.captured)).length;
   const tablets = Object.values(exp.civilization.tabletOwners).filter(owner => owner === playerId).length;
   const titles = exp.civilization.championship.titlesByPlayer[playerId] ?? 0;
   const contests = exp.contests, appeal = contests?.[playerId]?.appeal ?? 0;
   const contestTarget = Math.max(contestMinimum(state.setup, content), ...rivals.map(id => Math.ceil(CONTEST_RULES.winRatio * Math.max(1, contests?.[id]?.appeal ?? 0))));
-  const faith = exp.faith, counted = faithCities(state);
-  const followers = faith?.faiths[playerId] ? counted.filter(city => faith.cityFaith[city.id] === playerId).length : 0;
+  const faith = exp.faith && faithVictory(state, playerId, content ?? contentFor(state.setup));
   return {
-    conquest: percent(state.turnOrder.length - alive.length, state.turnOrder.length - 1),
+    conquest: percent(roster.length - alive.length, roster.length - 1),
     pokedex: percent(pokedex, exp.world.victory?.targetDocumentedSpecies ?? Infinity),
     origin: percent(tablets, CIVILIZATION_CONTENT.sanctuaries.definitions.length),
     championship: percent(titles, victoryTargets(state.setup).championshipTitles),
     contest: contests ? percent(appeal, contestTarget) : 0,
-    faith: faith ? percent(followers, Math.max(victoryTargets(state.setup).faithMinimumCities, faithWinCount(counted.length, content ?? contentFor(state.setup)))) : 0,
+    // Legacy warnings are serialized and influence the AI. Preserve the original denominator.
+    faith: !faith ? 0 : state.setup.gameplayVersion === 29 ? faith.percent
+      : percent(faith.followers, Math.max(faith.minimum, faith.target)),
   };
 }
 /** No flag of its own: it comes with the late-game lanes (the v26 content sets them all). */

@@ -62,7 +62,7 @@ export const OVERVIEW_SECTIONS: readonly GuideSection[] = [
       ['起源', `拥有全部 ${civ.sanctuaries.definitions.length} 块圣所石板。只有圣所主人能挑战守卫，所以 4 个圣所都要由你建立；任一圣所被对手抢先建立，这条路线就断了。`, '早期派单位占圣所，每个 80 金'],
       ['冠军赛', `冠军头衔达到目标：${[100, 200, 300].map(roundLimit => `${roundLimit} 轮对局 ${victoryTargets({ roundLimit }).championshipTitles} 次`).join('、')}（v24 起四天王也计 1 次）。第 ${civ.championship.firstSeasonRound} 轮开第一届，之后每 ${civ.championship.intervalRounds} 轮一届。`, '6 只高等级宝可梦，报名时与所有文明和平'],
       ['华丽大赛', '魅力 ≥ 500，并且至少是每个存活对手的 1.5 倍。', '多建华丽馆、多登记物种和稀有树果'],
-      ['信仰', '地图上至少有 6 座有主城市；你的信仰占所有有主城市的 60%（向上取整；v27 起 65%）以上；并且每个存活对手都至少有 1 座城市信你的信仰（v26 起每个开局时的对手都算：已出局的文明要它的旧首都信你的信仰，不论现在归谁）。', '先攒供奉点创立信仰，再主动传播'],
+      ['信仰', '100、200、300 轮分别至少要有 6、8、10 座城市。全图含中立城，65% 皈依（向上取整），在场对手各至少 1 城。v29 还需每个已出局对手的旧首都皈依，不论现归谁。', '先攒供奉点创立信仰，再主动传播'],
       ['计分', '到达轮上限（100 / 200 / 300）那一轮结束时，分数最高者获胜。', '均衡发展'],
       ['失败', '单人模式下你的首都被占，游戏立刻结束，没有赢家。', '首都留守'],
     ])}
@@ -179,7 +179,7 @@ export const SYSTEM_SECTIONS: readonly GuideSection[] = [
       <li><strong>创立</strong>：累计供奉 ≥ ${T.faithRules.foundLifetime} 且当前有 ${T.faithRules.foundCost} 供奉点。选一位未被选走的传说和 2 条信条。首都立即皈依。</li>
       <li><strong>主动传播</strong>：对你城市 ${T.faithRules.spreadRange} 格内任一有主城市（包括对手的），花 ${T.faithRules.spreadCost} 点，信仰压力 +${T.faithRules.spreadPressure}（传教士信条为 15 点、+50）。</li>
       <li><strong>被动传播</strong>：每座信仰城市每轮给 ${T.faithRules.passiveRange} 格内的有主城市 +${T.faithRules.passivePressure} 压力。压力上限 ${T.faithRules.pressureCap}，不会衰减。</li>
-      <li>某信仰压力达到 ${T.faithRules.convertAt} 且领先时，城市皈依；平局保持原信仰。城市变为中立时失去信仰。</li>
+      <li>某信仰压力达到 ${T.faithRules.convertAt} 且领先时，城市皈依；平局保持原信仰。城市变为中立时保留信仰。</li>
       <li><strong>信仰胜利</strong>：条件见 ${link('victory', '胜利条件')}。</li>
     </ul>
     ${T.legendTable()}

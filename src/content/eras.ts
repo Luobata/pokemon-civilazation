@@ -85,14 +85,10 @@ export function eraState(player: EraPlayer, mode: EraProgression = 'simple-v1'):
   };
 }
 
-/**
- * Gameplay versions: 27 is the converged baseline (pace-v27; legacy v0–v26 archived at tag archive/v0-v27-legacy) and stays the new-game
- * default; 28 adds the docs/design/civ-mechanics-v28.md mechanics on top of it (every v27 rule unchanged, see core/v28.ts).
- */
-export type GameplayVersion = 27 | 28;
-/** The new-game default (not the newest version: v28 is opt-in until the owner flips it). */
-export const LATEST_GAMEPLAY_VERSION: GameplayVersion = 27;
-export const GAMEPLAY_VERSIONS: readonly GameplayVersion[] = [27, 28];
+/** v29 corrects faith and conquest progress on the stable rules. v28 mechanics remain opt-in. */
+export type GameplayVersion = 27 | 28 | 29;
+export const LATEST_GAMEPLAY_VERSION: GameplayVersion = 29;
+export const GAMEPLAY_VERSIONS: readonly GameplayVersion[] = [27, 28, 29];
 export function isGameplayVersion(value: unknown): value is GameplayVersion {
-  return value === 27 || value === 28;
+  return GAMEPLAY_VERSIONS.some(version => value === version);
 }

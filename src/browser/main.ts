@@ -460,8 +460,12 @@ function controls() {
   if (!busy()) presentation.syncIdleCityMemory(view);
   if (!busy() && !ended && view.round !== countdownRound) { countdownRound = view.round; rail.push(leagueCountdownToast(view)); }
   rail.sync(view, busy(), { unitId: ui.selected, cityId: ui.selectedCity });
+  const orders = document.querySelector<HTMLButtonElement>('#orders')!;
+  orders.hidden = ended || !reminders.length;
+  orders.textContent = '待办 ' + reminders.length;
   document.querySelector('#turn-reminders')!.innerHTML = ended ? '' : reminders.map(item => `<button type="button" data-reminder="${item.target}"${item.tip ? ` title="${escapeAttr(item.tip)}"` : ''}>${item.label}</button>`).join('');
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-reminder]')) button.onclick = () => {
+    document.querySelector<HTMLElement>('#turn-reminders')!.hidePopover();
     const kind = button.dataset.reminder!;
     if (kind.startsWith('danger:')) { selectUnit(Number(kind.slice(7))); ui.notice = '附近有野生或敌方宝可梦：让宝可梦护送，或先撤回城市。'; controls(); return; }
     if (kind.startsWith('unit:')) { selectUnit(Number(kind.slice(5))); ui.notice = '开拓队：移动到离其他城市至少 4 格的陆地，下一回合点「在此建立城市」。'; controls(); return; }
@@ -472,24 +476,10 @@ function controls() {
   };
 }
 
-/**
- * The side panel opens while a city, unit, camp or tile is selected. With nothing selected the desktop layout collapses it (CSS,
- * `.stage.drawer-collapsed`: only the city / unit pickers float over the map's corner) and the map takes the width. The canvas
- * changes size synchronously here, so the camera is shifted at once: the world point under the canvas centre stays put.
- */
+/** Context cards float above the world and never resize the canvas. */
 function setDrawerOpen(open: boolean) {
-  const drawer = document.querySelector<HTMLElement>('#context-drawer')!, stage = document.querySelector<HTMLElement>('.stage')!;
-  if (drawer.classList.contains('has-selection') === open && stage.classList.contains('drawer-collapsed') === !open) return;
-  const width = canvas.clientWidth, height = canvas.clientHeight;
-  drawer.classList.toggle('has-selection', open);
-  stage.classList.toggle('drawer-collapsed', !open);
-  const dx = canvas.clientWidth - width, dy = canvas.clientHeight - height;
-  if (!dx && !dy) return;
-  camera.x += dx / 2; camera.y += dy / 2;
-  // A wider canvas may now show a wrapping map twice: back to the zoom floor (unless this is the deliberate whole-map view, F).
-  const map = currentView().map, floor = minZoom(map, canvas.clientWidth);
-  if (camera.zoom >= minZoom(map, width) - 1e-6 && camera.zoom < floor) zoomAt(camera, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, floor / camera.zoom, floor);
-  requestFrame();
+  document.querySelector('#context-drawer')!.classList.toggle('has-selection', open);
+  document.querySelector('.stage')!.classList.toggle('drawer-collapsed', !open);
 }
 
 function cycleIdle(kind: 'city' | 'unit', step: 1 | -1 = 1) {
@@ -640,7 +630,7 @@ function confirmDistrictPlacement() {
   issue(result.action, `设施区已加入${cityName(currentView(), result.cityId)}队列；格子已预订。`);
 }
 
-/** `?gameplay=` wins (tests, links); otherwise the new-game menu's 玩法版本 (default v27; v28 is the opt-in rules set). */
+/** `?gameplay=` wins (tests, links); otherwise the new-game menu's 玩法版本 (default v29; v28 is the opt-in rules set). */
 function requestedGameplayVersion(): GameplayVersion {
   const value = Number(new URLSearchParams(location.search).get('gameplay'));
   if (isGameplayVersion(value)) return value;
@@ -1063,7 +1053,7 @@ document.querySelector('#fit-known')!.addEventListener('click', () => { if (sess
   document.addEventListener('fullscreenchange', () => { toggle.textContent = document.fullscreenElement ? '退出全屏' : '全屏'; toggle.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement))); });
 }
 /** The map is behind something modal: a screen, a native dialog, the battle replay, the lineup picker, diplomacy scene, era review or a wonder's story card. */
-const mapBlocked = () => !session || !document.querySelector<HTMLElement>('#screen-host')!.hidden
+const mapBlocked = () => !session || Boolean(document.querySelector(':popover-open')) || !document.querySelector<HTMLElement>('#screen-host')!.hidden
   || Boolean(document.querySelector('dialog[open], #battle-viewer, #lineup-picker:not([hidden]), .legend-arrival, #diplomacy-meeting, #era-review'));
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
@@ -1115,6 +1105,7 @@ function load(text: string) {
   if (transitionBlocked()) return;
   const staged = new ChronicleLog();
   driver.load(text, staged.createReplayObserver()); closeScreen();
+  document.querySelector('.resume-bar')?.remove();
   clearSelectionState(ui);
   ui.selectedCity = currentView().economy.cities[0]?.id ?? null;
   ui.deferredFocus = null; ui.frameDurations.length = 0; ui.notice = '读档完成';
@@ -1166,7 +1157,52 @@ if (!import.meta.env.DEV) {
   document.querySelector<HTMLElement>('#god-label')!.hidden = true;
   frameMetricsElement.hidden = true;
 }
-new ResizeObserver(() => { if (session) requestFrame(); }).observe(canvas);
+function revealSelection(rightInset: number) {
+  const view = currentView();
+  const position = (ui.selected !== null ? view.units.find(unit => unit.id === ui.selected)?.position : undefined)
+    ?? (ui.selectedCity !== null ? view.economy.cities.find(city => city.id === ui.selectedCity)?.position : undefined)
+    ?? (ui.inspectedTile !== null ? indexToHex(ui.inspectedTile, view.map) : undefined);
+  if (!position) return;
+  const { x, y } = renderer.anchor(position, camera, view.map, canvas.clientWidth);
+  if (matchMedia('(orientation: portrait)').matches) {
+    const bottom = canvas.clientHeight - document.querySelector<HTMLElement>('#context-drawer')!.offsetHeight
+      - document.querySelector<HTMLElement>('#unit-action-bar')!.offsetHeight - 130;
+    if (x < 36 || x > canvas.clientWidth - 36) { camera.x += canvas.clientWidth / 2 - x; requestFrame(); }
+    if (y > bottom || y < 100) { camera.y += (100 + bottom) / 2 - y; ui.deferredFocus = null; requestFrame(); }
+    return;
+  }
+  const visible = canvas.clientWidth - rightInset;
+  if (y < 110 || y > canvas.clientHeight - 120) { camera.y += canvas.clientHeight / 2 - y; ui.deferredFocus = null; requestFrame(); }
+  if (x > visible - 60 || x < 60) { camera.x += visible / 2 - x; ui.deferredFocus = null; requestFrame(); }
+}
+
+// Preserve the camera while a page is open. On returning to the map, keep the selected marker in the usable area.
+let revealAfterResize = false;
+function revealOnMap() {
+  if (!revealAfterResize || !session || !document.querySelector<HTMLElement>('#screen-host')!.hidden) return;
+  revealAfterResize = false;
+  if (document.documentElement.matches('.layout-phone.drawer-open')) {
+    revealSelection(document.querySelector<HTMLElement>('#context-drawer')!.offsetWidth);
+  }
+}
+onScreenChange(screen => { if (!screen) requestAnimationFrame(revealOnMap); });
+
+// Keep the same world point under the viewport centre, including browser chrome changes.
+let fieldWidth = canvas.clientWidth, fieldHeight = canvas.clientHeight;
+new ResizeObserver(() => {
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (!width || !height) return;
+  if (session && fieldWidth && fieldHeight) {
+    camera.x += (width - fieldWidth) / 2;
+    camera.y += (height - fieldHeight) / 2;
+    if ((width > height) !== (fieldWidth > fieldHeight)) {
+      revealAfterResize = true;
+      revealOnMap();
+    }
+    requestFrame();
+  }
+  fieldWidth = width; fieldHeight = height;
+}).observe(canvas);
 installScreens();
 installUnitActionBar();
 installTrainerCards(() => session ? currentView() : null);
@@ -1234,15 +1270,7 @@ installClient({
     ? `${ui.actionMode}|${ui.pendingTarget?.id ?? ''}|${ui.districtPlacement?.kind ?? ''}|${ui.goToMode}` : '',
   escape: escapeAction,
   zoomBy: factor => { zoomAt(camera, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, factor); ui.deferredFocus = null; requestFrame(); },
-  revealSelection: rightInset => {
-    const view = currentView();
-    const position = (ui.selected !== null ? view.units.find(unit => unit.id === ui.selected)?.position : undefined)
-      ?? (ui.selectedCity !== null ? view.economy.cities.find(city => city.id === ui.selectedCity)?.position : undefined)
-      ?? (ui.inspectedTile !== null ? indexToHex(ui.inspectedTile, view.map) : undefined);
-    if (!position) return;
-    const x = hexToWorld(position).x * camera.zoom + camera.x, visible = canvas.clientWidth - rightInset;
-    if (x > visible - 60 || x < 60) { camera.x += visible / 2 - x; ui.deferredFocus = null; requestFrame(); }
-  },
+  revealSelection,
   fit,
   save: () => (session && !currentView().outcome ? driver.save() : null),
   load: text => storageAction(() => load(text)),

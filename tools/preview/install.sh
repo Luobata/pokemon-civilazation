@@ -16,6 +16,10 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir | sed 's#/\.git$##')
 data=${PREVIEW_DATA:-$HOME/.local/share/pokemon-civ-preview}
+[ -f "$data/current/release.json" ] && [ -s "$data/inbox/approval.json" ] || {
+  echo "prepare the baseline and approval first (docs/tech/preview-gate.md)" >&2
+  exit 1
+}
 conf_dir=$HOME/.config/pokemon-civ-preview
 env_file=$conf_dir/env
 units=$HOME/.config/systemd/user
@@ -51,7 +55,7 @@ for port in "$PREVIEW_PORT" ${PREVIEW_TLS_PORT:+"$PREVIEW_TLS_PORT"}; do
   fi
 done
 
-mkdir -p "$data/bin" "$data/www" "$PREVIEW_SAVE_DIR" "$PREVIEW_APP_DIR" "$conf_dir" "$units"
+mkdir -p "$data/bin" "$data/inbox" "$PREVIEW_SAVE_DIR" "$PREVIEW_APP_DIR" "$conf_dir" "$units"
 if [ ! -e "$PREVIEW_WORKTREE/.git" ]; then
   git -C "$repo" fetch --quiet origin || true
   start=origin/$PREVIEW_BRANCH
@@ -67,9 +71,9 @@ if [ -n "$PREVIEW_TLS_PORT" ]; then
 fi
 
 # Runner scripts and the server live outside the worktree so a checkout never changes them mid-run;
-# update.sh refreshes server.ts from the worktree after each build.
+# run.sh resolves one immutable release for both the API and web root.
 install -m 755 "$here/run.sh" "$here/update.sh" "$here/make_cert.sh" "$data/bin/"
-install -m 644 "$here/server.ts" "$data/bin/server.ts"
+install -m 644 "$here/release.mjs" "$data/bin/release.mjs"
 printf '{"type":"module","private":true}\n' > "$data/bin/package.json"
 cat > "$env_file" <<EOF
 # 宝可梦文明 phone preview (docs/tech/android-client.md); read by run.sh and update.sh. Re-run install.sh after edits.
@@ -103,7 +107,7 @@ WantedBy=default.target
 EOF
 cat > "$units/$unit-update.service" <<EOF
 [Unit]
-Description=Build the newest $PREVIEW_BRANCH for the 宝可梦文明 preview and restart it
+Description=Check approved bundle for $PREVIEW_BRANCH for the 宝可梦文明 preview and restart it
 
 [Service]
 Type=oneshot
@@ -125,7 +129,7 @@ WantedBy=timers.target
 EOF
 
 systemctl --user daemon-reload
-# First build (or a rebuild after a branch switch) before the server starts.
+# Requires a verified baseline and approved inbox. See docs/tech/preview-gate.md.
 "$data/bin/update.sh" --no-restart
 systemctl --user enable "$unit.service" "$unit-update.timer" >/dev/null
 systemctl --user restart "$unit.service"

@@ -101,13 +101,15 @@ test('evolve an eligible unit and show the resulting species and reset XP', asyn
   await page.screenshot({ path: `${reports}/m3ui-evolve.png`, fullPage: true });
 });
 
-test('unit card stays outside the map and recovering units appear in the city panel', async ({ page }) => {
+test('unit card floats beside the map centre and recovering units appear in the city panel', async ({ page }) => {
   const fixture = await importFixture(page, 'recovering');
   const recovering = Object.values(fixture.state.units).find(unit => unit.ownerId === 0 && unit.location === 'recovering' && unit.cityId === fixture.cityId)!;
   if (recovering.location !== 'recovering') throw new Error('Expected recovering unit');
   const map = (await page.locator('.map-card').boundingBox())!;
   const card = (await page.locator('#unit-panel').boundingBox())!;
-  expect(card.x >= map.x + map.width || card.y >= map.y + map.height).toBe(true);
+  expect(map.width).toBe(page.viewportSize()!.width);
+  expect(card.x).toBeGreaterThan(map.width / 2);
+  expect(card.x + card.width).toBeLessThanOrEqual(map.width);
   await expect(page.locator('#economy')).toBeHidden();
   await page.locator('#city-select').selectOption(String(fixture.cityId));
   await expect(page.locator('#unit-panel')).toBeEmpty();

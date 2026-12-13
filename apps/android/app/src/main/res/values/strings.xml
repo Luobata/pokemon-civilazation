@@ -13,7 +13,7 @@
     <string name="error_settings">设置地址</string>
     <string name="offline_banner">网络已断开，恢复后自动重连</string>
     <string name="settings_url">服务器地址（游戏首页）</string>
-    <string name="settings_landscape">跟随系统方向（默认锁定横屏）</string>
+    <string name="settings_landscape">跟随系统方向（关闭后锁定横屏）</string>
     <string name="settings_gesture">边缘防误触：屏幕左右边缘中部不触发侧滑返回</string>
     <string name="settings_gesture_note">系统限制每侧最多屏蔽 200dp 高；其余位置侧滑返回会先关闭游戏里的面板，或询问「退出游戏？」。</string>
     <string name="settings_save">保存并重新加载</string>

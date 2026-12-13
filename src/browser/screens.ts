@@ -23,6 +23,11 @@ export function openScreen(id: ScreenId, focus?: string): void {
     return;
   }
   if (currentScreen() === null) opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const launcher = document.querySelector<HTMLElement>('#launcher:popover-open');
+  if (launcher) {
+    launcher.hidePopover();
+    opener = document.querySelector('#field-book');
+  }
   root.hidden = false;
   for (const screen of root.querySelectorAll<HTMLElement>('.screen')) screen.hidden = screen.dataset.screen !== id;
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-open-screen]')) {
@@ -77,6 +82,8 @@ export function installScreens(): void {
   });
   for (const element of document.querySelectorAll<HTMLElement>('[data-close-screen]')) element.addEventListener('click', closeScreen);
   document.addEventListener('keydown', event => {
+    const popover = document.querySelector<HTMLElement>(':popover-open');
+    if (event.key === 'Escape' && popover) { event.preventDefault(); event.stopImmediatePropagation(); popover.hidePopover(); return; }
     if (event.key === 'Escape' && currentScreen() !== null && !document.querySelector('dialog[open]')) { event.preventDefault(); closeScreen(); }
     if (event.key === 'Tab' && currentScreen() !== null && !document.querySelector('dialog[open]')) trapFocus(event);
   });

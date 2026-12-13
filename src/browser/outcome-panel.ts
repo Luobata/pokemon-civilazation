@@ -10,7 +10,7 @@ export function renderOutcome(view: PlayerView, newGame: () => void, chronicleMa
   if (!outcome) { if (dialog.open) dialog.close(); shown = false; return; }
   dialog.querySelector('#outcome-title')!.textContent = kindName(outcome.kind);
   dialog.querySelector('#outcome-summary')!.textContent = outcome.winners.length ? `获胜：${outcome.winners.map(id => `文明 ${id + 1}`).join('、')} · 第 ${outcome.round} 轮` : `你在第 ${outcome.round} 轮出局。`;
-  dialog.querySelector('#outcome-ranking')!.innerHTML = outcome.ranking.map((score, index) => `<tr><td>${index + 1}</td><td>文明 ${score.playerId + 1}${outcome.winners.includes(score.playerId) ? '（胜）' : ''}</td><td>${score.total}</td><td>${score.cities}×80</td><td>${score.population}×10</td><td>${score.species}×5</td><td>${score.techs}×20</td><td>${score.knockdowns}×2</td></tr>`).join('');
+  dialog.querySelector('#outcome-ranking')!.innerHTML = outcome.ranking.map((score, index) => `<tr><td>${index + 1}</td><td>文明 ${score.playerId + 1}${outcome.winners.includes(score.playerId) ? '（胜）' : view.civilizations.find(civ => civ.id === score.playerId)?.eliminated ? '（出局）' : ''}</td><td>${score.total}</td><td>${score.cities}×80</td><td>${score.population}×10</td><td>${score.species}×5</td><td>${score.techs}×20</td><td>${score.knockdowns}×2</td></tr>`).join('');
   const timeline = dialog.querySelector<HTMLElement>('#outcome-chronicle');
   if (timeline) {
     timeline.innerHTML = chronicleMarkup ? `<h3>本局编年史</h3>${chronicleMarkup}` : '';

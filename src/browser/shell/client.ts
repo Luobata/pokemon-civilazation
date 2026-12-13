@@ -27,7 +27,7 @@ export function decideClientMode(input: { search: string; userAgent: string; coa
   if (layout === 'desktop') return { phone: false, shell, forced: true };
   if (shell || layout === 'phone') return { phone: true, shell, forced: true };
   const short = Math.min(input.width, input.height);
-  return { phone: input.coarse && short <= 600, shell, forced: false };
+  return { phone: (input.width <= 860 && input.height >= input.width) || (input.coarse && short <= 600), shell, forced: false };
 }
 
 export function detectClientMode(): ClientMode {
@@ -127,6 +127,8 @@ export function handleBack(hooks: Pick<ClientHooks, 'selectionKey' | 'actionKey'
     dialog.close();
     return true;
   }
+  const book = document.querySelector<HTMLElement>(':popover-open');
+  if (book) { book.hidePopover(); return true; }
   const overlays = openOverlays();
   if (overlays.length) {
     const before = overlays.join(',');
@@ -206,12 +208,30 @@ export function installClient(hooks: ClientHooks): void {
     try { sessionStorage.setItem(DRAWER_KEY, open ? '1' : '0'); } catch { /* private mode */ }
   }
 
+  // Return the existing controls (including their listeners) on a tablet/desktop resize.
+  const slots = new Map<HTMLElement, Comment>();
+  const move = (item: HTMLElement, parent: HTMLElement) => {
+    const anchor = document.createComment('desktop slot');
+    item.before(anchor); slots.set(item, anchor); parent.append(item);
+  };
   const applyMode = (next: ClientMode) => {
     mode = next;
     root.classList.toggle('layout-phone', mode.phone);
     root.classList.toggle('client-shell', mode.shell);
     root.classList.toggle('orient-portrait', mode.phone && innerHeight > innerWidth);
     if (mode.phone && !built) build();
+    if (built) {
+      for (const [item, anchor] of slots) {
+        if (mode.phone) {
+          if (item.id === 'map-legend') (item as HTMLDetailsElement).open = true;
+          const target = item.id === 'map-legend' ? '#client-legend-slot' : item.tagName === 'LABEL' ? '#client-map-toggles' : '#client-settings-moved';
+          document.querySelector(target)!.append(item);
+        } else {
+          anchor.after(item);
+          if (item.id === 'map-legend') (item as HTMLDetailsElement).open = false;
+        }
+      }
+    }
     if (!mode.phone) {
       root.classList.remove('drawer-open', 'phone-lens-open');
       document.querySelector('#phone-lens-toggle')?.setAttribute('aria-expanded', 'false');
@@ -293,15 +313,15 @@ export function installClient(hooks: ClientHooks): void {
     const toggles = document.querySelector<HTMLElement>('#client-map-toggles');
     for (const id of ['show-yields', 'animate']) {
       const label = document.querySelector<HTMLInputElement>(`#${id}`)?.closest('label');
-      if (label && toggles) toggles.append(label);
+      if (label && toggles) move(label, toggles);
     }
     const moved = document.querySelector<HTMLElement>('#client-settings-moved');
     for (const id of ['audio-settings-root', 'theme-settings', 'render-settings', 'scene-settings']) {
       const element = document.querySelector<HTMLElement>(`#${id}`);
-      if (element && moved) moved.append(element);
+      if (element && moved) move(element, moved);
     }
     const legend = document.querySelector<HTMLDetailsElement>('#map-legend');
-    if (legend) { legend.open = true; document.querySelector('#client-legend-slot')?.append(legend); }
+    if (legend) { legend.open = true; move(legend, document.querySelector('#client-legend-slot')!); }
 
     // Links that opened other pages / new tabs now stay in the game.
     document.addEventListener('click', event => {
@@ -361,8 +381,6 @@ export function installClient(hooks: ClientHooks): void {
       }, true);
     }
 
-    // Portrait browser (not the shell, which is locked landscape): ask to rotate.
-    document.body.insertAdjacentHTML('beforeend', '<div class="rotate-hint" role="status"><strong>请横屏游玩</strong><span>把手机横过来，地图和面板会自动铺满屏幕。</span></div>');
   }
 
   function openClientScreen(id: ExtraScreen): void {
@@ -423,6 +441,7 @@ export function installClient(hooks: ClientHooks): void {
     lastSelection = key; lastAction = action;
     if (!mode.phone) return;
     if (actionStarted) drawer.close();
+    else if (action && document.querySelector('#district-preview') && !drawer.isOpen()) drawer.open();
     else if (selectionChanged) {
       if (!key) { drawer.close(); return; }
       drawer.open();
@@ -447,7 +466,17 @@ export function installClient(hooks: ClientHooks): void {
     if (next.phone !== mode.phone || next.shell !== mode.shell) applyMode(next);
     else root.classList.toggle('orient-portrait', mode.phone && innerHeight > innerWidth);
   };
-  addEventListener('resize', refresh);
+  const sizeViewport = () => {
+    const viewport = window.visualViewport;
+    if (viewport && viewport.scale === 1) {
+      root.style.setProperty('--field-height', viewport.height + 'px');
+      root.style.setProperty('--field-width', viewport.width + 'px');
+    }
+    refresh();
+  };
+  sizeViewport();
+  window.visualViewport?.addEventListener('resize', sizeViewport);
+  addEventListener('resize', sizeViewport);
   addEventListener('orientationchange', refresh);
   postNative({ type: 'ready' });
 }

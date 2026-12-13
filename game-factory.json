@@ -1,0 +1,40 @@
+{
+  "engine": "TypeScript + Vite + Canvas 2D",
+  "commands": {
+    "plan": [
+      "node",
+      "tools/factory-evidence.mjs",
+      "plan"
+    ],
+    "balance": [
+      "node",
+      "tools/factory-evidence.mjs",
+      "balance"
+    ],
+    "level": [
+      "node",
+      "tools/factory-evidence.mjs",
+      "level"
+    ],
+    "art": [
+      "node",
+      "tools/factory-evidence.mjs",
+      "art"
+    ],
+    "ui": [
+      "node",
+      "tools/factory-evidence.mjs",
+      "ui"
+    ],
+    "fx": [
+      "node",
+      "tools/factory-evidence.mjs",
+      "fx"
+    ],
+    "qa": [
+      "node",
+      "tools/factory-evidence.mjs",
+      "qa"
+    ]
+  }
+}

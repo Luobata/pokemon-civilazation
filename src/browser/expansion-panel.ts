@@ -1,4 +1,3 @@
-import { viewFaithWinCount } from '../core/opening-safety.ts';
 import { leaderUnitFor, stoneEvolutionsFor } from '../content/roster.ts';
 import { FAITH_RULES, LEGENDS, LEGEND_IDS, TENETS, TENET_IDS } from '../content/faith-legends.ts';
 import type { LegendId, TenetId } from '../content/faith-legends.ts';
@@ -119,7 +118,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
     const mineFaith = legendFaith.faiths.find(item => item.founderId === player.id);
     const offeringNow = exp.civilization.player;
     const free = LEGEND_IDS.filter(id => !legendFaith.faiths.some(item => item.legend === id));
-    const needed = viewFaithWinCount(legendFaith);
+    const { minimum, target } = legendFaith.victory;
     let body = `<p>累计供奉 ${FAITH_RULES.foundLifetime} 点后可花 ${FAITH_RULES.foundCost} 供奉点创立一个传说信仰（每个传说只能被一个文明选择），并选择 2 条教义。拥有圣所，或在有属性道馆或华丽大赛馆的城市里，都可以供奉。</p>`
       + `<p>供奉点 ${offeringNow.offeringPoints} · 累计 ${offeringNow.lifetimeOfferings}</p>`;
     if (!mineFaith) {
@@ -129,7 +128,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
         : '<p>五位传说都已被其他文明选择。</p>';
     } else {
       const spreadPrice = FAITH_RULES.spreadCost - (mineFaith.tenets.includes('missionaries') ? 5 : 0);
-      body += `<p class="faith-own" style="--legend:${LEGENDS[mineFaith.legend].color}"><b>${LEGENDS[mineFaith.legend].mark}</b>${LEGENDS[mineFaith.legend].name}信仰 · ${mineFaith.followers}/${legendFaith.totalCities} 座城市（胜利需 ${needed} 座，且每个对手至少 1 座）· 教义：${mineFaith.tenets.map(id => TENETS[id].name).join('、')}</p>`
+      body += `<p class="faith-own" style="--legend:${LEGENDS[mineFaith.legend].color}"><b>${LEGENDS[mineFaith.legend].mark}</b>${LEGENDS[mineFaith.legend].name}信仰 · ${mineFaith.followers}/${legendFaith.totalCities} 座城市（全图至少 ${minimum} 座，需 ${target} 座皈依，每个在场对手至少 1 座${view.gameplayVersion === 29 ? "，出局对手须旧首都皈依" : ""}）· 教义：${mineFaith.tenets.map(id => TENETS[id].name).join('、')}</p>`
         + `<p>${LEGENDS[mineFaith.legend].blessing}。传播：每次 ${spreadPrice} 供奉点，目标须在己方城市 ${FAITH_RULES.spreadRange} 格内；信仰城市每轮也会向 ${FAITH_RULES.passiveRange} 格内的城市自然传播。压力达到 ${FAITH_RULES.convertAt} 时改宗。</p>`
         + (city && legendFaith.cityFaith[city.id] !== player.id ? button(`向${cityName(view, city.id)}传播（压力 ${legendFaith.ownPressure[city.id] ?? 0}/${FAITH_RULES.convertAt}）`, { type: 'SpreadFaith', cityId: city.id }, offeringNow.offeringPoints >= spreadPrice) : '');
     }

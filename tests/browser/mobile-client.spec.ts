@@ -24,21 +24,20 @@ test.describe('desktop', () => {
 test.describe('phone landscape', () => {
   test.use({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true });
 
-  test('one-row HUD, full-bleed map and a slide-over drawer that follows the selection', async ({ page }) => {
+  test('floating field book, full-bleed map and a slide-over drawer that follows the selection', async ({ page }) => {
     await page.goto('/?seed=12345&layout=phone');
     await expect(page.locator('html')).toHaveClass(/layout-phone/);
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const hud = (await page.locator('.topbar').boundingBox())!;
-    expect(hud.height).toBeLessThanOrEqual(46);
+    await expect(page.locator('#field-book')).toBeVisible();
     const map = (await page.locator('#map').boundingBox())!;
     expect(map.width).toBeGreaterThanOrEqual(900);
-    expect(map.height).toBeGreaterThanOrEqual(412 - 46);
+    expect(map.height).toBe(412);
     await expect(page.locator('.map-toolbar')).toBeHidden();
     await expect(page.locator('.phone-map-tools button')).toHaveCount(4);
     // Every launcher entry and the end-turn button are tap-sized.
     for (const box of await page.locator('.launcher button:visible, #end-turn, #drawer-tab, .phone-map-tools button').evaluateAll(items =>
       items.map(item => item.getBoundingClientRect()).filter(rect => rect.width > 0).map(rect => ({ w: rect.width, h: rect.height })))) {
-      expect(Math.min(box.w, box.h)).toBeGreaterThanOrEqual(34);
+      expect(Math.min(box.w, box.h)).toBeGreaterThanOrEqual(44);
     }
 
     await page.locator('#drawer-tab').tap();
@@ -48,6 +47,7 @@ test.describe('phone landscape', () => {
     expect((await shellState(page)).drawer).toBe(false);
 
     // A unit chosen from the turn reminders slides the drawer in with its panel.
+    await page.locator('#orders').tap();
     await page.locator('#turn-reminders [data-reminder^="unit:"]').first().tap();
     await expect.poll(async () => (await shellState(page)).drawer).toBe(true);
     await expect(page.locator('#unit-panel')).toBeInViewport();
@@ -111,8 +111,10 @@ test.describe('phone landscape', () => {
 
   test('the back key closes the topmost layer, then reports there is nothing left', async ({ page }) => {
     await page.goto('/?seed=12345&layout=phone');
+    await page.locator('#orders').tap();
     await page.locator('#turn-reminders [data-reminder^="unit:"]').first().tap();
     await expect.poll(async () => (await shellState(page)).selection).not.toBe('');
+    await page.locator('#field-book').tap();
     await page.locator('[data-open-screen="research"]').tap();
     await expect(page.locator('#screen-research')).toBeVisible();
     expect(await back(page)).toBe(true);
@@ -187,6 +189,7 @@ test.describe('phone landscape 844x390 (C3: drawer action bar clearance & info l
       return units.find(u => u.kind === 'pokemon')?.id ?? null;
     });
     expect(pokemonUnitId).not.toBeNull();
+    await page.locator('#orders').tap();
     const pokemonReminder = page.locator(`#turn-reminders [data-reminder="unit:${pokemonUnitId}"]`);
     if (await pokemonReminder.count()) {
       await pokemonReminder.tap();
@@ -251,6 +254,52 @@ test.describe('phone landscape 844x390 (C3: drawer action bar clearance & info l
     await lensToggle.tap();
     await expect(page.locator('.lens-picker')).toBeHidden();
 
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('portrait field', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('finish a turn by touch and rotate with the same selection, research screen and map centre', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto('/?seed=31&size=30x20');
+    await expect(page.locator('.rotate-hint')).toHaveCount(0);
+    await page.locator('#orders').tap();
+    await page.locator('[data-reminder^="unit:"]').first().tap();
+    await expect(page.locator('#unit-panel')).toBeInViewport();
+    await page.locator('#field-book').tap();
+    await page.locator('[data-open-screen="research"]').tap();
+    const original = await shellState(page);
+    expect(original.selection).not.toBe('');
+    for (const [width, height] of [[844, 390], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.locator('#map').boundingBox()).toEqual({ x: 0, y: 0, width, height });
+      await expect.poll(async () => {
+        const { camera, screen, selection, round } = await shellState(page);
+        return { screen, selection, round, dx: Math.round(camera.x - original.camera.x), dy: Math.round(camera.y - original.camera.y) };
+      }).toEqual({ screen: 'research', selection: original.selection, round: original.round, dx: (width - 390) / 2, dy: (height - 844) / 2 });
+    }
+    await page.locator('#research-panel [data-tech]').first().tap();
+    await page.locator('#screen-research .screen-close').tap();
+    for (const [width, height] of [[844, 390], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.evaluate(() => {
+        const shell = window.PokemonCivShell!, probe = shell.probe!;
+        const unit = probe.units().find(u => u.id === Number(String(shell.state().selection).split('|')[0]))!;
+        const point = probe.tilePoint(unit.index);
+        return document.elementFromPoint(point.x, point.y)?.id;
+      })).toBe('map');
+      expect((await shellState(page)).selection).toBe(original.selection);
+    }
+    await page.locator('#end-turn').tap();
+    await page.locator('[data-charter="gymCode"]').tap();
+    await page.locator('#screen-policy .screen-close').tap();
+    await page.locator('#end-turn').tap();
+    await page.locator('[data-production-option]:enabled').first().tap();
+    for (let i = 0; i < 6 && (await shellState(page)).round === 1; i++) await page.locator('#end-turn').tap();
+    await expect.poll(async () => (await shellState(page)).round).toBe(2);
     expect(errors).toEqual([]);
   });
 });

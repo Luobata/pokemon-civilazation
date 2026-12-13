@@ -10,6 +10,7 @@ test('every launcher screen scrolls with the wheel until its last control can be
   const screens = await page.locator('[data-open-screen]').evaluateAll(buttons => [...new Set(buttons.map(button => (button as HTMLElement).dataset.openScreen!))]);
   expect(screens).toContain('research');
   for (const id of screens) {
+    if (id !== 'menu') await page.locator('#field-book').click();
     await page.locator(`[data-open-screen="${id}"]`).first().click();
     const body = page.locator(`#screen-${id} .screen-body`);
     await expect(body).toBeVisible();
@@ -30,6 +31,7 @@ test('every launcher screen scrolls with the wheel until its last control can be
 
 test('map hotkeys do nothing behind an open screen, and Tab stays inside it', async ({ page }) => {
   await page.goto('/?seed=7');
+  await page.locator('#field-book').click();
   await page.locator('[data-open-screen="victory"]').click();
   const state = () => page.evaluate(() => ({ city: document.querySelector<HTMLSelectElement>('#city-select')!.value, yields: document.querySelector<HTMLInputElement>('#show-yields')!.checked }));
   const before = await state();
