@@ -91,6 +91,7 @@ test('fullscreen map: Shift + arrows pan while held and plain arrows move the cu
   expect(short).toBeGreaterThan(0);
   expect(long).toBeGreaterThan(short * 1.5);
   // An open screen blocks panning.
+  await page.locator('#field-book').click();
   await page.locator('[data-open-screen="research"]').click();
   const blocked = await camera(page);
   await holdKeys(page, ['Shift', 'ArrowLeft'], 300);
@@ -146,8 +147,9 @@ test('fullscreen map: the side panel collapses when nothing is selected without 
   await page.keyboard.press('Escape');
   await expect(page.locator('.stage')).toHaveClass(/drawer-collapsed/);
   const collapsed = await camera(page);
-  // The map takes the panel's width; the world point at the canvas centre does not move.
-  expect(collapsed.width).toBeGreaterThan(open.width + 300);
+  // Opening and closing the card never changes map width; the world point at the canvas centre does not move.
+  expect(collapsed.width).toBe(open.width);
+  expect(open.width).toBe(page.viewportSize()!.width);
   expect(collapsed.centre.x).toBeCloseTo(open.centre.x, 3);
   expect(collapsed.centre.y).toBeCloseTo(open.centre.y, 3);
   // Only the pickers float in the corner; they still select (and the panel opens again, the centre still fixed).

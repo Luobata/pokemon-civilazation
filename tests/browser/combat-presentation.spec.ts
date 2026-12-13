@@ -266,6 +266,7 @@ test('V7: AI battles outside the viewport take no playing time; on screen they s
   expect(offscreen.length).toBe(fixture.battles.length);
   expect(offscreen.every(event => !event.animated)).toBe(true);
   // The battles are still reported (activity log), they just do not block the queue.
+  await page.locator('#field-book').click();
   await page.locator('[data-open-screen="log"]').click();
   await expect(page.locator('#screen-log')).toContainText('攻击了');
   await page.locator('#screen-log .screen-close').click();

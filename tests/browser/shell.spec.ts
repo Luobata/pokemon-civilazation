@@ -15,6 +15,7 @@ test('the map fills the window and every launcher entry opens its own screen', a
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
   await expect(page.locator('#screen-host')).toBeHidden();
   for (const id of SCREENS) {
+    if (id !== 'menu') await page.locator('#field-book').click();
     await page.locator(`[data-open-screen="${id}"]`).click();
     await expect(page.locator(`#screen-${id}`)).toBeVisible();
     await expect(page.locator('.screen:not([hidden])')).toHaveCount(1);
@@ -71,11 +72,11 @@ test('the pixel map keeps yields on by default', async ({ page }) => {
   await expect(page.locator('#show-yields')).toBeChecked();
 });
 
-for (const width of [1440, 1100, 900, 390]) test(`top bar stats and launcher never overlap or clip at ${width}px`, async ({ page }) => {
+for (const width of [1440, 1100, 900, 390]) test(`field resources and book never overlap or clip at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
   await page.goto('/?seed=12345');
   const layout = await page.evaluate(() => {
-    const stats = document.querySelector<HTMLElement>('.hud-stats')!, launcher = document.querySelector<HTMLElement>('#launcher')!.getBoundingClientRect();
+    const stats = document.querySelector<HTMLElement>('.hud-stats')!, launcher = document.querySelector<HTMLElement>('#field-book')!.getBoundingClientRect();
     const box = stats.getBoundingClientRect();
     return { clipped: stats.scrollWidth - stats.clientWidth, overflowX: document.documentElement.scrollWidth - innerWidth,
       overlap: launcher.top < box.bottom && launcher.left < box.right && launcher.right > box.left };

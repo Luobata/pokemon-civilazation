@@ -19,6 +19,7 @@ test('Esc backs out of a unit action even when focus is on the action bar, then 
 
 test('the world screen names stones and berries instead of printing ids or JSON', async ({ page }) => {
   await page.goto('/?seed=7');
+  await page.locator('#field-book').click();
   await page.locator('[data-open-screen="world"]').click();
   await page.locator('#screen-world details').evaluateAll(sections => { for (const section of sections) (section as HTMLDetailsElement).open = true; });
   const text = await page.locator('#screen-world').innerText();

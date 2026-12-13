@@ -11,9 +11,9 @@ class ShellPrefs(context: Context) {
         get() = prefs.getString(KEY_URL, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_URL
         set(value) = prefs.edit().putString(KEY_URL, value.trim()).apply()
 
-    /** Default off: the game is locked to landscape (either side). On: follow the system rotation. */
+    /** Follow system rotation by default. An explicit landscape lock is preserved. */
     var followSystemOrientation: Boolean
-        get() = prefs.getBoolean(KEY_ORIENTATION, false)
+        get() = prefs.getBoolean(KEY_ORIENTATION, true)
         set(value) = prefs.edit().putBoolean(KEY_ORIENTATION, value).apply()
 
     /** Default on: the middle of each side edge does not start the back swipe. */

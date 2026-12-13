@@ -1,3 +1,4 @@
+import { showDetails, stopAnimation, fitMap, visibleMapPoint } from './ui.ts';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { combatFixture } from './fixtures/combat.ts';
@@ -36,12 +37,12 @@ async function importSave(page: Page, save: string) {
   await page.goto('/?seed=12345');
   await page.locator('#import-save').setInputFiles({ name: 'p3-ui.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 60_000 });
-  await page.locator('#animate').uncheck();
+  await stopAnimation(page);
 }
 
 async function clickHex(page: Page, hex: Hex) {
   await page.locator('#map').scrollIntoViewIfNeeded();
-  const point = await page.evaluate(async hex => {
+  const locate = () => page.evaluate(async hex => {
     const mainPath = '/src/browser/main.ts', cameraPath = '/src/browser/camera.ts';
     const { camera, session } = await import(mainPath);
     const { tileToScreen } = await import(cameraPath);
@@ -49,6 +50,7 @@ async function clickHex(page: Page, hex: Hex) {
     const screen = tileToScreen(hex, camera, session.getView().map, canvas.clientWidth);
     return { x: rect.x + screen.x, y: rect.y + screen.y };
   }, hex);
+  const point = await visibleMapPoint(page, locate);
   await page.mouse.click(point.x, point.y);
 }
 
@@ -58,7 +60,8 @@ async function importCombat(page: Page, scenario: CombatScenario) {
   const unitId = fixture.action && 'unitId' in fixture.action ? fixture.action.unitId : fixture.unitId!;
   const unit = fixture.state.units[unitId];
   if (!isMapUnit(unit)) throw new Error('Expected a deployed actor');
-  await page.locator('#fit').click();
+  await fitMap(page);
+  await showDetails(page);
   await page.locator('#unit-select').selectOption(String(unitId));
   await expect(page.locator('#selection')).toContainText('行动点 1');
   return { ...fixture, unitId };
@@ -80,7 +83,7 @@ for (const width of widths) {
     page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/?seed=12345');
-    await page.locator('#animate').uncheck();
+    await stopAnimation(page);
     await expect(page.locator('#victory-panel [data-victory]')).toHaveCount(6);
     await openScreen(page, 'victory');
     await expect(page.locator('[data-open-screen="victory"]')).toHaveAttribute('aria-expanded', 'true');
@@ -103,6 +106,7 @@ for (const width of widths) {
     await importSave(page, danger);
     const dangerButton = page.locator('[data-reminder^="danger:"]');
     await expect(dangerButton).toHaveText(/^(开拓队|工匠|商队)有危险$/);
+    await page.locator('#orders').click();
     await dangerButton.click();
     await expect(page.locator('#action-notice')).toContainText('让宝可梦护送，或先撤回城市');
     await expect(page.locator('#selection')).toContainText(/开拓队|工匠|商队/);
@@ -117,6 +121,7 @@ for (const width of widths) {
     await clickHex(page, attackTarget.position);
     await expect(page.locator('#battle-preview')).toContainText('预计伤害');
     await screenshot(page, `p3-ui-attack-${width}`);
+    await showDetails(page);
     await page.locator('#confirm-action').click();
     await expect(page.locator('#action-notice')).toContainText(/^你的.+ 攻击 .+：造成 \d+ 伤害/); // N10: names the attacker and target
     await page.locator('#end-turn').click({ modifiers: ['Shift'] });
@@ -140,6 +145,7 @@ for (const width of widths) {
     await clickHex(page, captureTarget.position);
     await expect(page.locator('#capture-preview')).toContainText('捕捉成功率');
     await screenshot(page, `p3-ui-capture-${width}`);
+    await showDetails(page);
     await page.locator('#confirm-action').click();
     await expect(page.locator('#action-notice')).toContainText('捕捉成功');
     expect(errors).toEqual([]);
@@ -154,7 +160,8 @@ test('capture targets follow the selected ball inventory', async ({ page }) => {
   await importSave(page, fixture.save);
   const actor = fixture.state.units[fixture.action.unitId], target = fixture.state.units[fixture.action.targetUnitId];
   if (!isMapUnit(actor) || !isMapUnit(target)) throw new Error('Expected deployed capture units');
-  await page.locator('#fit').click();
+  await fitMap(page);
+  await showDetails(page);
   await page.locator('#unit-select').selectOption(String(actor.id));
   await page.locator('#capture-unit').click();
   await expect(page.locator('#capture-ball')).toHaveValue('pokeBall');
@@ -200,7 +207,7 @@ test('attack clicks reject peaceful and out-of-range targets', async ({ page }) 
   }
 });
 
-test('faith progress requires a converted city for every living rival', async ({ page }) => {
+test('faith progress uses the reported roster, including the former capitals of eliminated rivals', async ({ page }) => {
   await page.goto('/?seed=12345');
   const result = await page.evaluate(async () => {
     const mainPath = '/src/browser/main.ts', panelPath = '/src/browser/victory-panel.ts';
@@ -208,20 +215,20 @@ test('faith progress requires a converted city for every living rival', async ({
     const view = session.getView(), faith = view.expansion!.faith!;
     faith.faiths = [{ founderId: view.playerId, legend: 'hooh', tenets: [], foundedRound: 1, followers: 8 }];
     faith.totalCities = 8;
-    faith.cityFaith = { [view.economy.player.headquartersCityId]: view.playerId };
+    const opponents = faith.victory.opponents;
+    faith.victory = { ...faith.victory, followers: 8, target: 6, blocked: true, won: false, percent: 99,
+      opponents: opponents.map((rival: { id: number }, index: number) => ({ id: rival.id, eliminated: index === 0, converted: false })) };
     renderVictoryPanel(view);
     const panel = () => document.querySelector('#victory-panel [data-victory="faith"]')!;
     const blocked = { now: panel().querySelector('.victory-bar')!.getAttribute('aria-valuenow'), text: panel().textContent };
-    for (const rival of view.civilizations.filter((civ: { id: number; eliminated: boolean }) => civ.id !== view.playerId && !civ.eliminated)) {
-      const cityId = 100 + rival.id;
-      view.knowledge.lastKnownCities[cityId] = { ownerId: rival.id, position: { q: 0, r: 0 }, lastSeenRound: 1 };
-      faith.cityFaith[cityId] = view.playerId;
-    }
+    faith.victory = { ...faith.victory, blocked: false, won: true, percent: 100,
+      opponents: faith.victory.opponents.map((rival: { id: number }) => ({ ...rival, converted: true })) };
     renderVictoryPanel(view);
     return { blocked, unblocked: { now: panel().querySelector('.victory-bar')!.getAttribute('aria-valuenow'), text: panel().textContent } };
   });
   expect(result.blocked.now).toBe('99');
-  expect(result.blocked.text).toContain('仍有 3 个对手未皈依');
+  expect(result.blocked.text).toContain('未皈依：');
+  expect(result.blocked.text).toContain('的旧首都');
   expect(result.unblocked.now).toBe('100');
   expect(result.unblocked.text).not.toContain('未皈依');
 });

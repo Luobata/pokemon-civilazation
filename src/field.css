@@ -1,0 +1,203 @@
+/* The chart is the viewport. Overlays never participate in its sizing. */
+html body .play-shell {
+  --north: max(10px, env(safe-area-inset-top));
+  --south: max(10px, env(safe-area-inset-bottom));
+  --west: max(10px, env(safe-area-inset-left));
+  --east: max(10px, env(safe-area-inset-right));
+  --leather: linear-gradient(158deg, #473424, #211912 85%);
+  --rim: 0 0 0 2px #291d12, inset 0 0 0 3px #42321f, inset 0 0 0 4px #947040, 0 5px 12px #23170e55;
+  position: fixed; inset: 0; display: block; width: var(--field-width, 100vw); height: var(--field-height, 100dvh);
+  max-width: none; min-height: 0; margin: 0; padding: 0; overflow: hidden;
+}
+html body .play-shell .stage, html body .play-shell .stage .map-card, html body .play-shell .map-frame,
+html body .play-shell #map {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; max-height: none;
+  display: block; margin: 0; padding: 0; border: none; border-radius: 0; overflow: hidden;
+}
+html body .play-shell .topbar {
+  position: absolute; inset: var(--north) var(--east) auto var(--west); height: 0; min-height: 0;
+  display: block; background: none; border: none; box-shadow: none; padding: 0; overflow: visible; pointer-events: none;
+}
+.play-shell .topbar > * { pointer-events: auto; }
+html .play-shell .topbar .brand { position: absolute; left: 0; top: 63px; z-index: 2; pointer-events: none; }
+.play-shell .brand :is(.brand-mark,strong,small) { display: none; }
+.play-shell #map-info:not([hidden]) { padding: 3px 8px; background: #201812e0; border-radius: 8px; }
+html .play-shell .topbar .hud-stats {
+  position: absolute; left: 0; top: 0; display: flex; flex-wrap: nowrap; gap: 13px;
+  width: max-content; padding: 7px 16px 7px 10px; background: var(--leather); border: 1px solid #ecc372;
+  border-radius: 32px 12px 24px 32px; box-shadow: var(--rim); color: #fff1c5;
+}
+html .play-shell .round-block { padding-inline: 6px 10px; }
+html .play-shell .hud-stats .resource { min-width: auto; }
+html .play-shell .hud-stats .hud-resources { gap: 14px; }
+html .play-shell #hud-balls { min-width: 44px; min-height: 44px; }
+.expedition { position: absolute; right: 0; top: 0; display: flex; gap: 10px; }
+html .expedition button {
+  display: grid; justify-items: center; gap: 0; min-width: 56px; padding: 3px 7px 5px;
+  color: #ffe4a1; border: 1px solid #ffe09c; background: var(--leather); border-radius: 20px 20px 15px 15px;
+  box-shadow: var(--rim); font: 700 13px/1.2 var(--font-display, serif); letter-spacing: .1em;
+}
+.expedition svg { width: 37px; height: 36px; filter: drop-shadow(1px 2px 1px #0006); }
+.expedition button:active, .expedition button[aria-expanded="true"] { transform: translateY(3px); }
+html body .play-shell #launcher:not(:popover-open) { display: none; }
+html body .play-shell #launcher:popover-open {
+  position: fixed; inset: 0; margin: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px; width: min(360px, calc(100vw - 36px)); height: max-content; max-height: calc(100dvh - 30px);
+  border: 2px solid #ffd688; border-radius: 8px 20px 20px 8px; padding: 14px 18px 20px 26px;
+  background: linear-gradient(90deg,#643e28 11px,#26180e 12px,transparent 17px), var(--leather);
+  box-shadow: var(--rim); overflow: auto; color: #ffe6ac;
+}
+#launcher::backdrop { background: #18150e66; }
+#launcher strong { grid-column: 1 / -1; font: bold 19px var(--font-display, serif); letter-spacing: .22em; text-align: center; }
+html .play-shell #launcher button:not([hidden]) { display: grid; place-items: center; gap: 6px; padding: 6px; min-height: 64px; }
+html .play-shell #launcher button span { display: block; font-size: 14px; }
+html .play-shell #launcher button svg { width: 32px; height: 32px; }
+.play-shell :focus-visible { outline: 3px solid #ffd783; outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  #launcher:popover-open, .play-shell .screen:not([hidden]) { animation: open-page .15s ease-out; }
+  @keyframes open-page { from { opacity: .2; scale: .97; } }
+}
+
+/* The selected town or unit brings its own card. Escape leaves only the two selectors. */
+html:not(.layout-phone) .play-shell .stage { --drawer-w: clamp(340px, 28vw, 381px); }
+html:not(.layout-phone) .play-shell .stage .context-drawer {
+  position: absolute; inset: calc(var(--north) + 78px) var(--east) auto auto; width: var(--drawer-w);
+  max-height: min(76%, calc(100% - 230px)); overflow: auto; margin: 0; padding: 8px;
+  border: 1px solid #e5c184; background: var(--leather); border-radius: 15px 15px 28px 15px; box-shadow: var(--rim);
+}
+html:not(.layout-phone) .play-shell .stage.drawer-collapsed .context-drawer > :not(#selection-panel) { display: none; }
+html:not(.layout-phone) .play-shell .stage .turn-block { right: var(--east); bottom: var(--south); max-width: calc(100% - 260px); }
+html:not(.layout-phone) .play-shell .stage .unit-action-bar { right: calc(var(--drawer-w) + 26px); bottom: calc(20px + var(--turn-block-h)); }
+html:not(.layout-phone) .play-shell .stage .toast-host { top: calc(var(--north) + 76px); right: calc(var(--drawer-w) + 22px); }
+html:not(.layout-phone) .play-shell .opening-goals { top: calc(var(--north) + 84px); left: var(--west); }
+html:not(.layout-phone) .play-shell .stage .map-toolbar {
+  position: absolute; top: auto; left: var(--west); right: auto; bottom: 66px;
+  display: block; padding: 4px 0; max-width: calc(100% - 20px);
+  border: 0; background: transparent; box-shadow: none;
+}
+html:not(.layout-phone) .play-shell .map-actions button {
+  border-radius: 50%; box-shadow: var(--rim); background: var(--leather); color: #ffe5ab;
+}
+html:not(.layout-phone) .play-shell .map-actions label {
+  padding-inline: 6px; color: #ffe5ab; background: var(--leather); border-radius: 6px 12px;
+  box-shadow: inset 0 0 0 1px #a17a42;
+}
+html:not(.layout-phone) .play-shell .stage .map-actions #skip { border-radius: 14px; padding-inline: 8px;
+}
+.play-shell .map-toolbar :is(strong, .map-meta) { display: none; }
+html .play-shell .map-toolbar .map-actions { display: flex; margin: 0; gap: 6px; align-items: center; }
+html .play-shell .map-toolbar :is(button,label) { min-height: 44px; min-width: 44px; padding: 4px; }
+html .play-shell .map-toolbar #skip:disabled { display: none; }
+html .play-shell .map-toolbar #fit-known { border-radius: 50%; background: radial-gradient(circle at 40% 30%, #3c766c, #193833); color: #ffe9ac; }
+html .play-shell .stage .map-legend { padding: 0; }
+.play-shell .map-legend summary { padding: 12px; min-height: 44px; }
+html .play-shell .stage .turn-row { align-items: center; gap: 6px; }
+html .play-shell .stage .unit-cycle { min-width: 44px; min-height: 44px; }
+html .play-shell .stage #end-turn { min-height: 48px; border: 2px solid #ffdf90; box-shadow: var(--rim); border-radius: 50px; }
+html .play-shell .stage #turn-reminders button { min-height: 44px; min-width: 44px; border-radius: 16px 5px; }
+html .play-shell .stage #turn-reminders { margin: 0; }
+html .play-shell .goals-toggle { min-height: 44px; align-items: center; }
+html .play-shell .stage .unit-action { min-height: 44px; min-width: 44px; }
+html .play-shell .stage .hud-notices { max-width: min(400px, calc(100% - 490px)); }
+html .play-shell .screen-host { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+html .play-shell .screen-close { min-width: 44px; min-height: 44px; }
+#gameover-dialog { max-width: calc(100% - 20px); max-height: calc(100dvh - var(--north, 10px) - var(--south, 10px)); overflow: auto; }
+#gameover-dialog button { min-height: 44px; }
+@media (max-width: 980px), (max-height: 640px) {
+  html .play-shell .topbar .hud-stats { gap: 6px; padding: 3px 10px; }
+  html .play-shell .hud-stats .hud-resources { gap: 7px; }
+  html .play-shell .hud-stats .resource { padding-left: 23px; }
+  html .play-shell .hud-stats .resource-icon { width: 18px; height: 18px; padding: 2px; top: 0; }
+  html .play-shell .hud-stats small, html .play-shell .hud-essences { display: none; }
+  html .play-shell .hud-stats strong { font-size: 13px; }
+  html .play-shell .expedition button { min-width: 48px; padding-inline: 4px; }
+  .expedition svg { width: 30px; height: 28px; }
+}
+html.layout-phone .play-shell .drawer-tab { width: 44px; min-width: 44px; }
+html.layout-phone .play-shell .stage .opening-goals { top: calc(var(--north) + 64px); left: var(--west); }
+html.layout-phone .play-shell .stage .hud-notices { top: calc(var(--north) + 65px); left: 150px; max-width: calc(100% - var(--drawer-w) - 208px); }
+html.layout-phone .play-shell .stage .toast-host { top: calc(var(--north) + 118px); }
+html.layout-phone .play-shell .stage .turn-block { bottom: var(--south); }
+html.layout-phone .play-shell .stage #turn-reminders { justify-content: flex-start; }
+html.layout-phone .play-shell .stage .phone-map-tools {
+  bottom: var(--south); left: var(--west); display: grid; grid-template-columns: repeat(2,44px); gap: 4px;
+  padding: 3px; background: radial-gradient(ellipse, #352617 46%, transparent 70%); border-radius: 50%;
+}
+html.layout-phone .play-shell .stage .phone-map-tools button { min-width: 44px; min-height: 44px; }
+html.layout-phone .play-shell .stage .context-drawer { top: calc(var(--north) + 62px); bottom: var(--south); height: auto; border-radius: 18px 0 0 18px; }
+html.layout-phone .play-shell .stage .unit-action-bar { max-width: calc(100% - var(--drawer-w) - 115px); }
+html.layout-phone .play-shell .screen-body { overflow: auto; min-width: 0; }
+html.layout-phone .play-shell .screen :is(button,select,summary), html.layout-phone .play-shell .context-drawer :is(button,select) { min-height: 44px; }
+html.layout-phone .play-shell .screen-body > * { min-width: 0; }
+@media (orientation: portrait) {
+  html.layout-phone .play-shell .stage { --drawer-w: 0px; --sheet: min(34dvh, 320px); }
+  html.layout-phone .play-shell .stage .context-drawer {
+    top: auto; bottom: calc(var(--south) + 74px); left: var(--west); right: var(--east);
+    width: auto; height: var(--sheet); padding: 7px; border-radius: 16px; border: 1px solid #c59950;
+    background: var(--leather); box-shadow: var(--rim); transform: translateY(140%);
+  }
+  html.layout-phone.drawer-open .play-shell .stage .context-drawer { transform: none; }
+  html.layout-phone .play-shell .stage .drawer-tab {
+    top: auto; bottom: calc(var(--south) + 140px); right: var(--east); width: 50px; height: 46px;
+    transform: none; border-radius: 14px; padding: 4px;
+  }
+  html.layout-phone .drawer-tab b { writing-mode: horizontal-tb; }
+  html.layout-phone .drawer-tab span { display: none; }
+  html.layout-phone.drawer-open .play-shell .stage .drawer-tab { bottom: var(--south); left: var(--west); right: auto; }
+  html.layout-phone .play-shell .stage .unit-action-bar {
+    right: var(--east); left: var(--west); max-width: none; width: auto; bottom: calc(var(--south) + 185px);
+    justify-content: center; gap: 2px; padding: 4px; border-radius: 16px;
+  }
+  html.layout-phone.drawer-open .play-shell .stage .unit-action-bar { bottom: calc(var(--sheet) + var(--south) + 82px); }
+  html.layout-phone.drawer-open .play-shell .stage :is(.phone-map-tools, #turn-reminders) { display: none; }
+  html.layout-phone .play-shell .stage .turn-block { right: var(--east); max-width: calc(100% - 125px); }
+  html.layout-phone .stage .turn-row { gap: 4px; }
+  html.layout-phone .play-shell .stage #end-turn { min-width: 0; max-width: calc(100vw - 220px); padding: 4px 9px; font-size: 13px; }
+  html.layout-phone .play-shell .stage .hud-notices { left: var(--west); right: var(--east); max-width: none; top: calc(var(--north) + 61px); }
+  html.layout-phone .stage .toast-host { max-width: calc(100% - 20px); right: var(--east); }
+  html.layout-phone .stage .map-corner { bottom: calc(var(--south) + 140px); left: var(--west); max-width: calc(100% - 88px); }
+  html.layout-phone .play-shell .stage #selection { white-space: normal; }
+  html.layout-phone .play-shell .screen { max-width: 100vw; min-width: 0; }
+  html.layout-phone .screen-body > :is(.subpanel,section,div) { overflow-wrap: anywhere; }
+  html.layout-phone :is(.client-hub,.controls-grid,.menu-grid) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 600px) {
+  html .play-shell .hud-stats .resource:nth-child(3), html .play-shell .round-block span { display: none; }
+  html .play-shell .topbar .hud-stats { max-width: calc(100% - 116px); padding: 2px 8px; overflow-x: auto; scrollbar-width: none; }
+  html .play-shell .hud-stats #hud-balls { padding: 3px; }
+  html .play-shell .round-block { padding: 2px 5px; }
+}
+
+/* Open the order slip only on demand, anchored to the turn seal. */
+html body .play-shell #turn-reminders:not(:popover-open) { display: none; }
+html body .play-shell #turn-reminders:popover-open {
+  position: fixed; inset: auto var(--east) calc(var(--south) + 110px) auto;
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 0;
+  max-height: calc(100dvh - 150px); width: min(340px, 90vw); padding: 12px; overflow: auto;
+  border: 1px solid #edca89; border-radius: 16px; background: var(--leather); box-shadow: var(--rim);
+}
+html body .play-shell #orders:not([hidden]) {
+  display: block; min-width: 60px; min-height: 44px; border-radius: 14px 14px 5px 5px;
+  font-weight: bold; color: #ffe9ae; background: var(--leather); box-shadow: var(--rim);
+}
+html.layout-phone body .play-shell .topbar { position: absolute; display: block; inset: var(--north) var(--east) auto var(--west); height: 0; padding: 0; overflow: visible; }
+html.layout-phone .play-shell .stage #turn-reminders button { white-space: normal; }
+html.layout-phone .play-shell .stage .turn-block { right: calc(var(--drawer-w) + var(--east)); }
+html.layout-phone.drawer-open .play-shell .stage #orders { display: none; }
+html.layout-phone .play-shell .stage .unit-action-bar { width: fit-content; margin-inline: auto; }
+@media (orientation: portrait) {
+  html.layout-phone .play-shell .stage .drawer-tab { min-height: 44px; align-items: center; }
+  html.layout-phone .play-shell .stage .unit-action-bar { max-width: calc(100% - 24px); }
+  html.layout-phone .play-shell .stage #end-turn { max-width: calc(100vw - 225px); }
+}
+html body .play-shell .topbar { width: auto; }
+html body .play-shell .stage .context-drawer :is(select,button) { min-height: 44px; }
+html.layout-phone body .resume-bar, html.client-shell body .resume-bar {
+  width: max-content; bottom: auto; top: 50%; transform: translate(-50%,-50%); border-radius: 16px;
+  flex-wrap: wrap; justify-content: center; padding: 14px;
+}
+html.layout-phone body .resume-bar button { min-height: 44px; white-space: nowrap; }
+html.layout-phone body .resume-bar span { text-align: center; flex-basis: 100%; }
+@media (max-width: 370px) {
+  html .play-shell .hud-stats .resource:nth-child(2) { display: none; }
+}

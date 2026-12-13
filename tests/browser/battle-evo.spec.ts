@@ -249,6 +249,7 @@ test('evolution moment: flash, alternating silhouettes speeding up, the reveal w
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
   const fixture = evolveFixture();
+  await page.clock.install();
   await importSave(page, fixture.save, true);
   await page.locator('#unit-select').selectOption(String(fixture.id));
   const panel = page.locator('#evolution-panel');
@@ -256,18 +257,20 @@ test('evolution moment: flash, alternating silhouettes speeding up, the reveal w
   await panel.screenshot({ path: `${dir}/evolution-panel-ready.png` });
   await spyAudio(page);
   await page.locator('#map').focus();
+  // Advance the browser clock between samples. A full-window PNG can otherwise skip several silhouette swaps.
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 3000)));
   await page.keyboard.press('e');
   const frames: { form?: string; white?: number }[] = [];
-  const started = Date.now();
   let shot = false;
-  while (Date.now() - started < 4000) {
+  for (let elapsed = 0; elapsed < 4000; elapsed += 40) {
+    await page.clock.fastForward(40);
     const frame = await page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getPresentation().frame; });
     const pose = frame.poses.find((item: { evolution?: string }) => item.evolution);
     if (pose) frames.push({ form: pose.evolution, white: pose.white });
     if (pose && pose.white === 1 && !shot) { shot = true; await page.locator('#map').screenshot({ path: `${dir}/evolution-silhouette.png` }); }
     if (!pose && frames.length) break;
-    await page.waitForTimeout(40);
   }
+  await page.clock.resume();
   const forms = frames.map(item => item.form).filter((form, index, all) => index === 0 || form !== all[index - 1]);
   expect(forms.length, JSON.stringify(forms)).toBeGreaterThanOrEqual(4);
   expect(forms[0]).toBe('from');

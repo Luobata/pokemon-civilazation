@@ -1,3 +1,4 @@
+import { showDetails, stopAnimation, fitMap } from './ui.ts';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { districtUiFixture, foreignConstructionFixture } from './fixtures/districts-ui.ts';
@@ -9,7 +10,8 @@ async function importSave(page: Page, save: string) {
   await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'district-ui.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
-  await page.locator('#animate').uncheck();
+  await stopAnimation(page);
+  await showDetails(page);
 }
 
 async function clickHex(page: Page, hex: Hex) {
@@ -33,6 +35,7 @@ async function selectGarden(page: Page, tileIndex: number) {
   await page.locator('[data-production-kind="district"]').click();
   await page.locator('[data-district-kind="gardenDistrict"]').click();
   await clickHex(page, hex);
+  await showDetails(page);
   await expect(page.locator('#district-preview')).toBeVisible();
   await expect.poll(() => page.locator('#district-preview').evaluate(element => {
     const rect = element.getBoundingClientRect();
@@ -77,7 +80,7 @@ for (const width of [1280, 768, 390] as const) {
     await expect(page.locator('#city-districts')).toContainText('花园');
     await page.locator('#city-districts summary').click();
     await expect(page.locator('#city-districts')).toContainText('当前已知合计');
-    await page.locator('#fit').click();
+    await fitMap(page);
     await page.screenshot({ path: `${reports}/p3-v10-ui-built-${width}.png`, fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
@@ -111,7 +114,7 @@ test('foreign construction is selectable, blocks ordering, and disappears after 
   });
   const visible = foreignConstructionFixture();
   await importSave(page, visible.save);
-  await page.locator('#fit').click();
+  await fitMap(page);
   const texts = () => page.evaluate(() => (window as unknown as { __districtTexts: string[] }).__districtTexts);
   await expect.poll(async () => (await texts()).includes('施')).toBe(true);
   await clickHex(page, await tilePosition(page, visible.tileIndex));
@@ -120,7 +123,7 @@ test('foreign construction is selectable, blocks ordering, and disappears after 
   await expect(page.locator('#tile-info [data-entity="construction"]')).toContainText('施工中');
   await page.screenshot({ path: `${reports}/p3-v10-ui2-construction-1280.png`, fullPage: true });
   await page.locator('#city-select').selectOption(String(visible.state.players[0].headquartersCityId));
-  await page.locator('#fit').click();
+  await fitMap(page);
 
   await selectGarden(page, visible.tileIndex);
   await expect(page.locator('#district-preview .district-reason')).toBeVisible();
@@ -128,7 +131,7 @@ test('foreign construction is selectable, blocks ordering, and disappears after 
 
   const hidden = foreignConstructionFixture(true);
   await importSave(page, hidden.save);
-  await page.locator('#fit').click();
+  await fitMap(page);
   await expect.poll(async () => (await texts()).length).toBeGreaterThan(0);
   expect((await texts()).includes('施')).toBe(false);
 });

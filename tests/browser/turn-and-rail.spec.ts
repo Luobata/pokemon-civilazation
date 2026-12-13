@@ -67,7 +67,7 @@ test('P0-6: actionable notifications stay on the rail past 10 s and leave when d
 
   // The rail sits at the left edge of the right drawer, below the top bar, clear of the opening goals.
   const rail = (await page.locator('#toast-host').boundingBox())!, drawer = (await page.locator('#context-drawer').boundingBox())!;
-  const topbar = (await page.locator('.topbar').boundingBox())!;
+  const topbar = (await page.locator('.hud-stats').boundingBox())!;
   expect(rail.x + rail.width).toBeLessThanOrEqual(drawer.x);
   expect(rail.x + rail.width).toBeGreaterThan(drawer.x - 30);
   expect(rail.y).toBeGreaterThanOrEqual(topbar.y + topbar.height);

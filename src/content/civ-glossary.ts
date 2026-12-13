@@ -96,7 +96,7 @@ export const CIV_GLOSSARY = {
   contest: { term: '华丽大赛', civ: '文化胜利', group: '胜利', section: 'contests',
     note: '比的是华丽馆积累的魅力（达到门槛且是每个对手的 1.5 倍），没有旅游业绩和游客。' },
   faithVictory: { term: '信仰胜利', civ: '宗教胜利', group: '胜利', section: 'faith',
-    note: '要占全图有主城市的 60%，且每个对手至少 1 座城信你的信仰。' },
+    note: '全图含中立城，65% 皈依，在场对手各至少 1 城。v29 还需每个出局对手的旧首都皈依。' },
 } as const satisfies Record<string, CivGlossaryEntry>;
 
 export type CivGlossaryId = keyof typeof CIV_GLOSSARY;

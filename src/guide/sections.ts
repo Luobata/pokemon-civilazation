@@ -228,7 +228,7 @@ const CHAPTERS: readonly GuideSection[] = [
     <ul>
       <li><strong>放不下的单位</strong>：城市旁没有它能站的格子（例如内陆城市训练只能下水的宝可梦）时，不能加入生产队列。</li>
       <li><strong>出场位置</strong>：新训练的单位优先放在不挨着会出手的野生宝可梦的空格上。</li>
-      <li><strong>信仰胜利</strong>：城市总数和 60% 份额都计入中立城；城市变成中立后保留原来的信仰。消灭一个文明不再让信仰胜利变容易。</li>
+      <li><strong>信仰胜利</strong>：城市总数和 65% 份额都计入中立城；城市变成中立后保留原来的信仰。消灭一个文明不再让信仰胜利变容易。</li>
       <li><strong>劲敌</strong>：后两次登场的「劲敌气势」偏移为 ${T.rivalRulesV25.strengthOffsets.slice(1).join(' / ')}，停留 ${T.rivalRulesV25.staysRounds.join(' / ')} 轮（第 1 / 2 / 3 次）。</li>
     </ul>
     <details><summary>物种标签总表（地区图鉴的各张表都由它生成）</summary>${T.speciesTagTable()}</details>

@@ -24,7 +24,7 @@ export type FaithEvent =
   | { type: 'CityConverted'; playerId: number; cityId: number; legend: LegendId; public: true };
 export type FaithView = { faiths: (Faith & { followers: number })[]; cityFaith: Record<number, number>; ownPressure: Record<number, number>; totalCities: number; winShare: number;
   /** v27: the exact percent (the authority's integer rule; `winShare` = percent / 100). */
-  winSharePercent?: number };
+  winSharePercent?: number; victory: ReturnType<typeof faithVictory> };
 
 export const usesFaith = (state: Pick<GameState, 'setup' | 'expansion'>) => state.expansion !== undefined;
 export function isFaithAction(action: { type: unknown }): action is FaithAction { return action.type === 'FoundFaith' || action.type === 'SpreadFaith'; }
@@ -134,18 +134,8 @@ export function resolveFaithRound(state: GameState, content: Content): EventPayl
       state.expansion!.world.players[founder].satisfaction = Math.min(100, state.expansion!.world.players[founder].satisfaction + 1);
     }
   }
-  const owned = Object.values(state.cities).filter(city => city.ownerId !== null), counted = faithCities(state);
-  if (counted.length >= victoryTargets(state.setup).faithMinimumCities) {
-    const winners = Object.keys(faith.faiths).map(Number).filter(founder => !state.players[founder].eliminated
-      // v27 ① R4: 70% of the counted cities (pace-v27 §2.2; 60% before).
-      && counted.filter(city => faith.cityFaith[city.id] === founder).length >= faithWinCount(counted.length, content)
-      // Every living rival must follow it in at least one of their cities, so a faith cannot win by isolation. v26: every original rival —
-      // an eliminated one through its former capital (whoever holds it now), so eliminating a non-follower no longer clears the condition.
-      && state.turnOrder.filter(id => id !== founder).every(rival => state.players[rival].eliminated
-        ? faith.cityFaith[state.players[rival].headquartersCityId] === founder
-        : owned.some(city => city.ownerId === rival && faith.cityFaith[city.id] === founder)));
-    if (winners.length === 1) events.push(...finishGame(state, 'faith', winners, content));
-  }
+  const winners = Object.keys(faith.faiths).map(Number).filter(id => faithVictory(state, id, content).won);
+  if (winners.length === 1) events.push(...finishGame(state, 'faith', winners, content));
   return events;
 }
 /**
@@ -156,6 +146,29 @@ export function resolveFaithRound(state: GameState, content: Content): EventPayl
 export function faithCities(state: Pick<GameState, 'cities' | 'setup'>): GameState['cities'][number][] {
   return Object.values(state.cities);
 }
+/** The historical action queue loses eliminated seats. Keep that behaviour for recorded games only. */
+export function victoryRoster(state: GameState): number[] {
+  return state.setup.gameplayVersion === 29 ? Object.keys(state.players).map(Number) : state.turnOrder;
+}
+
+/** Only public objectives cross the fog boundary. No city coordinates or hidden ownership are exposed. */
+export function faithVictory(state: GameState, founder: number, content: Content = contentFor(state.setup)) {
+  const faith = state.expansion!.faith!, cities = faithCities(state);
+  const minimum = victoryTargets(state.setup).faithMinimumCities, target = faithWinCount(cities.length, content);
+  const follows = (id: number) => faith.cityFaith[id] === founder;
+  const followers = faith.faiths[founder] ? cities.filter(city => follows(city.id)).length : 0;
+  const opponents = victoryRoster(state).filter(id => id !== founder).map(id => {
+    const { eliminated, headquartersCityId } = state.players[id];
+    const converted = eliminated ? follows(headquartersCityId) : cities.some(city => city.ownerId === id && follows(city.id));
+    return { id, eliminated, converted };
+  });
+  const blocked = !faith.faiths[founder] || state.players[founder].eliminated || cities.length < minimum
+    || opponents.some(opponent => !opponent.converted);
+  const won = !blocked && followers >= target;
+  const percent = Math.min(blocked ? 99 : 100, Math.floor(followers * 100 / Math.max(1, target)));
+  return { minimum, target, followers, opponents, blocked, won, percent };
+}
+
 export function observeFaith(state: GameState, playerId: number, content: Content = contentFor(state.setup)): FaithView | undefined {
   const faith = state.expansion?.faith;
   if (!faith) return undefined;
@@ -164,7 +177,7 @@ export function observeFaith(state: GameState, playerId: number, content: Conten
     faiths: Object.values(faith.faiths).map(item => ({ ...item, tenets: [...item.tenets], followers: owned.filter(city => faith.cityFaith[city.id] === item.founderId).length })),
     cityFaith: { ...faith.cityFaith },
     ownPressure: Object.fromEntries(Object.entries(faith.pressure).map(([cityId, row]) => [Number(cityId), row[playerId] ?? 0])),
-    totalCities: owned.length, ...faithWinShareView(content),
+    totalCities: owned.length, ...faithWinShareView(content), victory: faithVictory(state, playerId, content),
   };
 }
 export const legendTypes = (legend: LegendId) => LEGENDS[legend].types;

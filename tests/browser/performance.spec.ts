@@ -15,7 +15,8 @@ const scenarios = [
 test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
 
 test('measure Canvas2D draw time in four reachable late-game scenes including 100 visible units', async ({ page, browser }) => {
-  test.setTimeout(600_000);
+  // The full-viewport canvas at DPR 2 now draws ~60% more pixels. Keep all scenes and all 240 samples.
+  test.setTimeout(1_200_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const results = [];

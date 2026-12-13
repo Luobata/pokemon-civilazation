@@ -1,3 +1,4 @@
+import { showDetails } from './ui.ts';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { GameState } from '../../src/core/model.ts';
@@ -174,9 +175,12 @@ for (const width of [390, 768, 1280]) test(`selected unit controls fit a ${width
   await page.setViewportSize({ width, height: 900 }); await page.goto('/?seed=12345');
   const initial = await state(page);
   const unit = Object.values(initial.units).find(unit => unit.ownerId === 0 && unit.kind === 'logistics')!;
+  await showDetails(page);
   await page.locator('#unit-select').selectOption(String(unit.id));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const map = (await page.locator('#map').boundingBox())!, panel = (await page.locator('#unit-panel').boundingBox())!;
-  if (width <= 980) expect(panel.y).toBeGreaterThanOrEqual(map.y + map.height);
-  else expect(panel.x).toBeGreaterThanOrEqual(map.x + map.width);
+  expect(map).toEqual({ x: 0, y: 0, width, height: 900 });
+  if (width <= 860) expect(panel.y).toBeGreaterThan(map.height / 2);
+  else expect(panel.x).toBeGreaterThan(map.width / 2);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(width);
 });

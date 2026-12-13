@@ -322,7 +322,9 @@ export function installCameraPan(options: { camera: Camera; isBlocked: () => boo
   document.addEventListener('pointermove', event => {
     // Not while dragging (a drag pans already), and not over the open side panel, whose scrollbar sits on the right edge.
     const over = event.target instanceof Element ? event.target : null;
-    if (event.pointerType !== 'mouse' || event.buttons || !pageIsFullscreen() || over?.closest('#context-drawer')) { edge = { x: 0, y: 0 }; return; }
+    const card = document.querySelector('.context-drawer.has-selection')?.getBoundingClientRect();
+    const atCardEdge = card && event.clientX >= card.left && event.clientY >= card.top && event.clientY <= card.bottom;
+    if (event.pointerType !== 'mouse' || event.buttons || !pageIsFullscreen() || atCardEdge || over?.closest('#context-drawer')) { edge = { x: 0, y: 0 }; return; }
     edge = edgePanDirection({ x: event.clientX, y: event.clientY }, { width: window.innerWidth, height: window.innerHeight });
     if (edge.x || edge.y) start();
   });

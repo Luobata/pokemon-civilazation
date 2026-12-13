@@ -1,10 +1,9 @@
 /*
- * Phone / Android client layout (docs/tech/android-client.md). Loaded last; every rule is scoped under
- * `html.layout-phone`, which src/browser/shell/client.ts sets only on phones, in the Android shell App or with
+ * Phone / Android client layout (docs/tech/android-client.md). Shared touch controls are scoped under
+ * `html.layout-phone`, which src/browser/shell/client.ts sets on narrow portrait windows, phones, the Android shell or with
  * `?layout=phone`. Desktop pages never match these selectors.
  *
- * Landscape first: a one-row HUD, a full-bleed map, the context drawer as a slide-over panel with a tab handle,
- * floating map buttons, and full-screen in-game pages. Touch targets are at least 40–44px; nothing relies on hover.
+ * field.css follows this file and anchors the floating controls in either browser orientation.
  */
 html.layout-phone {
   --phone-hud-h: 44px;
@@ -86,7 +85,7 @@ html.layout-phone:has(.lens-legend:not([hidden])) .phone-map-tools [data-phone-m
   background: linear-gradient(180deg, #543C24, #342416);
   color: #FFF4D4;
 }
-.phone-map-tools, .drawer-tab, .rotate-hint { display: none; }
+.phone-map-tools, .drawer-tab { display: none; }
 html.layout-phone .phone-map-tools { display: grid; }
 
 /* Phone landscape information lens picker & legend (toggled by #phone-lens-toggle). */
@@ -237,10 +236,3 @@ html.layout-phone .resume-bar, html.client-shell .resume-bar {
   color: var(--ink); font-size: 14px;
 }
 html.layout-phone .resume-bar button { min-height: 40px; padding: 4px 14px; border-radius: 999px; }
-
-/* Portrait browser: ask to rotate (the shell App is locked to landscape and never shows this). */
-html.layout-phone.orient-portrait .rotate-hint {
-  position: fixed; inset: 0; z-index: 40; display: grid; place-content: center; gap: 10px; padding: 24px;
-  background: rgb(8 16 18 / 96%); color: var(--ink); text-align: center; font-size: 15px;
-}
-html.layout-phone.orient-portrait .rotate-hint strong { color: var(--gold); font-size: 20px; }

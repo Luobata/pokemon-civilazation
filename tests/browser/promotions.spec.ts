@@ -1,3 +1,4 @@
+import { showDetails, stopAnimation } from './ui.ts';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { PROMOTION_TRAITS, PROMOTION_TRAIT_IDS } from '../../src/content/promotions.ts';
@@ -12,7 +13,7 @@ async function importSave(page: Page, save: string) {
   await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'promotions.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
-  await page.locator('#animate').uncheck();
+  await stopAnimation(page);
 }
 const liveState = (page: Page): Promise<GameState> => page.evaluate(async () => {
   const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState();
@@ -32,6 +33,7 @@ test('v13: a Pokémon with enough merit picks 猛攻 from the unit panel without
   expect(record.merit).toBeGreaterThanOrEqual(6);
   expect(record.traits).toEqual([]);
   await importSave(page, fixture.save);
+  await showDetails(page);
   await page.locator('#unit-select').selectOption(String(fixture.unitId));
   const box = page.locator('#promotion-box');
   await expect(box).toBeVisible();
@@ -80,6 +82,7 @@ test('v13: a Pokémon without merit explains how merit is earned and offers no c
   const fixture = freshPromotionFixture();
   const pokemon = Object.values(fixture.state.units).find(unit => unit.ownerId === 0 && unit.kind === 'pokemon')!;
   await importSave(page, fixture.save);
+  await showDetails(page);
   await page.locator('#unit-select').selectOption(String(pokemon.id));
   const box = page.locator('#promotion-box');
   await expect(box).toBeVisible();
@@ -95,6 +98,7 @@ test('v13: the promotion choice fits a 390px viewport without horizontal overflo
   await page.setViewportSize({ width: 390, height: 900 });
   const fixture = promotionFixture();
   await importSave(page, fixture.save);
+  await showDetails(page);
   await page.locator('#unit-select').selectOption(String(fixture.unitId));
   const box = page.locator('#promotion-box');
   await expect(box.locator('[data-promote]')).toHaveCount(PROMOTION_TRAIT_IDS.length);

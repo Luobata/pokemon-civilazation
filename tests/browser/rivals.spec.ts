@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { visibleMapPoint } from './ui.ts';
 import type { Page } from '@playwright/test';
 import { rivalWarningFixture } from './fixtures/world-v24.ts';
 import type { GameState } from '../../src/core/model.ts';
@@ -12,12 +13,12 @@ async function importSave(page: Page, save: string) {
   await page.locator('#animate').uncheck();
 }
 async function clickTile(page: Page, index: number) {
-  const point = await page.evaluate(async index => {
+  const point = await visibleMapPoint(page, () => page.evaluate(async index => {
     const mainPath = '/src/browser/main.ts', cameraPath = '/src/browser/camera.ts', hexPath = '/src/core/hex.ts';
     const { session, camera } = await import(mainPath), { hexToWorld, toScreen } = await import(cameraPath), { indexToHex } = await import(hexPath);
     const screen = toScreen(hexToWorld(indexToHex(index, session.getView().map)), camera), rect = document.querySelector('#map')!.getBoundingClientRect();
     return { x: rect.x + screen.x, y: rect.y + screen.y };
-  }, index);
+  }, index));
   await page.mouse.click(point.x, point.y);
 }
 /** Tile of a rival Pokémon hunting seat 0, as seat 0 sees it (null when none is in sight). */

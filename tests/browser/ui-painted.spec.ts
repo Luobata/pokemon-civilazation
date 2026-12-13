@@ -154,6 +154,7 @@ for (const variant of ['painted', 'flat'] as const) test(`painted theme: design 
     await look(page, capital, .9);
     await shot('04-fog');
     // Research tree.
+    await page.locator('#field-book').click();
     await page.locator('[data-open-screen="research"]').click();
     await page.waitForTimeout(400);
     await shot('08-research');

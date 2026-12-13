@@ -93,6 +93,7 @@ test('B2: the to-do bar does not call a builder or trader a settler (real AI sav
   test.setTimeout(300_000);
   const fixture = builderFixture();
   await importSave(page, fixture.save);
+  await page.locator('#orders').click();
   const chips = page.locator('#turn-reminders');
   await expect(chips.locator('button').first()).toBeVisible();
   await expect(chips).not.toContainText('开拓队：去建新城');

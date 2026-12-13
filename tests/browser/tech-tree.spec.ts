@@ -7,6 +7,7 @@ test('v22 research screen: a connected tree, locked reasons, research from a nod
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
   await page.goto('/?seed=7');
+  await page.locator('#field-book').click();
   await page.locator('[data-open-screen="research"]').first().click();
   const tree = page.locator('.tech-tree-v22');
   await expect(tree).toBeVisible();

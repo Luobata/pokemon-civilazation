@@ -1,10 +1,8 @@
-# 安卓横屏客户端、手机布局与局域网预览
+# 安卓客户端、手机布局与局域网预览
 
-> 目标：像宝可梦自走棋（PokeTactics docs/72–74）那样，给宝可梦 × 文明做一个**横屏**安卓客户端：
-> 打开即进入游戏，返回键 / 边缘侧滑不会误退，原来在游戏页面之外的内容（训练家手册、联机大厅、图例、设置等）移进游戏里。
-> 范围：网页里的手机层（`src/browser/shell/client.ts`、`src/mobile.css` 等）、局域网预览服务（`tools/preview/`）、
-> Android 壳 App（`apps/android/`、`tools/android/`）、真机 E2E（`tools/android/shell_e2e.py`）。不改玩法规则与数值；桌面网页版布局不变。
->
+> 浏览器与 Android 壳默认跟随屏幕方向。地图铺满可见窗口，图鉴、菜单与待办悬浮在地图上方。发布和恢复按[发布闸门](preview-gate.md)执行。
+> 下文真机记录来自早期横屏壳，不能代替新版本的设备验证。
+
 > 素材边界：物种精灵图来自开源 / 社区素材（见 README「已知限制」与 `ASSETS-LICENSE.md`），**预览只在公司内网 / VPN 内提供，不要把端口映射到公网**，
 > APK 也只在内网下载页分发，不上架、不外发。
 
@@ -14,9 +12,9 @@
 ## 1. 总览
 
 ```
-手机（横屏）
+手机（横竖屏）
  └─ 宝可梦文明.apk  com.luobata.pokeciv（apps/android，Kotlin WebView 壳）
-     ├─ 锁定横屏 sensorLandscape · 沉浸式全屏 · 常亮 · 返回键 / 侧滑由壳接管
+     ├─ 默认跟随系统方向 · 沉浸式全屏 · 常亮 · 返回键 / 侧滑由壳接管
      ├─ 连不上服务器 → 原生错误页「连不上游戏服务器」（重试 / 设置地址）；断网 → 原生横幅
      └─ WebView 加载 https://<开发机IP>:8861/?client=android
             │  （App 内置预览 CA，只信任这台机器的地址）
@@ -25,7 +23,7 @@
      ├─ http :8860 / https :8861 → 生产构建（vite build）的静态文件
      ├─ /api/*  同进程的多人权威服务（server/server.ts），联机与页面同源
      ├─ /app    APK 下载页，/app/PokemonCiv.apk，/ca.crt，/healthz
-     └─ pokemon-civ-preview-update.timer：每 2 分钟跟随分支，构建成功后原子切换
+     └─ pokemon-civ-preview-update.timer：校验远端批准版本、QA 和回退包后切换
 ```
 
 ## 2. 网页里的手机层（客户端结构）
@@ -39,27 +37,26 @@
 | 壳 App（UA 含 `PokemonCivShell/<版本>`，或 `?client=android`） | 手机布局 + `client-shell` |
 | `?layout=phone` / `?layout=desktop` | 强制手机 / 桌面布局（调试用） |
 | 触屏（`pointer: coarse`）且视口短边 ≤ 600px | 手机布局（手机浏览器直接打开也能玩） |
-| 其他（桌面、带鼠标的小窗口、平板） | **桌面布局，完全不变** |
+| 宽度不超过 860px 的竖窗 | 手机布局 |
+| 其他 | 桌面布局 |
 
-启用时给 `<html>` 加 `layout-phone`（壳内另加 `client-shell`）。`src/mobile.css` 在样式表最后加载，**每条规则都以 `html.layout-phone` 开头**，
-桌面页面匹配不到任何一条；手机层的 DOM（抽屉把手、地图按钮、游戏内页面、菜单入口）也只在手机模式下插入。
-验证：同一种子 1280×800 桌面截图与改动前逐像素一致（差异 0 像素）；`tests/browser/mobile-client.spec.ts` 的桌面用例断言没有手机类名、启动器仍是 10 个入口、手册链接仍是新标签页。
+窗口调整或旋转会重新计算布局，保留镜头中心和当前选择。手机模式使用 layout-phone 类。field.css 最后加载，统一桌面与手机地图边界。
 
 ### 2.2 文件与分层
 
 | 文件 | 负责 |
 |---|---|
 | `src/browser/shell/client.ts` | 模式判定；抽屉、地图按钮、游戏内页面、菜单入口；返回键桥 `window.PokemonCivShell`；自动存档与「继续上局」；长按结束回合；联机页的 `installPageClient()` |
-| `src/mobile.css` | 横屏手机布局（一行 HUD、全屏地图、滑出抽屉、浮动按钮、全屏页面、触控尺寸） |
+| `src/mobile.css` | 手机触控、抽屉和游戏内页面，配合 src/field.css 布局 |
 | `src/browser/shell/input.ts` | 地图双指捏合缩放（以两指中点为锚点，同时平移）；触屏点按容差 8px；长按（`contextmenu`）后的抬手不再算点击 |
 | `src/browser/main.ts` | 给手机层的钩子：选中对象、操作模式、缩放、居中、存读档、只读 `probe`（E2E 用于瞄准真实点击） |
 | `src/browser/screens.ts` | `ScreenId` 增加 `guide / multiplayer / settings / legend`（只在手机模式下存在） |
 | `src/guide/main.ts` + `src/guide.css` | `guide.html?embed=1`：嵌入游戏时隐藏「返回游戏」链接，两栏、目录项 40px 高 |
 | `src/browser/multiplayer.ts` + `src/multiplayer.css` | 联机大厅的手机布局、「← 返回单机游戏」、API 默认同源（非回环地址时） |
 
-### 2.3 横屏手机布局与触控
+### 2.3 手机布局与触控
 
-* **HUD 一行 44px**：轮次、金币、科研、维护、精灵球；系统入口只显示图标（每个 40×40），放不下时横向滚动，「菜单」固定在最右。
+* 左上显示轮次与资源，右上图鉴进入研究、规章、胜利等页面。点背包图标的「菜单」管理存档。
 * **地图铺满全屏**：单指拖动平移，**双指捏合缩放**，左下角浮动按钮「居中 / 放大 / 缩小」（44px 圆钮）；桌面的地图工具栏隐藏（开关移到「设置」）。
 * **上下文抽屉（原右侧侧边栏）**：改为从右侧滑出的面板（宽 `min(400px, 46vw)`），左缘有「详情 / 收起」把手。
   选中城市 / 单位 / 地块时自动滑出，并把选中对象平移到抽屉左侧的可见区域；进入攻击 / 移动 / 设施区选点等模式时自动收起，方便点地图；取消选择时收起。
@@ -67,13 +64,13 @@
 * **结束回合**：点「下一回合」照旧先带你去待办；**长按 0.6 秒直接结束回合**（触屏没有 Shift+点击，提示条显示「长按：跳过待办，直接结束回合」）。
 * **文案**：选中提示里的「右键」在手机上显示为「长按」（长按远处格子 = 设置多回合前往路标，与桌面右键相同）。
 * **开局目标**默认折叠成左上角小标签；吐司、通知位于 HUD 下方；所有全屏页面铺满屏幕，关闭钮 44px，内容区可滚动。
-* 手机浏览器竖屏打开时显示「请横屏游玩」（壳 App 锁定横屏，不会出现）。
+* 竖屏把详情卡移到地图下半部。可点「收起」返回大地图。普通页、战斗和胜负页允许旋转。
 
 ### 2.4 自动存档与「继续上局」
 
 游戏存档原本只有手动「保存」（`localStorage`）。App 可能随时在后台被系统回收，所以手机 / 壳模式下：
 页面进入后台（`visibilitychange` / `pagehide`）和每次结束回合后，把当前对局写到 `pokemon-civilization-autosave`；
-下次打开时底部弹出「发现上次未完成的对局（第 N 轮）· 继续上局 / 开始新局」。手动存档槽位不受影响。
+下次打开时弹出「发现上次未完成的对局（第 N 轮）· 继续上局 / 开始新局」。手动存档槽位不受影响。
 壳的「清除网页缓存」只清 HTTP 缓存，不清 `localStorage`。
 
 ### 2.5 返回键桥
@@ -114,30 +111,15 @@
 | APK 下载页 | `http://<开发机IP>:8860/app`（用 http，手机浏览器不需要先装证书就能下载） |
 | 其他 | `/app/PokemonCiv.apk`、`/app/PokemonCiv.json`（版本、构建时间、提交、默认地址、APK 与签名证书 SHA-256）、`/ca.crt`、`/healthz` |
 | 多人 | `/api/*` 由同一进程的 `server/server.ts` 处理（与页面同源），房间存档在 `~/.local/share/pokemon-civ-preview/saves` |
-| 代码 | 独立 worktree `~/luobata/pokemon-civilazation-preview`（detached），跟随 `PREVIEW_BRANCH` |
-| 构建 | `npm ci`（仅锁文件变化时）→ `vite build` 到新目录 → 原子切换 `www/current`；构建失败继续服务旧版本；保留最近 3 份 |
-| 证书 | 独立的「Pokemon Civ Preview CA」，**名称约束**只能为这台机器的局域网 / VPN IP、`127.0.0.1`、`localhost` 签证书；`ca.key` 权限 600，不进仓库 |
-| 配置 / 单元 | `~/.config/pokemon-civ-preview/env`；`pokemon-civ-preview.service` + `pokemon-civ-preview-update.{service,timer}`（systemd --user） |
-
-```sh
-tools/preview/install.sh                                  # 幂等：端口检查、worktree、证书、首次构建、单元
-PREVIEW_BRANCH=main tools/preview/install.sh              # 改为跟随 main（本分支合入后执行）
-loginctl enable-linger "$USER"                            # 一次：不登录也开机自启
-systemctl --user status pokemon-civ-preview               # 状态与当前提交
-journalctl --user -u pokemon-civ-preview-update -f        # 自动更新记录
-systemctl --user start pokemon-civ-preview-update         # 立即检查更新
-curl -s http://127.0.0.1:8860/healthz                     # 当前服务的提交与构建
-systemctl --user disable --now pokemon-civ-preview pokemon-civ-preview-update.timer   # 停用
-```
-
-当前（PR 未合入）预览跟随 `feat/android-landscape-client`；合入后用上面的命令改回 `main`。worktree 有人改过文件时拒绝更新，不会覆盖。
+| 代码 | 定时器只用独立检出查询指定的远端分支 |
+| 构建 | 可信构建机离线打包，按[发布闸门](preview-gate.md)核准并备份前后端 |
 
 ## 5. Android 壳 App（`apps/android/`）
 
 | 能力 | 实现 |
 |---|---|
 | 包名 / 名称 / 图标 | `com.luobata.pokeciv`「宝可梦文明」；原创自适应图标（六角地块上的城堡、旗帜、河流与叶子，游戏配色），矢量绘制，无官方标志与角色；预览图 `apps/android/icon/icon-512.png` |
-| 横屏 | `screenOrientation="sensorLandscape"`（左右横屏都行）；设置页可改为跟随系统 |
+| 方向 | 默认跟随系统，设置页可手动锁定横屏 |
 | 全屏 | 沉浸式隐藏状态栏 / 导航栏，侧滑临时唤出后自动隐藏；挖孔区留黑边 |
 | 常亮 | `FLAG_KEEP_SCREEN_ON` |
 | 返回 / 侧滑 | `enableOnBackInvokedCallback` + 始终启用的 `OnBackPressedCallback` → `PokemonCivShell.onBack()`（§2.5）；1.2 秒无应答或页面未加载 → 「退出游戏？」 |
@@ -168,8 +150,8 @@ SHELL_URL=https://<VPN-IP>:8861/?client=android tools/android/build.sh   # 换�
    Chrome 提示「无法安全地下载文件」→「保留」；「文件可能有害」→「仍然下载」（内网 http 下载 APK 的正常提示）。
 2. 下载完成点「打开」（或通知栏 / Chrome「下载内容」里的 APK）。
 3. 首次安装提示不允许未知来源 →「设置」→ 打开「允许来自此来源的应用」→ 返回 →「安装」。Play 保护提示时点「更多详情」→「仍然安装」。
-4. 打开「宝可梦文明」：横屏全屏，直接进入游戏（不需要装证书）。VPN 用户首次会看到「连不上游戏服务器」：点「设置地址」，填 `https://<VPN-IP>:8861/?client=android`，「保存并重新加载」。
-5. **网页内容更新**：预览服务跟随分支自动构建，App 下次打开（或游戏「设置」→「重新加载游戏」）即是新版本，无需重装。
+4. 打开「宝可梦文明」：全屏进入游戏（不需要装证书）。VPN 用户首次会看到「连不上游戏服务器」：点「设置地址」，填 `https://<VPN-IP>:8861/?client=android`，「保存并重新加载」。
+5. **网页内容更新**：预览服务通过审核后按整包更新，App 下次打开（或游戏「设置」→「重新加载游戏」）即是新版本，无需重装。
 6. **壳 App 更新**（只有原生部分变化时才需要）：重新从下载页下载安装即可覆盖（签名固定），对局自动存档保留。
 
 ## 7. 真机 E2E（`tools/android/shell_e2e.py`）

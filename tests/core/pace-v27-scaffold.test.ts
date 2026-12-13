@@ -19,7 +19,7 @@ test('v27 envelope: schema 22, rules pace-v27, single stock baseline GAME_CONTEN
   expect(gameVersions({ gameplayVersion: 27 })).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
   expect(isGameplayVersion(27)).toBe(true);
   expect(isGameplayVersion(26)).toBe(false);
-  expect(LATEST_GAMEPLAY_VERSION).toBe(27);
+  expect(LATEST_GAMEPLAY_VERSION).toBe(29);
   expect(contentFor({ expansionVersion: 1, gameplayVersion: 27 })).toBe(GAME_CONTENT);
   expect(GAME_CONTENT.version).toBe('pace-v27');
   expect(STOCK_CONTENTS).toEqual([GAME_CONTENT]);
