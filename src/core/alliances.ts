@@ -88,7 +88,7 @@ export function applyRelationAction(state: CivilizationHost, actorId: number, ac
 
 export function resolveRelationRound(state: CivilizationHost, content: CivilizationContent, events: EventPayload[]): void {
   const civilizationState = civilization(state)!;
-  const ignoreEliminated = (state.setup.gameplayVersion ?? 0) >= 29;
+  const ignoreEliminated = Boolean(state.setup.eliminationCleanup);
   for (const [key, relation] of Object.entries(civilizationState.relations)) {
     const [a, b] = key.split(':').map(Number);
     if (ignoreEliminated && (state.players[a]?.eliminated || state.players[b]?.eliminated)) continue;

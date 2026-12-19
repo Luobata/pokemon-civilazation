@@ -98,7 +98,7 @@ export function goldSinkQuote(state: GameState, actorId: number, action: GoldSin
     const city = state.cities[action.cityId];
     if (!city || city.ownerId !== actorId || city.capturedAtRound === state.round) return fail('city-unavailable');
     if (ledger.rushedAt[city.id] === state.round) return fail('rushed');
-    const isEliminated = (state.setup.gameplayVersion ?? 0) >= 29 ? (id: number) => Boolean(state.players[id]?.eliminated) : undefined;
+    const isEliminated = state.setup.eliminationCleanup ? (id: number) => Boolean(state.players[id]?.eliminated) : undefined;
     return priced(rushGold(city.queue[0], content, player, playerPolicyEffects(state, actorId).trainingDiscountPercent, atWarWith(state.diplomacy, actorId, isEliminated), stateProjectsDone(state, actorId)));
   }
   const unit = state.units[action.unitId];
@@ -194,7 +194,7 @@ export function viewGoldSinkQuote(view: PlayerView, action: GoldSinkAction, cont
     const city = view.economy.cities.find(item => item.id === action.cityId);
     if (!city || city.capturedAtRound === view.round) return fail('city-unavailable');
     if (sinks.rushedCityIds.includes(city.id)) return fail('rushed');
-    const isEliminated = (view.gameplayVersion ?? 0) >= 29 ? (id: number) => Boolean(view.civilizations.find(civ => civ.id === id)?.eliminated) : undefined;
+    const isEliminated = view.eliminationCleanup ? (id: number) => Boolean(view.civilizations.find(civ => civ.id === id)?.eliminated) : undefined;
     return priced(rushGold(city.queue[0], content, player, viewPolicyEffects(view).trainingDiscountPercent, atWarWith(view.diplomacy, view.playerId, isEliminated), viewProjectsDone(view)));
   }
   if (action.type === 'RushRecovery') {

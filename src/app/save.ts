@@ -38,7 +38,7 @@ export function deserializeSave(text: string, content?: Content, observer?: Repl
   if (!Array.isArray(save.log.commands) || !Number.isSafeInteger(state.commandSeq) || state.commandSeq < 0 || state.commandSeq > save.log.commands.length
     || canonicalSerialize(state.setup) !== canonicalSerialize(save.log.setup)) throw new Error('存档状态与命令日志不匹配。');
   if (state.setup.expansionVersion !== 1 || state.expansion?.version !== 1 || save.log.commands.length > 100_000) throw new Error('扩展规则版本或日志大小无效。');
-  let verified = createGame(save.log.setup, activeContent);
+  let verified = createGame(save.log.setup, activeContent, { replay: true });
   observer?.onStart?.(verified, activeContent);
   const limit = state.commandSeq;
   for (let i = 0; i < limit; i++) {

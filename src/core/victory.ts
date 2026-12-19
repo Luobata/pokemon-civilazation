@@ -28,12 +28,13 @@ export function finishGame(state: GameState, kind: GameOutcome['kind'], winners?
   return [{ type: 'GameEnded', outcome: clonePlain(state.outcome) }];
 }
 /**
- * W1 (v29+): end residual wars, alliances, trades and pending proposals involving an eliminated civilization.
+ * W1 (v29+ new games, gated by `setup.eliminationCleanup`): end residual wars, alliances, trades and pending proposals
+ * involving an eliminated civilization. Legacy pre-W1 saves lack the flag so replay remains byte-identical.
  * Hook point (module-plan §3.5): W6 extends this cleanup (for v30+) to revoke pending call-to-arms requests
  * and refund escrowed peace reparations.
  */
 export function cleanupEliminatedDiplomacy(state: GameState, playerId: number): void {
-  if ((state.setup.gameplayVersion ?? 0) < 29) {
+  if (!state.setup.eliminationCleanup) {
     for (const pair of state.diplomacy) if (pair.a === playerId || pair.b === playerId) pair.proposal = null;
     return;
   }

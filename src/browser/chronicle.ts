@@ -302,7 +302,7 @@ export class ChronicleLog {
   rebuildFromLog(log: CommandLog, through = log.commands.length, content: Content = contentFor(log.setup)): { metCivs: Set<number> } {
     const limit = Math.max(0, Math.min(through, log.commands.length));
     const observer = this.createReplayObserver();
-    let state = createGame(log.setup, content);
+    let state = createGame(log.setup, content, { replay: true });
     observer.onStart?.(state, content);
     for (let i = 0; i < limit; i += 1) {
       const command = log.commands[i]!;
