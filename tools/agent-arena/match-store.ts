@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { watch } from 'node:fs';
-import { appendFile, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, appendFile, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import path from 'node:path';
 import { deserializeSave, serializeSave } from '../../src/app/save.ts';
 import type { SaveFile } from '../../src/app/save.ts';
@@ -29,8 +30,13 @@ import type {
   DecisionLogEntry,
   MatchConfigInput,
   MatchMeta,
+  MatchStatusResult,
   MatchSummary,
+  MatchSummaryResult,
   MilestoneEntry,
+  ProjectedMatchMeta,
+  ProjectedMatchSummary,
+  PublicSeatInfo,
   SeatSpec,
   SeatSummaryStats,
   SeatTokensFile,
@@ -50,8 +56,57 @@ const SUMMARY_FILE = 'summary.json';
 const DECISIONS_DIR = 'decisions';
 const EVENTS_DIR = 'events';
 const MAX_AI_BURST_STEPS = 4_000;
+const MAX_AI_ONLY_BURST_STEPS = 20_000;
+const MAX_AI_STEPS_PER_TURN = 200;
 const LOCK_STALE_MS = 30_000;
+const LOCK_EMPTY_STALE_MS = 5_000;
 const LOCK_WAIT_MS = 15_000;
+
+export class ArenaError extends Error {
+  readonly code: string;
+  readonly statusCode: number;
+
+  constructor(code: string, message: string, statusCode = 400, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'ArenaError';
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+export function isArenaError(error: unknown): error is ArenaError {
+  return error instanceof ArenaError;
+}
+
+const matchChangeListeners = new Map<string, Set<() => void>>();
+
+function subscribeMatchChange(dir: string, listener: () => void): () => void {
+  const key = path.resolve(dir);
+  let set = matchChangeListeners.get(key);
+  if (!set) {
+    set = new Set();
+    matchChangeListeners.set(key, set);
+  }
+  set.add(listener);
+  return () => {
+    const current = matchChangeListeners.get(key);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) matchChangeListeners.delete(key);
+  };
+}
+
+function emitMatchChange(dir: string): void {
+  const set = matchChangeListeners.get(path.resolve(dir));
+  if (!set) return;
+  for (const listener of [...set]) {
+    try {
+      listener();
+    } catch {
+      /* listener errors must not break writer */
+    }
+  }
+}
 
 const REJECTION_HINTS: Record<string, string> = {
   'invalid-command': '动作 JSON 字段、类型或前置条件不合法，请直接从 state 的 legalActions 挑选合法动作。',
@@ -75,7 +130,13 @@ const REJECTION_HINTS: Record<string, string> = {
   'capture-rival': '劲敌的宝可梦不能捕捉，请改为攻击或发起决斗。',
   'evolution-unavailable': '经验、金币、时代、地形或特训法条件未满足，或应改用进化石。',
   'diplomacy-unavailable': '外交冷却未结束、当前状态不支持该外交操作或已结盟（需先解散/背叛同盟）。',
+  'invalid-team': '决斗/挑战阵容数量与要求不符（或劲敌部分成员尚在迷雾中），请重新确认可见阵容。',
+  'rival-unavailable': '当前劲敌不可挑战（可能已离开或部分劲敌成员仍在迷雾中未发现）。',
+  'duel-cooldown': '本回合已与劲敌决斗过一次，请下回合再战。',
+  'unit-not-local': '参战宝可梦须在劲敌 2 格内（且至少 1 只相邻），或在劲敌临近的己方城市 2 格内。',
   'match-paused': '对局当前已暂停，等待主持人执行 resume 后继续。',
+  busy: '对局目录正被其他进程占用，请稍后重试。',
+  unauthorized: '认证令牌缺失或无效，请检查 --token 或 Authorization Bearer 头。',
 };
 
 export function hintForCode(code: string): string {
@@ -86,8 +147,17 @@ function sha256(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
-function randomToken(): string {
+export function randomToken(): string {
   return randomBytes(32).toString('hex');
+}
+
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function sameToken(expected: string, supplied: string): boolean {
@@ -112,30 +182,41 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-async function withMatchLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+async function withMatchLock<T>(dir: string, fn: () => Promise<T>, options: { waitMs?: number } = {}): Promise<T> {
   const lockPath = path.join(dir, LOCK_FILE);
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const waitMs = Math.max(0, options.waitMs ?? LOCK_WAIT_MS);
+  const deadline = Date.now() + waitMs;
+  const host = hostname();
   let handle: Awaited<ReturnType<typeof open>> | null = null;
   let attempt = 0;
 
   while (!handle) {
     try {
       handle = await open(lockPath, 'wx', 0o600);
-      await handle.writeFile(JSON.stringify({ pid: process.pid, ts: Date.now() }), 'utf8');
+      await handle.writeFile(JSON.stringify({ pid: process.pid, hostname: host, ts: Date.now() }), 'utf8');
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'EEXIST') throw error;
       try {
         const info = await stat(lockPath);
         const raw = await readFile(lockPath, 'utf8').catch(() => '');
-        let stale = Date.now() - info.mtimeMs > LOCK_STALE_MS;
-        if (!stale && raw) {
+        const ageMs = Date.now() - info.mtimeMs;
+        let stale = false;
+        if (raw.trim()) {
           try {
-            const parsed = JSON.parse(raw) as { pid?: number };
-            if (typeof parsed.pid === 'number' && !isPidAlive(parsed.pid)) stale = true;
+            const parsed = JSON.parse(raw) as { pid?: number; hostname?: string };
+            const sameHost = !parsed.hostname || parsed.hostname === host;
+            if (sameHost && typeof parsed.pid === 'number') {
+              // On this host, never steal a lock while its holder PID is still alive.
+              stale = !isPidAlive(parsed.pid);
+            } else {
+              stale = ageMs > LOCK_STALE_MS;
+            }
           } catch {
-            /* ignore malformed lock while another process writes it */
+            stale = ageMs > LOCK_STALE_MS;
           }
+        } else {
+          stale = ageMs > LOCK_EMPTY_STALE_MS;
         }
         if (stale) {
           await rm(lockPath, { force: true });
@@ -144,7 +225,14 @@ async function withMatchLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
       } catch {
         /* lock vanished concurrently */
       }
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for match lock at ${lockPath}.`, { cause: error });
+      if (Date.now() >= deadline) {
+        throw new ArenaError(
+          'busy',
+          `对局目录当前正被其他进程占用，等待锁超时（${waitMs}ms），请稍后重试。`,
+          503,
+          { cause: error },
+        );
+      }
       attempt++;
       const delay = Math.min(100, 12 + attempt * 8);
       await new Promise<void>(resolve => setTimeout(resolve, delay));
@@ -294,24 +382,137 @@ export function formatEventLine(payload: EventPayload | VisibleEvent['payload'])
   }
 }
 
-function extractMilestones(round: number, events: readonly GameEvent[]): MilestoneEntry[] {
-  const IMPORTANT = new Set([
-    'CityFounded', 'DiplomacyChanged', 'FaithFounded', 'CityConverted',
-    'AllianceChanged', 'SanctuaryEstablished', 'GuardianChallenged',
-    'GymChallenged', 'EliteFourChallenged', 'ChampionshipResolved',
-    'VictoryWatchAlarm', 'CivilizationEliminated', 'GameEnded',
-  ]);
+const IMPORTANT_MILESTONE_TYPES = new Set([
+  'CityFounded', 'DiplomacyChanged', 'FaithFounded', 'CityConverted',
+  'AllianceChanged', 'SanctuaryEstablished', 'GuardianChallenged',
+  'GymChallenged', 'EliteFourChallenged', 'ChampionshipResolved',
+  'VictoryWatchAlarm', 'CivilizationEliminated', 'GameEnded',
+]);
+
+function isMilestonePayload(p: EventPayload | VisibleEvent['payload']): boolean {
+  if (IMPORTANT_MILESTONE_TYPES.has(p.type)) return true;
+  return p.type === 'BattleResolved' && (p.capturedCity || p.knockedDownUnitIds.length > 0);
+}
+
+function extractMilestones(round: number, events: readonly (GameEvent | VisibleEvent)[]): MilestoneEntry[] {
   const out: MilestoneEntry[] = [];
   for (const ev of events) {
     const p = ev.payload;
-    const isImportantBattle = p.type === 'BattleResolved' && (p.capturedCity || p.knockedDownUnitIds.length > 0);
-    if (!IMPORTANT.has(p.type) && !isImportantBattle) continue;
+    if (!isMilestonePayload(p)) continue;
     const summary = formatEventLine(p);
     if (!summary) continue;
     const actorId = 'playerId' in p && typeof p.playerId === 'number' ? p.playerId : null;
     out.push({ round, seq: ev.seq, type: p.type, actorId, summary });
   }
   return out;
+}
+
+function filterActiveMilestones(entries: readonly MilestoneEntry[]): MilestoneEntry[] {
+  let lastExtendedIdx = -1;
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i]!.type === 'ArenaRoundCapExtended') lastExtendedIdx = i;
+  }
+  if (lastExtendedIdx < 0) return [...entries];
+  return entries.filter((entry, idx) => !(entry.type === 'ArenaRoundCapSettled' && idx < lastExtendedIdx));
+}
+
+type StoredSeatEvent = {
+  seq: number;
+  round: number;
+  text: string;
+  type?: string;
+  actorId?: number | null;
+  milestone?: boolean;
+};
+
+type PendingLogs = {
+  decisions: Map<number, DecisionLogEntry[]>;
+  seatEvents: Map<number, StoredSeatEvent[]>;
+  milestones: MilestoneEntry[];
+  timeline: TimelineEntry[];
+};
+
+function createPendingLogs(): PendingLogs {
+  return {
+    decisions: new Map(),
+    seatEvents: new Map(),
+    milestones: [],
+    timeline: [],
+  };
+}
+
+function pushDecision(logs: PendingLogs, seatId: number, entry: DecisionLogEntry): void {
+  let bucket = logs.decisions.get(seatId);
+  if (!bucket) {
+    bucket = [];
+    logs.decisions.set(seatId, bucket);
+  }
+  bucket.push(entry);
+}
+
+function pushProjectedSeatEvents(
+  logs: PendingLogs,
+  meta: MatchMeta,
+  before: GameState,
+  after: GameState,
+  events: readonly GameEvent[],
+  content: Content,
+): void {
+  if (!events.length) return;
+  for (const seat of meta.seats) {
+    if (seat.controller !== 'agent') continue;
+    const projected = projectEvents(before, after, events, seat.seatId, content);
+    if (!projected.length) continue;
+    let bucket = logs.seatEvents.get(seat.seatId);
+    if (!bucket) {
+      bucket = [];
+      logs.seatEvents.set(seat.seatId, bucket);
+    }
+    for (const ev of projected) {
+      const text = formatEventLine(ev.payload);
+      if (!text) continue;
+      const actorId = 'playerId' in ev.payload && typeof ev.payload.playerId === 'number' ? ev.payload.playerId : null;
+      bucket.push({
+        seq: ev.seq,
+        round: before.round,
+        text,
+        type: ev.payload.type,
+        actorId,
+        milestone: isMilestonePayload(ev.payload),
+      });
+    }
+  }
+}
+
+function pushPublicArenaMilestone(logs: PendingLogs, meta: MatchMeta, entry: MilestoneEntry): void {
+  logs.milestones.push(entry);
+  for (const seat of meta.seats) {
+    if (seat.controller !== 'agent') continue;
+    let bucket = logs.seatEvents.get(seat.seatId);
+    if (!bucket) {
+      bucket = [];
+      logs.seatEvents.set(seat.seatId, bucket);
+    }
+    bucket.push({
+      seq: entry.seq,
+      round: entry.round,
+      text: entry.summary,
+      type: entry.type,
+      actorId: entry.actorId,
+      milestone: true,
+    });
+  }
+}
+
+async function flushPendingLogs(dir: string, logs: PendingLogs): Promise<void> {
+  for (const [seatId, entries] of logs.decisions) {
+    await appendJsonLines(path.join(dir, DECISIONS_DIR, `seat-${seatId}.jsonl`), entries);
+  }
+  for (const [seatId, entries] of logs.seatEvents) {
+    await appendJsonLines(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`), entries);
+  }
+  await appendJsonLines(path.join(dir, MILESTONES_FILE), logs.milestones);
+  await appendJsonLines(path.join(dir, TIMELINE_FILE), logs.timeline);
 }
 
 function summarizeAiAction(personality: string, action: Command['action']): string {
@@ -383,17 +584,94 @@ async function readMetaUnlocked(dir: string): Promise<MatchMeta> {
   return JSON.parse(await readFile(path.join(dir, META_FILE), 'utf8')) as MatchMeta;
 }
 
+export async function readMatchMeta(dir: string): Promise<MatchMeta> {
+  return readMetaUnlocked(dir);
+}
+
 export async function readTokens(dir: string): Promise<SeatTokensFile> {
   return JSON.parse(await readFile(path.join(dir, TOKENS_FILE), 'utf8')) as SeatTokensFile;
 }
 
+async function readTokensIfExists(dir: string): Promise<SeatTokensFile | null> {
+  try {
+    return await readTokens(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 export async function verifySeatToken(dir: string, seatId: number, suppliedToken: string | undefined): Promise<void> {
-  if (!suppliedToken) return;
-  const tokens = await readTokens(dir);
+  const tokens = await readTokensIfExists(dir);
+  if (!tokens) return;
+  if (!suppliedToken) {
+    throw new ArenaError(
+      'unauthorized',
+      `缺少座位 ${seatId} 的认证令牌（--token）。本地与 HTTP 模式均须使用主持人分配的座位令牌。`,
+      401,
+    );
+  }
   const expected = tokens.seats[seatId];
   if (!expected || !sameToken(expected, suppliedToken)) {
-    throw new Error(`Invalid seat token for seat ${seatId}.`);
+    throw new ArenaError('unauthorized', `座位 ${seatId} 的令牌无效。`, 401);
   }
+}
+
+type AccessScope =
+  | { kind: 'admin' }
+  | { kind: 'seat'; seatId: number }
+  | { kind: 'public_finished' };
+
+async function resolveAccessScope(
+  dir: string,
+  options: { token?: string; seatId?: number; serverAdminToken?: string; allowPublicIfFinished?: boolean } = {},
+): Promise<{ scope: AccessScope; meta: MatchMeta }> {
+  const meta = await readMetaUnlocked(dir);
+  const tokens = await readTokensIfExists(dir);
+  if (!tokens) return { scope: { kind: 'admin' }, meta };
+
+  if (options.token) {
+    if (
+      (options.serverAdminToken && sameToken(options.serverAdminToken, options.token))
+      || sameToken(tokens.adminToken, options.token)
+    ) {
+      return { scope: { kind: 'admin' }, meta };
+    }
+    for (const [seatKey, expected] of Object.entries(tokens.seats)) {
+      if (sameToken(expected, options.token)) {
+        const matchedSeatId = Number(seatKey);
+        if (options.seatId !== undefined && options.seatId !== matchedSeatId) {
+          throw new ArenaError('unauthorized', `提供的令牌与座位 ${options.seatId} 不匹配。`, 401);
+        }
+        return { scope: { kind: 'seat', seatId: matchedSeatId }, meta };
+      }
+    }
+    throw new ArenaError('unauthorized', '提供的认证令牌无效。', 401);
+  }
+
+  if (options.allowPublicIfFinished && meta.status === 'finished') {
+    return { scope: { kind: 'public_finished' }, meta };
+  }
+  throw new ArenaError(
+    'unauthorized',
+    '对局进行中查看 status/summary 必须提供有效令牌（管理员令牌查看全量，座位令牌仅看本座位迷雾投影）；对局结束后将公开全量摘要。',
+    401,
+  );
+}
+
+async function emitTurnSignal(dir: string, meta: MatchMeta): Promise<void> {
+  await atomicWrite(
+    path.join(dir, SIGNAL_FILE),
+    JSON.stringify({
+      seq: meta.commandSeq,
+      round: meta.round,
+      activePlayerId: meta.activePlayerId,
+      status: meta.status,
+      eliminatedSeatIds: meta.eliminatedSeatIds ?? [],
+      updatedAt: meta.updatedAt,
+    }),
+  );
+  emitMatchChange(dir);
 }
 
 async function persistCoreState(
@@ -409,45 +687,116 @@ async function persistCoreState(
   meta.commandSeq = state.commandSeq;
   meta.round = state.round;
   meta.activePlayerId = state.activePlayerId;
+  meta.eliminatedSeatIds = Object.values(state.players)
+    .filter(p => p.eliminated)
+    .map(p => p.id)
+    .sort((a, b) => a - b);
   meta.updatedAt = new Date().toISOString();
   await atomicWrite(path.join(dir, SAVE_FILE), saveText);
   await atomicWrite(path.join(dir, META_FILE), JSON.stringify(meta, null, 2));
-  await atomicWrite(
-    path.join(dir, SIGNAL_FILE),
-    JSON.stringify({
-      seq: meta.commandSeq,
-      round: meta.round,
-      activePlayerId: meta.activePlayerId,
-      status: meta.status,
-      updatedAt: meta.updatedAt,
-    }),
-  );
 }
 
-async function appendProjectedSeatEvents(
+function projectMetaForSeat(meta: MatchMeta, fullSummary: MatchSummary, viewerSeatId: number): ProjectedMatchMeta {
+  const summaryBySeat = new Map(fullSummary.seats.map(s => [s.seatId, s]));
+  const seats: PublicSeatInfo[] = meta.seats.map(seat => {
+    const sum = summaryBySeat.get(seat.seatId);
+    const eliminated = meta.eliminatedSeatIds
+      ? meta.eliminatedSeatIds.includes(seat.seatId)
+      : Boolean(sum?.eliminated);
+    return {
+      seatId: seat.seatId,
+      name: seat.name,
+      controller: seat.controller,
+      leaderId: sum?.leaderId ?? seat.leaderId ?? null,
+      eliminated,
+      ...(seat.seatId === viewerSeatId && seat.controller === 'agent'
+        ? { style: seat.style, starterId: seat.starterId }
+        : {}),
+    };
+  });
+  return {
+    schemaVersion: meta.schemaVersion,
+    matchId: meta.matchId,
+    mode: meta.mode,
+    status: meta.status,
+    createdAt: meta.createdAt,
+    updatedAt: meta.updatedAt,
+    seed: meta.seed,
+    width: meta.width,
+    height: meta.height,
+    roundLimit: meta.roundLimit,
+    roundCap: meta.roundCap,
+    gameplayVersion: meta.gameplayVersion,
+    eraProgression: meta.eraProgression,
+    ...(meta.visionOcclusion ? { visionOcclusion: meta.visionOcclusion } : {}),
+    ...(meta.disasters ? { disasters: meta.disasters } : {}),
+    seats,
+    commandSeq: meta.commandSeq,
+    round: meta.round,
+    activePlayerId: meta.activePlayerId,
+    settlement: meta.settlement,
+    pausedAt: meta.pausedAt,
+    pauseReason: meta.pauseReason,
+  };
+}
+
+async function projectSummaryForSeat(
   dir: string,
-  meta: MatchMeta,
-  before: GameState,
-  after: GameState,
-  events: readonly GameEvent[],
-  content: Content,
-): Promise<void> {
-  if (!events.length) return;
-  for (const seat of meta.seats) {
-    if (seat.controller !== 'agent') continue;
-    const projected = projectEvents(before, after, events, seat.seatId, content);
-    const lines = projected.map(ev => formatEventLine(ev.payload)).filter((line): line is string => Boolean(line));
-    if (!lines.length) continue;
-    await appendJsonLines(
-      path.join(dir, EVENTS_DIR, `seat-${seat.seatId}.jsonl`),
-      lines.map(text => ({ seq: after.commandSeq, round: after.round, text })),
-    );
-  }
+  fullSummary: MatchSummary,
+  viewerSeatId: number,
+  eliminatedSeatIds?: readonly number[],
+): Promise<ProjectedMatchSummary> {
+  const rawSeatEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${viewerSeatId}.jsonl`));
+  const seatMilestones = filterActiveMilestones(
+    rawSeatEvents
+      .filter(ev => ev.milestone === true)
+      .map(ev => ({
+        round: ev.round,
+        seq: ev.seq,
+        type: ev.type ?? 'VisibleEvent',
+        actorId: ev.actorId ?? null,
+        summary: ev.text,
+      })),
+  );
+
+  const seats: (SeatSummaryStats | PublicSeatInfo)[] = fullSummary.seats.map(seat => {
+    const eliminated = eliminatedSeatIds ? eliminatedSeatIds.includes(seat.seatId) : seat.eliminated;
+    if (seat.seatId === viewerSeatId) return { ...seat, eliminated };
+    return {
+      seatId: seat.seatId,
+      name: seat.name,
+      controller: seat.controller,
+      leaderId: seat.leaderId,
+      eliminated,
+    };
+  });
+
+  const ownCurve = fullSummary.curves.bySeat[viewerSeatId];
+  return {
+    scope: 'seat',
+    viewerSeatId,
+    matchId: fullSummary.matchId,
+    mode: fullSummary.mode,
+    status: fullSummary.status,
+    generatedAt: fullSummary.generatedAt,
+    setup: fullSummary.setup,
+    result: {
+      ...fullSummary.result,
+      ranking: fullSummary.result.ranking.filter(r => r.playerId === viewerSeatId),
+    },
+    seats,
+    milestones: seatMilestones,
+    curves: {
+      rounds: fullSummary.curves.rounds,
+      bySeat: ownCurve ? { [viewerSeatId]: ownCurve } : {},
+    },
+  };
 }
 
 export async function rebuildSummary(dir: string, state: GameState, meta: MatchMeta, content: Content): Promise<MatchSummary> {
   const timeline = await readJsonLines<TimelineEntry>(path.join(dir, TIMELINE_FILE));
-  const milestones = await readJsonLines<MilestoneEntry>(path.join(dir, MILESTONES_FILE));
+  const rawMilestones = await readJsonLines<MilestoneEntry>(path.join(dir, MILESTONES_FILE));
+  const milestones = filterActiveMilestones(rawMilestones);
 
   const ranking: Score[] = state.outcome?.ranking
     ?? meta.settlement?.ranking
@@ -493,9 +842,12 @@ export async function rebuildSummary(dir: string, state: GameState, meta: MatchM
     });
   }
 
-  // Build deduplicated round curves (keep latest snapshot per round)
+  // Build deduplicated round curves (keep latest snapshot per round; ignore superseded final snapshots while still running)
   const byRound = new Map<number, TimelineEntry>();
-  for (const entry of timeline) byRound.set(entry.round, entry);
+  for (const entry of timeline) {
+    if (entry.phase === 'final' && meta.status !== 'finished' && byRound.has(entry.round)) continue;
+    byRound.set(entry.round, entry);
+  }
   const sortedRounds = [...byRound.keys()].sort((a, b) => a - b);
   const bySeat: MatchSummary['curves']['bySeat'] = {};
   for (const seat of meta.seats) {
@@ -564,34 +916,44 @@ export async function rebuildSummary(dir: string, state: GameState, meta: MatchM
   return summary;
 }
 
-async function advanceAiTurns(
-  dir: string,
+function advanceAiTurns(
   meta: MatchMeta,
   state: GameState,
   content: Content,
   commands: Command[],
   aiMemory: RejectedCitySite[],
-): Promise<{ state: GameState; stepsRun: number }> {
+  logs: PendingLogs,
+): { state: GameState; stepsRun: number } {
   let current = state;
   let stepsRun = 0;
+  let turnSteps = 0;
+  let lastTurnActor = -1;
   const query = { ...RULE_QUERIES, content };
+  const onlyAiAlive = Object.values(current.players).every(p => p.eliminated || p.controller === 'ai');
+  const burstCap = onlyAiAlive ? MAX_AI_ONLY_BURST_STEPS : MAX_AI_BURST_STEPS;
 
   while (
     meta.status === 'running'
     && !current.outcome
     && !meta.settlement
     && current.players[current.activePlayerId]?.controller === 'ai'
-    && stepsRun < MAX_AI_BURST_STEPS
+    && stepsRun < burstCap
   ) {
     const aiId = current.activePlayerId;
+    if (aiId !== lastTurnActor) {
+      lastTurnActor = aiId;
+      turnSteps = 0;
+    }
     const personality = current.players[aiId].personality;
     const view = observe(current, aiId, content);
-    const planned = planNext(view, query, aiMemory);
+    const planned: Command = turnSteps >= MAX_AI_STEPS_PER_TURN
+      ? { actorId: aiId, expectedSeq: current.commandSeq, action: { type: 'EndTurn' } }
+      : planNext(view, query, aiMemory);
     const before = current;
     let appliedCmd = planned;
     let res = step(before, planned, content);
     if (!res.ok) {
-      await appendJsonLines(path.join(dir, DECISIONS_DIR, `seat-${aiId}.jsonl`), [{
+      pushDecision(logs, aiId, {
         seq: before.commandSeq,
         round: before.round,
         seatId: aiId,
@@ -604,7 +966,7 @@ async function advanceAiTurns(
         errorCode: res.reason,
         errorMessage: hintForCode(res.reason),
         events: [],
-      } satisfies DecisionLogEntry]);
+      });
       rememberCityRejection(aiMemory, view, planned, res.reason);
       appliedCmd = { actorId: aiId, expectedSeq: before.commandSeq, action: { type: 'EndTurn' } };
       res = step(before, appliedCmd, content);
@@ -614,9 +976,10 @@ async function advanceAiTurns(
     current = res.state;
     commands.push(appliedCmd);
     stepsRun++;
+    turnSteps++;
 
     const eventLines = res.events.map(e => formatEventLine(e.payload)).filter((line): line is string => Boolean(line));
-    await appendJsonLines(path.join(dir, DECISIONS_DIR, `seat-${aiId}.jsonl`), [{
+    pushDecision(logs, aiId, {
       seq: before.commandSeq,
       round: before.round,
       seatId: aiId,
@@ -629,45 +992,73 @@ async function advanceAiTurns(
       errorCode: null,
       errorMessage: null,
       events: eventLines,
-    } satisfies DecisionLogEntry]);
+    });
 
-    await appendProjectedSeatEvents(dir, meta, before, current, res.events, content);
-    const milestones = extractMilestones(before.round, res.events);
-    await appendJsonLines(path.join(dir, MILESTONES_FILE), milestones);
+    pushProjectedSeatEvents(logs, meta, before, current, res.events, content);
+    logs.milestones.push(...extractMilestones(before.round, res.events));
 
     const roundEnded = res.events.some(e => e.payload.type === 'RoundEnded');
     if (roundEnded) {
-      await appendJsonLines(path.join(dir, TIMELINE_FILE), [buildTimelineSnapshot(current, content, current.outcome ? 'final' : 'round_end')]);
+      logs.timeline.push(buildTimelineSnapshot(current, content, current.outcome ? 'final' : 'round_end'));
     }
     if (current.outcome) {
       meta.status = 'finished';
-      if (!roundEnded) await appendJsonLines(path.join(dir, TIMELINE_FILE), [buildTimelineSnapshot(current, content, 'final')]);
+      if (!roundEnded) logs.timeline.push(buildTimelineSnapshot(current, content, 'final'));
       break;
     }
     if (current.round > meta.roundCap) {
       meta.settlement = computeScoreSettlement(current, content, 'round_cap', meta.roundCap, `达到对战台设定回合上限（第 ${meta.roundCap} 轮），按核心计分规则提前结算。`);
       meta.status = 'finished';
-      await appendJsonLines(path.join(dir, MILESTONES_FILE), [{
+      pushPublicArenaMilestone(logs, meta, {
         round: meta.roundCap,
         seq: current.commandSeq,
         type: 'ArenaRoundCapSettled',
         actorId: null,
         summary: `达到回合上限第 ${meta.roundCap} 轮结算，胜者：文明 ${meta.settlement.winners.join(',')}`,
-      } satisfies MilestoneEntry]);
-      await appendJsonLines(path.join(dir, TIMELINE_FILE), [buildTimelineSnapshot(current, content, 'final')]);
+      });
+      logs.timeline.push(buildTimelineSnapshot(current, content, 'final'));
       break;
     }
+  }
+
+  if (
+    meta.status === 'running'
+    && !current.outcome
+    && !meta.settlement
+    && current.players[current.activePlayerId]?.controller === 'ai'
+    && stepsRun >= burstCap
+  ) {
+    meta.status = 'paused';
+    meta.pausedAt = new Date().toISOString();
+    meta.pauseReason = `内置 AI 连续推进达到单次安全步数上限（${burstCap} 步），已自动暂停，请主持人执行 resume 继续推进或 settle 结算。`;
   }
 
   return { state: current, stepsRun };
 }
 
-export async function createMatch(dir: string, input: MatchConfigInput): Promise<{ meta: MatchMeta; tokens: SeatTokensFile; summary: MatchSummary }> {
+export async function createMatch(
+  dir: string,
+  input: MatchConfigInput,
+  options: { force?: boolean; lockWaitMs?: number } = {},
+): Promise<{ meta: MatchMeta; tokens: SeatTokensFile; summary: MatchSummary }> {
+  const metaPath = path.join(dir, META_FILE);
+  if (!options.force && await fileExists(metaPath)) {
+    throw new ArenaError(
+      'match-exists',
+      `目标目录已存在对局（${metaPath}），拒绝覆盖；CLI 确需重建请显式传入 --force。`,
+      409,
+    );
+  }
   await mkdir(dir, { recursive: true });
-  await mkdir(path.join(dir, DECISIONS_DIR), { recursive: true });
-  await mkdir(path.join(dir, EVENTS_DIR), { recursive: true });
 
   return withMatchLock(dir, async () => {
+    if (!options.force && await fileExists(metaPath)) {
+      throw new ArenaError(
+        'match-exists',
+        `目标目录已存在对局（${metaPath}），拒绝覆盖；CLI 确需重建请显式传入 --force。`,
+        409,
+      );
+    }
     const { setup, roundCap, roundLimit, width, height } = buildGameSetup(input);
     const content = contentFor(setup);
     let state = createGame(setup, content);
@@ -693,6 +1084,7 @@ export async function createMatch(dir: string, input: MatchConfigInput): Promise
       ...(setup.visionOcclusion ? { visionOcclusion: setup.visionOcclusion } : {}),
       ...(setup.disasters ? { disasters: setup.disasters } : {}),
       seats: input.seats.map(seat => ({ ...seat })),
+      eliminatedSeatIds: [],
       saveSha256: '',
       commandSeq: state.commandSeq,
       round: state.round,
@@ -706,6 +1098,8 @@ export async function createMatch(dir: string, input: MatchConfigInput): Promise
       adminToken: randomToken(),
       seats: Object.fromEntries(input.seats.map(s => [s.seatId, randomToken()])),
     };
+    await mkdir(path.join(dir, DECISIONS_DIR), { recursive: true });
+    await mkdir(path.join(dir, EVENTS_DIR), { recursive: true });
     await atomicWrite(path.join(dir, TOKENS_FILE), JSON.stringify(tokens, null, 2), 0o600);
     await atomicWrite(path.join(dir, TIMELINE_FILE), JSON.stringify(buildTimelineSnapshot(state, content, 'start')) + '\n');
     await atomicWrite(path.join(dir, MILESTONES_FILE), '');
@@ -714,12 +1108,15 @@ export async function createMatch(dir: string, input: MatchConfigInput): Promise
       if (seat.controller === 'agent') await atomicWrite(path.join(dir, EVENTS_DIR, `seat-${seat.seatId}.jsonl`), '');
     }
 
-    const aiAdvance = await advanceAiTurns(dir, meta, state, content, commands, aiMemory);
+    const logs = createPendingLogs();
+    const aiAdvance = advanceAiTurns(meta, state, content, commands, aiMemory, logs);
     state = aiAdvance.state;
     await persistCoreState(dir, meta, state, content, commands, aiMemory);
+    await flushPendingLogs(dir, logs);
     const summary = await rebuildSummary(dir, state, meta, content);
+    await emitTurnSignal(dir, meta);
     return { meta, tokens, summary };
-  });
+  }, { waitMs: options.lockWaitMs });
 }
 
 export async function getSeatState(
@@ -732,7 +1129,7 @@ export async function getSeatState(
   if (!meta.seats.some(s => s.seatId === seatId)) throw new Error(`Unknown seatId ${seatId}.`);
   const content = contentFor(save.state.setup);
   const view = observe(save.state, seatId, content);
-  const rawEvents = await readJsonLines<{ seq: number; round: number; text: string }>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
+  const rawEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
   const recent = rawEvents.slice(-(options.recentLimit ?? 15)).map(item => `[R${item.round}] ${item.text}`);
   const packet = buildAgentStatePacket(view, meta, recent, content);
   return { packet, view, meta };
@@ -743,19 +1140,29 @@ export async function getSeatAsciiMap(dir: string, seatId: number, token?: strin
   return renderAsciiMap(view);
 }
 
-export async function getMatchStatus(dir: string): Promise<{ meta: MatchMeta; summary: MatchSummary }> {
-  const [meta, summaryRaw] = await Promise.all([
-    readMetaUnlocked(dir),
-    readFile(path.join(dir, SUMMARY_FILE), 'utf8'),
-  ]);
-  return { meta, summary: JSON.parse(summaryRaw) as MatchSummary };
+export async function getMatchStatus(
+  dir: string,
+  options: { token?: string; seatId?: number; serverAdminToken?: string } = {},
+): Promise<MatchStatusResult> {
+  const { scope, meta } = await resolveAccessScope(dir, { ...options, allowPublicIfFinished: true });
+  const summaryRaw = await readFile(path.join(dir, SUMMARY_FILE), 'utf8');
+  const summary = JSON.parse(summaryRaw) as MatchSummary;
+  if (scope.kind === 'admin' || scope.kind === 'public_finished' || meta.status === 'finished') {
+    return { scope: 'full', meta, summary };
+  }
+  return {
+    scope: 'seat',
+    viewerSeatId: scope.seatId,
+    meta: projectMetaForSeat(meta, summary, scope.seatId),
+    summary: await projectSummaryForSeat(dir, summary, scope.seatId, meta.eliminatedSeatIds),
+  };
 }
 
 export async function submitSeatAction(
   dir: string,
   seatId: number,
   rawAction: unknown,
-  options: { expectedSeq?: number; reason?: string; token?: string; includeState?: boolean } = {},
+  options: { expectedSeq?: number; reason?: string; token?: string; includeState?: boolean; lockWaitMs?: number } = {},
 ): Promise<ActResult> {
   await verifySeatToken(dir, seatId, options.token);
 
@@ -823,7 +1230,8 @@ export async function submitSeatAction(
       .map(e => formatEventLine(e.payload))
       .filter((line): line is string => Boolean(line));
 
-    await appendJsonLines(path.join(dir, DECISIONS_DIR, `seat-${seatId}.jsonl`), [{
+    const logs = createPendingLogs();
+    pushDecision(logs, seatId, {
       seq: before.commandSeq,
       round: before.round,
       seatId,
@@ -836,19 +1244,19 @@ export async function submitSeatAction(
       errorCode: null,
       errorMessage: null,
       events: visibleToActor,
-    } satisfies DecisionLogEntry]);
+    });
 
-    await appendProjectedSeatEvents(dir, meta, before, nextState, stepResult.events, content);
-    await appendJsonLines(path.join(dir, MILESTONES_FILE), extractMilestones(before.round, stepResult.events));
+    pushProjectedSeatEvents(logs, meta, before, nextState, stepResult.events, content);
+    logs.milestones.push(...extractMilestones(before.round, stepResult.events));
 
     const roundEnded = stepResult.events.some(e => e.payload.type === 'RoundEnded');
     if (roundEnded) {
-      await appendJsonLines(path.join(dir, TIMELINE_FILE), [buildTimelineSnapshot(nextState, content, nextState.outcome ? 'final' : 'round_end')]);
+      logs.timeline.push(buildTimelineSnapshot(nextState, content, nextState.outcome ? 'final' : 'round_end'));
     }
 
     if (nextState.outcome) {
       meta.status = 'finished';
-      if (!roundEnded) await appendJsonLines(path.join(dir, TIMELINE_FILE), [buildTimelineSnapshot(nextState, content, 'final')]);
+      if (!roundEnded) logs.timeline.push(buildTimelineSnapshot(nextState, content, 'final'));
     } else if (nextState.round > meta.roundCap) {
       meta.settlement = computeScoreSettlement(
         nextState,
@@ -858,32 +1266,35 @@ export async function submitSeatAction(
         `达到对战台设定回合上限（第 ${meta.roundCap} 轮），按核心计分规则提前结算。`,
       );
       meta.status = 'finished';
-      await appendJsonLines(path.join(dir, MILESTONES_FILE), [{
+      pushPublicArenaMilestone(logs, meta, {
         round: meta.roundCap,
         seq: nextState.commandSeq,
         type: 'ArenaRoundCapSettled',
         actorId: null,
         summary: `达到回合上限第 ${meta.roundCap} 轮结算，胜者：文明 ${meta.settlement.winners.join(',')}`,
-      } satisfies MilestoneEntry]);
-      await appendJsonLines(path.join(dir, TIMELINE_FILE), [buildTimelineSnapshot(nextState, content, 'final')]);
+      });
+      logs.timeline.push(buildTimelineSnapshot(nextState, content, 'final'));
     }
 
     let aiStepsRun = 0;
     if (meta.status === 'running' && !nextState.outcome && !meta.settlement) {
-      const aiAdvance = await advanceAiTurns(dir, meta, nextState, content, commands, aiMemory);
+      const aiAdvance = advanceAiTurns(meta, nextState, content, commands, aiMemory, logs);
       nextState = aiAdvance.state;
       aiStepsRun = aiAdvance.stepsRun;
     }
 
+    // Persist authoritative save + meta BEFORE flushing logs, then rebuild summary, then signal waiters.
     await persistCoreState(dir, meta, nextState, content, commands, aiMemory);
+    await flushPendingLogs(dir, logs);
     if (roundEnded || meta.status === 'finished' || aiStepsRun > 0) {
       await rebuildSummary(dir, nextState, meta, content);
     }
+    await emitTurnSignal(dir, meta);
 
     let statePacket: AgentStatePacket | undefined;
     if (options.includeState) {
       const view = observe(nextState, seatId, content);
-      const rawEvents = await readJsonLines<{ seq: number; round: number; text: string }>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
+      const rawEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
       statePacket = buildAgentStatePacket(view, meta, rawEvents.slice(-15).map(item => `[R${item.round}] ${item.text}`), content);
     }
 
@@ -897,10 +1308,10 @@ export async function submitSeatAction(
       aiStepsRun,
       ...(statePacket ? { state: statePacket } : {}),
     };
-  });
+  }, { waitMs: options.lockWaitMs });
 }
 
-export async function pauseMatch(dir: string, reason = '主持人暂停对局'): Promise<MatchMeta> {
+export async function pauseMatch(dir: string, reason = '主持人暂停对局', options: { lockWaitMs?: number } = {}): Promise<MatchMeta> {
   return withMatchLock(dir, async () => {
     const meta = await readMetaUnlocked(dir);
     if (meta.status === 'finished') return meta;
@@ -909,19 +1320,19 @@ export async function pauseMatch(dir: string, reason = '主持人暂停对局'):
     meta.pauseReason = reason;
     meta.updatedAt = meta.pausedAt;
     await atomicWrite(path.join(dir, META_FILE), JSON.stringify(meta, null, 2));
-    await atomicWrite(
-      path.join(dir, SIGNAL_FILE),
-      JSON.stringify({ seq: meta.commandSeq, round: meta.round, activePlayerId: meta.activePlayerId, status: meta.status, updatedAt: meta.updatedAt }),
-    );
+    await emitTurnSignal(dir, meta);
     return meta;
-  });
+  }, { waitMs: options.lockWaitMs });
 }
 
 /**
  * Resume a paused match (or verify & continue from disk after process restart).
  * Runs full deterministic `deserializeSave()` replay verification before resuming!
  */
-export async function resumeMatch(dir: string, options: { extendRoundCap?: number } = {}): Promise<{ meta: MatchMeta; verifiedCommands: number }> {
+export async function resumeMatch(
+  dir: string,
+  options: { extendRoundCap?: number; lockWaitMs?: number } = {},
+): Promise<{ meta: MatchMeta; verifiedCommands: number }> {
   return withMatchLock(dir, async () => {
     const meta = await readMetaUnlocked(dir);
     const rawSave = await readFile(path.join(dir, SAVE_FILE), 'utf8');
@@ -930,14 +1341,26 @@ export async function resumeMatch(dir: string, options: { extendRoundCap?: numbe
     const content = contentFor(verified.state.setup);
     const commands = [...verified.log.commands];
     const aiMemory = [...(verified.log.aiRejectedCitySites ?? [])];
+    const logs = createPendingLogs();
 
     if (options.extendRoundCap !== undefined) {
       if (!Number.isSafeInteger(options.extendRoundCap) || options.extendRoundCap < verified.state.round || options.extendRoundCap > meta.roundLimit) {
         throw new Error(`extendRoundCap must be an integer in ${verified.state.round}..${meta.roundLimit}.`);
       }
       if (verified.state.outcome) throw new Error('Cannot extend a match that already reached a core game outcome.');
+      const previousCap = meta.roundCap;
+      const wasRoundCapSettled = meta.settlement?.endedBy === 'round_cap';
       meta.roundCap = options.extendRoundCap;
-      if (meta.settlement?.endedBy === 'round_cap') meta.settlement = null;
+      if (wasRoundCapSettled) {
+        meta.settlement = null;
+        pushPublicArenaMilestone(logs, meta, {
+          round: verified.state.round,
+          seq: verified.state.commandSeq,
+          type: 'ArenaRoundCapExtended',
+          actorId: null,
+          summary: `回合上限从第 ${previousCap} 轮延长至第 ${options.extendRoundCap} 轮，续打对局`,
+        });
+      }
     }
 
     if (!verified.state.outcome && !meta.settlement) {
@@ -947,16 +1370,22 @@ export async function resumeMatch(dir: string, options: { extendRoundCap?: numbe
     }
     let state = verified.state;
     if (meta.status === 'running') {
-      const aiAdvance = await advanceAiTurns(dir, meta, state, content, commands, aiMemory);
+      const aiAdvance = advanceAiTurns(meta, state, content, commands, aiMemory, logs);
       state = aiAdvance.state;
     }
     await persistCoreState(dir, meta, state, content, commands, aiMemory);
+    await flushPendingLogs(dir, logs);
     await rebuildSummary(dir, state, meta, content);
+    await emitTurnSignal(dir, meta);
     return { meta, verifiedCommands: commands.length };
-  });
+  }, { waitMs: options.lockWaitMs });
 }
 
-export async function settleMatch(dir: string, reason = '主持人手动提前结算'): Promise<{ meta: MatchMeta; summary: MatchSummary }> {
+export async function settleMatch(
+  dir: string,
+  reason = '主持人手动提前结算',
+  options: { lockWaitMs?: number } = {},
+): Promise<{ meta: MatchMeta; summary: MatchSummary }> {
   return withMatchLock(dir, async () => {
     const meta = await readMetaUnlocked(dir);
     const save = await readStoredSave(dir);
@@ -969,18 +1398,21 @@ export async function settleMatch(dir: string, reason = '主持人手动提前�
     meta.status = 'finished';
     meta.pausedAt = null;
     meta.pauseReason = null;
-    await appendJsonLines(path.join(dir, MILESTONES_FILE), [{
+    const logs = createPendingLogs();
+    pushPublicArenaMilestone(logs, meta, {
       round: save.state.round,
       seq: save.state.commandSeq,
       type: 'ArenaManualSettled',
       actorId: null,
       summary: `提前结算（第 ${save.state.round} 轮，${reason}），胜者：文明 ${meta.settlement.winners.join(',')}`,
-    } satisfies MilestoneEntry]);
-    await appendJsonLines(path.join(dir, TIMELINE_FILE), [buildTimelineSnapshot(save.state, content, 'final')]);
+    });
+    logs.timeline.push(buildTimelineSnapshot(save.state, content, 'final'));
     await persistCoreState(dir, meta, save.state, content, save.log.commands, save.log.aiRejectedCitySites ?? []);
+    await flushPendingLogs(dir, logs);
     const summary = await rebuildSummary(dir, save.state, meta, content);
+    await emitTurnSignal(dir, meta);
     return { meta, summary };
-  });
+  }, { waitMs: options.lockWaitMs });
 }
 
 export async function verifyMatchReplay(dir: string): Promise<{
@@ -1005,22 +1437,31 @@ export async function verifyMatchReplay(dir: string): Promise<{
   };
 }
 
-export async function generateMatchSummary(dir: string): Promise<MatchSummary> {
-  return withMatchLock(dir, async () => {
+export async function generateMatchSummary(
+  dir: string,
+  options: { token?: string; seatId?: number; serverAdminToken?: string; lockWaitMs?: number } = {},
+): Promise<MatchSummaryResult> {
+  const { scope } = await resolveAccessScope(dir, { ...options, allowPublicIfFinished: true });
+  const summary = await withMatchLock(dir, async () => {
     const [meta, save] = await Promise.all([readMetaUnlocked(dir), readStoredSave(dir)]);
     const content = contentFor(save.state.setup);
     return rebuildSummary(dir, save.state, meta, content);
-  });
+  }, { waitMs: options.lockWaitMs });
+
+  if (scope.kind === 'admin' || scope.kind === 'public_finished' || summary.status === 'finished') {
+    return { ...summary, scope: 'full' };
+  }
+  return projectSummaryForSeat(dir, summary, scope.seatId);
 }
 
 /**
- * Wait until it is `seatId`'s turn, the match finishes, pauses, or `timeoutMs` elapses.
- * Uses OS-level `fs.watch` on the match directory (event-driven, zero busy polling).
+ * Wait until it is `seatId`'s turn, the seat is eliminated, the match finishes/pauses, or `timeoutMs` elapses.
+ * Combines in-process change notifications with OS-level `fs.watch` (zero busy polling) and re-checks before timing out.
  */
 export async function waitForTurn(
   dir: string,
   seatId: number,
-  options: { timeoutMs?: number; token?: string; includeState?: boolean } = {},
+  options: { timeoutMs?: number; token?: string; includeState?: boolean; signal?: AbortSignal } = {},
 ): Promise<WaitResult> {
   await verifySeatToken(dir, seatId, options.token);
   const timeoutMs = Math.max(0, options.timeoutMs ?? 120_000);
@@ -1037,6 +1478,7 @@ export async function waitForTurn(
     let event: WaitResult['event'] | null = null;
     if (meta.status === 'finished') event = 'finished';
     else if (meta.status === 'paused') event = 'paused';
+    else if (meta.eliminatedSeatIds?.includes(seatId)) event = 'eliminated';
     else if (meta.activePlayerId === seatId) event = 'your_turn';
     if (!event) return null;
     const result: WaitResult = {
@@ -1049,7 +1491,7 @@ export async function waitForTurn(
       status: meta.status,
       waitedMs: Date.now() - started,
     };
-    if (options.includeState) {
+    if (options.includeState && event !== 'eliminated') {
       const { packet } = await getSeatState(dir, seatId, { token: options.token });
       result.state = packet;
     }
@@ -1057,7 +1499,7 @@ export async function waitForTurn(
   };
 
   const immediate = await checkNow();
-  if (immediate || timeoutMs === 0) {
+  if (immediate || timeoutMs === 0 || options.signal?.aborted) {
     if (immediate) return immediate;
     const meta = await readMetaUnlocked(dir);
     return {
@@ -1077,21 +1519,25 @@ export async function waitForTurn(
     let checking = false;
     let recheck = false;
 
+    const cleanup = () => {
+      clearTimeout(timeoutHandle);
+      clearInterval(fallbackHandle);
+      unsubscribe();
+      watcher.close();
+      options.signal?.removeEventListener('abort', onAbort);
+    };
+
     const finish = (result: WaitResult) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeoutHandle);
-      clearInterval(fallbackHandle);
-      watcher.close();
+      cleanup();
       resolve(result);
     };
 
     const fail = (error: unknown) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeoutHandle);
-      clearInterval(fallbackHandle);
-      watcher.close();
+      cleanup();
       reject(error);
     };
 
@@ -1106,16 +1552,9 @@ export async function waitForTurn(
       }, fail);
     };
 
-    const watcher = watch(dir, (_eventType, filename) => {
-      if (!filename || filename === SIGNAL_FILE || filename === META_FILE) probe();
-    });
-    watcher.on('error', () => { /* rely on coarse fallback timer */ });
-
-    // Coarse safety net (2s) only in case a remote FS drops inotify; zero busy spin.
-    const fallbackHandle = setInterval(probe, 2_000);
-    const timeoutHandle = setTimeout(() => {
-      void readMetaUnlocked(dir).then(meta => {
-        finish({
+    const onAbort = () => {
+      void readMetaUnlocked(dir).then(
+        meta => finish({
           ok: true,
           event: 'timeout',
           seatId,
@@ -1124,11 +1563,52 @@ export async function waitForTurn(
           activePlayerId: meta.activePlayerId,
           status: meta.status,
           waitedMs: Date.now() - started,
-        });
-      }, fail);
+        }),
+        () => finish({
+          ok: true,
+          event: 'timeout',
+          seatId,
+          round: 0,
+          commandSeq: 0,
+          activePlayerId: -1,
+          status: 'paused',
+          waitedMs: Date.now() - started,
+        }),
+      );
+    };
+
+    const unsubscribe = subscribeMatchChange(dir, probe);
+    const watcher = watch(dir, (_eventType, filename) => {
+      if (!filename || filename === SIGNAL_FILE || filename === META_FILE) probe();
+    });
+    watcher.on('error', () => { /* rely on in-process emitter + coarse fallback timer */ });
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+
+    // Coarse safety net (2s) only in case a remote FS drops inotify; zero busy spin.
+    const fallbackHandle = setInterval(probe, 2_000);
+    const timeoutHandle = setTimeout(() => {
+      // Re-check latest state BEFORE declaring timeout so a ready turn is never misreported as timeout.
+      void checkNow().then(
+        ready => {
+          if (ready) { finish(ready); return; }
+          return readMetaUnlocked(dir).then(meta => {
+            finish({
+              ok: true,
+              event: 'timeout',
+              seatId,
+              round: meta.round,
+              commandSeq: meta.commandSeq,
+              activePlayerId: meta.activePlayerId,
+              status: meta.status,
+              waitedMs: Date.now() - started,
+            });
+          });
+        },
+        fail,
+      );
     }, timeoutMs);
 
-    // Re-check once after attaching watcher to close the check-then-watch race window.
+    // Re-check once after attaching listeners to close the check-then-watch race window.
     probe();
   });
 }

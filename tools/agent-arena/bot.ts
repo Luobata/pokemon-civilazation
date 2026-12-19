@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { Command } from '../../src/core/model.ts';
 import { getSeatState, submitSeatAction, waitForTurn } from './match-store.ts';
 import { loadStyle } from './styles.ts';
-import type { AgentStatePacket, ArenaStyleConfig, LegalActionEntry, WaitResult } from './types.ts';
+import type { ActResult, AgentStatePacket, ArenaStyleConfig, LegalActionEntry, WaitResult } from './types.ts';
 
 export type BotMode = 'heuristic' | 'random';
 
@@ -262,35 +262,118 @@ export function chooseBotAction(
 export type BotRunSummary = {
   seatId: number;
   mode: BotMode;
+  transport: 'local' | 'http';
   turnsPlayed: number;
   actionsSubmitted: number;
   actionsAccepted: number;
   actionsRejected: number;
   finalRound: number;
   finalStatus: string;
+  finalEvent: WaitResult['event'] | 'max_turns';
   wallMs: number;
 };
 
+async function httpJson<T>(
+  baseUrl: string,
+  pathname: string,
+  token: string,
+  options: { method?: 'GET' | 'POST'; body?: unknown } = {},
+): Promise<T> {
+  const url = `${baseUrl.replace(/\/+$/, '')}${pathname}`;
+  const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(url, {
+    method: options.method ?? 'GET',
+    headers,
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  });
+  const text = await res.text();
+  const parsed = JSON.parse(text) as T & { ok?: boolean; code?: string; reason?: string };
+  if (res.status >= 400 && res.status !== 409) {
+    throw new Error(`HTTP ${res.status} (${parsed.code ?? 'error'}): ${parsed.reason ?? text}`);
+  }
+  return parsed;
+}
+
 /**
- * Drive one agent seat until the match finishes, pauses, or `maxTurns` is reached.
- * Talks exclusively through the match-store public agent API (waitForTurn / getSeatState / submitSeatAction).
+ * Drive one agent seat until the match finishes, pauses, the seat is eliminated, or `maxTurns` is reached.
+ * Supports both local match-store transport (`matchDir` + `seatId` + `token`) and HTTP transport (`url` + `matchId` + `token`).
  */
 export async function runBotLoop(options: {
-  matchDir: string;
-  seatId: number;
+  matchDir?: string;
+  url?: string;
+  matchId?: string;
+  seatId?: number;
   mode?: BotMode;
   seed?: number;
   token?: string;
   waitTimeoutMs?: number;
+  maxTimeouts?: number;
   maxActionsPerTurn?: number;
   maxTurns?: number;
 }): Promise<BotRunSummary> {
+  const isHttp = Boolean(options.url);
+  if (isHttp && !options.token) throw new Error('HTTP bot mode requires token.');
+  if (!isHttp && (!options.matchDir || options.seatId === undefined)) {
+    throw new Error('Local bot mode requires matchDir and seatId.');
+  }
+  const matchId = options.matchId ?? 'default';
   const mode = options.mode ?? 'heuristic';
-  const rng = createRng(options.seed ?? (options.seatId + 1) * 7919);
+  let seatId = options.seatId ?? -1;
+  const rng = createRng(options.seed ?? ((options.seatId ?? 0) + 1) * 7919);
   const maxActionsPerTurn = options.maxActionsPerTurn ?? 40;
   const maxTurns = options.maxTurns ?? 500;
   const waitTimeoutMs = options.waitTimeoutMs ?? 30_000;
+  const maxTimeouts = options.maxTimeouts ?? 5;
   const started = Date.now();
+
+  const waitOnce = async (): Promise<WaitResult> => {
+    if (isHttp) {
+      return httpJson<WaitResult>(
+        options.url!,
+        `/api/arena/matches/${encodeURIComponent(matchId)}/wait?timeoutMs=${waitTimeoutMs}&includeState=1`,
+        options.token!,
+      );
+    }
+    return waitForTurn(options.matchDir!, options.seatId!, {
+      timeoutMs: waitTimeoutMs,
+      token: options.token,
+      includeState: true,
+    });
+  };
+
+  const fetchState = async (): Promise<AgentStatePacket> => {
+    if (isHttp) {
+      const res = await httpJson<{ ok: true; state: AgentStatePacket }>(
+        options.url!,
+        `/api/arena/matches/${encodeURIComponent(matchId)}/state`,
+        options.token!,
+      );
+      return res.state;
+    }
+    return (await getSeatState(options.matchDir!, options.seatId!, { token: options.token })).packet;
+  };
+
+  const submitAction = async (
+    action: Command['action'],
+    expectedSeq: number,
+    reason: string,
+  ): Promise<ActResult> => {
+    if (isHttp) {
+      return httpJson<ActResult>(
+        options.url!,
+        `/api/arena/matches/${encodeURIComponent(matchId)}/act`,
+        options.token!,
+        { method: 'POST', body: { action, expectedSeq, reason, includeState: true } },
+      );
+    }
+    return submitSeatAction(options.matchDir!, options.seatId!, action, {
+      expectedSeq,
+      reason,
+      token: options.token,
+      includeState: true,
+    });
+  };
 
   let turnsPlayed = 0;
   let actionsSubmitted = 0;
@@ -298,18 +381,25 @@ export async function runBotLoop(options: {
   let actionsRejected = 0;
   let finalRound = 1;
   let finalStatus = 'running';
+  let finalEvent: BotRunSummary['finalEvent'] = 'max_turns';
+  let consecutiveTimeouts = 0;
 
   while (turnsPlayed < maxTurns) {
-    const waited: WaitResult = await waitForTurn(options.matchDir, options.seatId, {
-      timeoutMs: waitTimeoutMs,
-      token: options.token,
-      includeState: true,
-    });
+    const waited = await waitOnce();
+    if (seatId < 0) seatId = waited.seatId;
     finalRound = waited.round;
     finalStatus = waited.status;
-    if (waited.event === 'finished' || waited.event === 'paused' || waited.event === 'timeout') break;
+    finalEvent = waited.event;
+    if (waited.event === 'finished' || waited.event === 'paused' || waited.event === 'eliminated') break;
+    if (waited.event === 'timeout') {
+      consecutiveTimeouts++;
+      if (consecutiveTimeouts > maxTimeouts) break;
+      continue;
+    }
+    consecutiveTimeouts = 0;
 
-    let packet = waited.state ?? (await getSeatState(options.matchDir, options.seatId, { token: options.token })).packet;
+    let packet = waited.state ?? await fetchState();
+    seatId = packet.self.seatId;
     const actedUnits = new Set<number>();
     let turnActions = 0;
     let consecutiveFailures = 0;
@@ -320,28 +410,23 @@ export async function runBotLoop(options: {
         : chooseBotAction(packet, { mode, rng, actedUnitIds: actedUnits, stepIndex: turnActions });
 
       actionsSubmitted++;
-      const res = await submitSeatAction(options.matchDir, options.seatId, choice.action, {
-        expectedSeq: packet.match.commandSeq,
-        reason: choice.reason,
-        token: options.token,
-        includeState: true,
-      });
+      const res = await submitAction(choice.action, packet.match.commandSeq, choice.reason);
 
       if (res.ok) {
         actionsAccepted++;
         consecutiveFailures = 0;
         finalRound = res.round;
         finalStatus = res.status;
-        if (choice.action.type === 'EndTurn' || res.status !== 'running' || res.activePlayerId !== options.seatId) {
+        if (choice.action.type === 'EndTurn' || res.status !== 'running' || res.activePlayerId !== seatId) {
           turnsPlayed++;
           break;
         }
-        packet = res.state ?? (await getSeatState(options.matchDir, options.seatId, { token: options.token })).packet;
+        packet = res.state ?? await fetchState();
       } else {
         actionsRejected++;
         consecutiveFailures++;
         if ('unitId' in choice.action && typeof choice.action.unitId === 'number') actedUnits.add(choice.action.unitId);
-        packet = (await getSeatState(options.matchDir, options.seatId, { token: options.token })).packet;
+        packet = await fetchState();
         if (!packet.match.isYourTurn || packet.match.status !== 'running') break;
       }
       turnActions++;
@@ -349,14 +434,16 @@ export async function runBotLoop(options: {
   }
 
   return {
-    seatId: options.seatId,
+    seatId,
     mode,
+    transport: isHttp ? 'http' : 'local',
     turnsPlayed,
     actionsSubmitted,
     actionsAccepted,
     actionsRejected,
     finalRound,
     finalStatus,
+    finalEvent,
     wallMs: Date.now() - started,
   };
 }
@@ -367,18 +454,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const i = args.indexOf(flag);
     return i >= 0 ? args[i + 1] : undefined;
   };
+  const url = get('--url');
   const matchDir = get('--match');
   const seatRaw = get('--seat');
-  if (!matchDir || seatRaw === undefined) {
-    process.stderr.write('Usage: node tools/agent-arena/bot.ts --match <dir> --seat <id> [--mode heuristic|random] [--seed N] [--timeout-sec 30]\n');
+  const token = get('--token');
+  if (!url && (!matchDir || seatRaw === undefined)) {
+    process.stderr.write('Usage: node tools/agent-arena/bot.ts (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>) [--mode heuristic|random] [--seed N] [--timeout-sec 30]\n');
     process.exit(1);
   }
   runBotLoop({
-    matchDir: path.resolve(matchDir),
-    seatId: Number(seatRaw),
+    matchDir: matchDir ? path.resolve(matchDir) : undefined,
+    url,
+    matchId: get('--match-id') ?? 'default',
+    seatId: seatRaw !== undefined ? Number(seatRaw) : undefined,
     mode: (get('--mode') as BotMode | undefined) ?? 'heuristic',
     seed: get('--seed') ? Number(get('--seed')) : undefined,
-    token: get('--token'),
+    token,
     waitTimeoutMs: get('--timeout-sec') ? Number(get('--timeout-sec')) * 1000 : 30_000,
   }).then(
     result => process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),

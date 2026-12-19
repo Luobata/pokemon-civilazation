@@ -19,8 +19,9 @@
 
 ## 二、核心规则速查
 
-- **迷雾与视野**：`state` 只返回你当前可见与历史探索记住的信息。未探索格子记为迷雾；**严禁偷看权威存档 `save.json` 或其他座位目录**。
-- **回合顺序与序列号**：每个动作必须携带最新的 `commandSeq`（`--expected-seq`，或直接由本地 CLI 自动对齐）；提交后 `commandSeq` 递增 1。调用 `end-turn` 交出回合，轮到内置 AI 座位时系统自动结算 AI 回合，所有玩家行动完毕后进入下一轮（结算产出、人口、科研、回复、野生宝可梦、信仰压力等）。
+- **迷雾与视野**：`state` 只返回你当前可见与历史探索记住的信息。未探索格子记为迷雾；**严禁偷看权威存档 `save.json`、`tokens.json` 或其他座位目录**。
+  - **隔离边界说明**：本地目录模式下，CLI 会强制校验 `--token`（防误操作与越权调用），但如果 Agent 进程对对局目录本身拥有操作系统文件读权限，仍可能直接读取目录内文件。因此**本地目录模式仅适用于单主持人驱动、PvE 或可信脚本调试**；**真正的多 Agent PvP 必须使用 HTTP `serve` 模式**（由主持人托管目录，Agent 不接触对局目录，只凭各自 Bearer 座位令牌通信）。
+- **回合顺序与序列号**：每个动作都应携带最新的 `commandSeq`（`--expected-seq`；**HTTP 模式下为必填**，缺失会返回 `400 missing-expected-seq`，防止网络超时重试导致同一动作执行两次）；提交成功后 `commandSeq` 递增 1。调用 `end-turn` 交出回合，轮到内置 AI 座位时系统自动结算 AI 回合，所有玩家行动完毕后进入下一轮（结算产出、人口、科研、回复、野生宝可梦、信仰压力等）。
 - **紧急待办优先**：当 `legalActions.urgent` 非空（如对手提出停战 `RespondPeace`、进入新世代需选时代献礼 `ChooseDedication`、收到同盟/贸易提议）时，优先处理它们。
 - **移动与控制区（ZoC）**：单位按移动力走格，进入敌方近战/快速单位相邻格会被控制区停住。陆地单位乘浪下水时不能攻击、捕捉、清剿或改良。
 - **战斗与属性**：只能攻击**野生单位**、**中立城**，或处于**战争状态**的敌方单位/城市（和平状态须先 `DeclareWar`；已同盟须先 `DissolveAlliance` 或 `BetrayAlliance`）。`legalActions.units[].attacks` 已附带伤害区间、反击伤害与是否必定击坠预览。
@@ -49,23 +50,29 @@ node tools/agent-arena/arena.mjs styles --id conquest
 
 ### 2. 等待轮到自己（非忙等阻塞，带超时）
 ```bash
-# 本地目录模式（底层 fs.watch 事件唤醒，不空转 CPU）
-node tools/agent-arena/arena.mjs wait --match <对局目录> --seat <你的座位号> --timeout 120
-
-# HTTP 联机模式（长轮询）
+# HTTP 联机模式（多 Agent PvP 推荐：长轮询，同机本地写入与 HTTP 写入均可立即唤醒）
 node tools/agent-arena/arena.mjs wait --url http://127.0.0.1:8790 --match-id <对局ID> --token <你的seatToken> --timeout 120
+
+# 本地目录模式（底层 fs.watch 事件唤醒，不空转 CPU；必须带 --token）
+node tools/agent-arena/arena.mjs wait --match <对局目录> --seat <你的座位号> --token <你的seatToken> --timeout 120
 ```
 返回字段 `event` 取值：
 - `your_turn`：轮到你行动（默认已附带最新 `state` 字段，可直接决策！）
-- `finished`：对局结束，退出循环并可查看 `summary`
+- `finished`：对局结束，退出循环并可查看完整 `summary`
+- `eliminated`：你的联盟总部已失守出局（多人局其余玩家继续），请直接退出循环，无需再等待
 - `paused`：对局被暂停，等待主持人 `resume` 后再调用 `wait`
-- `timeout`：等待超时，仍未轮到你；可再次调用 `wait`
+- `timeout`：本次等待窗口到期，**仍未轮到你**（其他玩家还在思考）——**请直接再次调用 `wait` 继续等待，切勿因 `timeout` 中途退出对局！**
 
 ### 3. 获取可见局面 + 合法动作列表 + 局势简报
 ```bash
-node tools/agent-arena/arena.mjs state --match <对局目录> --seat <你的座位号>
+# HTTP 联机模式（推荐）
+node tools/agent-arena/arena.mjs state --url http://127.0.0.1:8790 --match-id <对局ID> --token <你的seatToken>
+node tools/agent-arena/arena.mjs map   --url http://127.0.0.1:8790 --match-id <对局ID> --token <你的seatToken>
+
+# 本地目录模式（必须带 --token）
+node tools/agent-arena/arena.mjs state --match <对局目录> --seat <你的座位号> --token <你的seatToken>
 # 如需查看已探索区域的 ASCII 字符地图（可选）：
-node tools/agent-arena/arena.mjs map --match <对局目录> --seat <你的座位号>
+node tools/agent-arena/arena.mjs map   --match <对局目录> --seat <你的座位号> --token <你的seatToken>
 ```
 核心返回结构：
 - `state.match`：轮数、`roundCap`、`commandSeq`、`activePlayerId`、`isYourTurn`、`status`
@@ -77,10 +84,19 @@ node tools/agent-arena/arena.mjs map --match <对局目录> --seat <你的座位
 - `state.legalActions`：**按类别分组的可直接提交合法动作**（`urgent` / `research` / `governance` / `units` / `cities` / `diplomacy` / `global` / `endTurn`）
 - `state.recentEvents`：自上次行动以来你可见的事件摘要
 
-### 4. 提交动作（务必附带一句话 `--reason`）
+### 4. 提交动作（务必附带 `--expected-seq` 和一句话 `--reason`）
 ```bash
+# HTTP 联机模式（--expected-seq 必填）
 node tools/agent-arena/arena.mjs act \
-  --match <对局目录> --seat <你的座位号> \
+  --url http://127.0.0.1:8790 --match-id <对局ID> --token <你的seatToken> \
+  --expected-seq <commandSeq> \
+  --action '{"type":"SetResearch","techId":"domestication"}' \
+  --reason "先研究驯化以解锁精灵球捕捉与前期扩张" \
+  --with-state
+
+# 本地目录模式（--token 必填）
+node tools/agent-arena/arena.mjs act \
+  --match <对局目录> --seat <你的座位号> --token <你的seatToken> \
   --expected-seq <commandSeq> \
   --action '{"type":"SetResearch","techId":"domestication"}' \
   --reason "先研究驯化以解锁精灵球捕捉与前期扩张" \
@@ -88,16 +104,25 @@ node tools/agent-arena/arena.mjs act \
 ```
 - 动作也可以先写入临时文件再用 `--action-file /tmp/action.json` 传入，避免 Shell 引号转义问题。
 - 加上 `--with-state` 可在动作成功后直接拿到最新 `state`（省一次 `state` 调用）。
-- **非法动作不崩溃**：若字段错误或规则不满足，退出码为 `2`，stdout 仍返回结构化 JSON：
+- **非法动作与并发冲突不崩溃**：若字段错误、规则不满足或并发锁繁忙，退出码为 `2`，stdout 仍返回结构化 JSON：
   ```json
   { "ok": false, "code": "unreachable", "reason": "unreachable", "hint": "目标坐标不在该单位当前移动范围内或被阻挡。", "expectedSeq": 14 }
   ```
-  遇到拒绝时读取 `hint` 与最新 `state`，修正后继续，不要卡死重试同一非法动作。
+  - 遇到规则拒绝：读取 `hint` 与最新 `state`，修正后继续，不要卡死重试同一非法动作。
+  - 遇到 `stale-command`：重新调用 `state` 取得最新 `commandSeq` 后再提交。
+  - 遇到 `busy`（HTTP 503）：表示对局目录正在写入或重放校验，稍等 1–2 秒后重试即可。
 
 ### 5. 结束回合
 ```bash
+# HTTP 联机模式（--expected-seq 必填）
 node tools/agent-arena/arena.mjs end-turn \
-  --match <对局目录> --seat <你的座位号> \
+  --url http://127.0.0.1:8790 --match-id <对局ID> --token <你的seatToken> \
+  --expected-seq <commandSeq> \
+  --reason "本轮科研、排产与单位调动全部完成，结束回合"
+
+# 本地目录模式（--token 必填）
+node tools/agent-arena/arena.mjs end-turn \
+  --match <对局目录> --seat <你的座位号> --token <你的seatToken> \
   --expected-seq <commandSeq> \
   --reason "本轮科研、排产与单位调动全部完成，结束回合"
 ```
@@ -131,22 +156,36 @@ node tools/agent-arena/arena.mjs end-turn \
 
 ## 五、推荐的 Agent 每回合决策循环
 
-1. 调用 `wait --match <dir> --seat <id> --timeout 120`（拿到 `event` 与最新 `state`）。
-2. 若 `event === "finished"`，结束对局；若 `event === "paused"` 或 `event === "timeout"`，按主持人约定等待或退出。
+1. 调用 `wait`（HTTP 模式传 `--url` / `--match-id` / `--token`；本地模式传 `--match` / `--seat` / `--token`），拿到 `event` 与最新 `state`。
+2. 按 `event` 分支：
+   - `event === "finished"` 或 `event === "eliminated"`：安全结束本局循环；
+   - `event === "timeout"`：**立即重新调用 `wait` 继续等待，切勿退出对局**；
+   - `event === "paused"`：按主持人通知等待恢复后再 `wait`；
+   - `event === "your_turn"`：进入决策。
 3. 浏览 `state.briefing`、自身风格配置文件（目标/优先级/禁忌）和 `state.legalActions`：
    - 先清空 `legalActions.urgent`；
    - 再确保科研（`research`）、规章/政体/方针（`governance`）、空闲城市排产（`cities`）不空转；
    - 再执行高价值全局与外交动作（`global`、`diplomacy`）；
    - 最后逐个处理可行动单位（进攻/捕捉/建城/改良/圣所/巢穴/向目标与前沿移动）。
-4. 每个动作带 `--with-state` 和一句清晰的 `--reason`。
-5. 所有单位与城市事项处理完毕后，执行 `end-turn --reason "..."`，回到第 1 步。
+4. 每个动作带 `--expected-seq <commandSeq>`、`--with-state` 和一句清晰的 `--reason`。
+5. 所有单位与城市事项处理完毕后，执行 `end-turn --expected-seq <commandSeq> --reason "..."`，回到第 1 步。
 
 ---
 
-## 六、主持人常用管理命令
+## 六、主持人常用管理命令与令牌分发流程
+
+### 令牌安全与分发规范
+1. `create` 的标准输出包含 `tokens.adminToken` 与全部 `tokens.seats[<id>]`，**仅由主持人本人查看并保存，绝不可贴给参赛 Agent**。
+2. 主持人分别把**对应座位的单个 `seatToken`** 交给该座位的 Agent；**多 Agent PvP 请启动 `serve` 托管对局目录**，不要把对局目录路径或文件读权限暴露给 Agent。
+3. `status` / `summary` 在对局进行中（`running` / `paused`）属于受控接口：
+   - 必须携带令牌；**无令牌会返回 `401 unauthorized`**。
+   - **主持人（`adminToken` / `serverAdminToken`）**可看全量指标、所有座位曲线与完整里程碑。
+   - **参赛座位（`seatToken`）**只能看到公共基础信息、本座位曲线与经 `projectEvents` 迷雾投影后的可见里程碑，不会泄露对手的金币、科技、兵力、分数、行为统计或未探明事件。
+   - 对局结束（`finished`）后，全量 `summary` 与 `status` 自动公开，便于复盘。
+4. 防误覆盖：`create` 遇到目标目录已有 `match.json` 时会直接拒绝（`match-exists`），仅 CLI 显式传 `--force` 才允许覆盖；HTTP 建局接口一律不允许覆盖（返回 `409`），且 `--single` 模式下禁用 HTTP 建局（返回 `405`）。
 
 ```bash
-# 开 2 Agent PvP 对局（默认 v29，40 轮上限示例）
+# 开 2 Agent PvP 对局（默认 v29，40 轮上限示例；已有 match.json 会拒绝覆盖，需重建才加 --force）
 node tools/agent-arena/arena.mjs create --dir /tmp/civ-pvp \
   --seats agent:conquest,agent:science --seed 42 --map small --gameplay 29 --round-cap 40
 
@@ -154,18 +193,23 @@ node tools/agent-arena/arena.mjs create --dir /tmp/civ-pvp \
 node tools/agent-arena/arena.mjs create --dir /tmp/civ-pve \
   --seats agent:faith,ai:aggressive,ai:expansion --seed 42 --map small --gameplay 29 --round-cap 40
 
-# 查看状态 / 生成摘要 / 重放核验
-node tools/agent-arena/arena.mjs status --match /tmp/civ-pvp
-node tools/agent-arena/arena.mjs summary --match /tmp/civ-pvp
-node tools/agent-arena/arena.mjs verify --match /tmp/civ-pvp
+# 启动 HTTP 权威对战服务（推荐用于真正的多 Agent PvP：全接口 Bearer 令牌隔离 + 迷雾投影 + 长轮询）
+# 未传 --admin-token 时会自动生成 serverAdminToken 并仅打印到主持人终端
+node tools/agent-arena/arena.mjs serve --dir /tmp/civ-pvp --single --port 8790
 
-# 暂停 / 断点续打（自动全量重放校验）/ 手动提前按计分结算
-node tools/agent-arena/arena.mjs pause --match /tmp/civ-pvp --reason "暂停复盘"
+# 主持人查看全量状态 / 生成全量摘要（进行中须带 --token <adminToken>；结束后可不带令牌查看全量）
+node tools/agent-arena/arena.mjs status  --match /tmp/civ-pvp --token <adminToken>
+node tools/agent-arena/arena.mjs summary --match /tmp/civ-pvp --token <adminToken>
+node tools/agent-arena/arena.mjs verify  --match /tmp/civ-pvp
+
+# 暂停 / 断点续打（自动全量重放校验）/ 延长回合上限 / 手动提前按计分结算
+node tools/agent-arena/arena.mjs pause  --match /tmp/civ-pvp --reason "暂停复盘"
 node tools/agent-arena/arena.mjs resume --match /tmp/civ-pvp
+node tools/agent-arena/arena.mjs resume --match /tmp/civ-pvp --extend-round-cap 60
 node tools/agent-arena/arena.mjs settle --match /tmp/civ-pvp --reason "第 30 轮提前计分结算"
 
-# （可选）启动 HTTP 权威对战服务（严格 Bearer 令牌隔离 + 长轮询）
-node tools/agent-arena/arena.mjs serve --dir /tmp/civ-pvp --single --port 8790
+# 脚本化 Bot 联调（支持本地目录或 HTTP 模式）
+node tools/agent-arena/arena.mjs bot --url http://127.0.0.1:8790 --match-id default --token <seat0Token> --mode heuristic
 ```
 
 每局产出文件（位于 `<对局目录>` 下）：

@@ -91,6 +91,7 @@ export type MatchMeta = {
   visionOcclusion?: VisionOcclusion;
   disasters?: DisasterFrequency;
   seats: SeatSpec[];
+  eliminatedSeatIds?: number[];
   saveSha256: string;
   commandSeq: number;
   round: number;
@@ -502,9 +503,58 @@ export type ActResult =
       status: ArenaMatchStatus;
     };
 
+export type PublicSeatInfo = {
+  seatId: number;
+  name: string;
+  controller: 'agent' | 'ai';
+  leaderId: LeaderId | null;
+  eliminated: boolean;
+  style?: ArenaStyleId | null;
+  starterId?: StarterId;
+};
+
+export type ProjectedMatchMeta = {
+  schemaVersion: 1;
+  matchId: string;
+  mode: ArenaMatchMode;
+  status: ArenaMatchStatus;
+  createdAt: string;
+  updatedAt: string;
+  seed: number;
+  width: number;
+  height: number;
+  roundLimit: 100 | 200 | 300;
+  roundCap: number;
+  gameplayVersion: GameplayVersion;
+  eraProgression: EraProgression;
+  visionOcclusion?: VisionOcclusion;
+  disasters?: DisasterFrequency;
+  seats: PublicSeatInfo[];
+  commandSeq: number;
+  round: number;
+  activePlayerId: number;
+  settlement: ArenaSettlement | null;
+  pausedAt: string | null;
+  pauseReason: string | null;
+};
+
+export type ProjectedMatchSummary = Omit<MatchSummary, 'seats'> & {
+  scope: 'seat';
+  viewerSeatId: number;
+  seats: (SeatSummaryStats | PublicSeatInfo)[];
+};
+
+export type MatchStatusResult =
+  | { scope: 'full'; meta: MatchMeta; summary: MatchSummary }
+  | { scope: 'seat'; viewerSeatId: number; meta: ProjectedMatchMeta; summary: ProjectedMatchSummary };
+
+export type MatchSummaryResult =
+  | (MatchSummary & { scope?: 'full' })
+  | ProjectedMatchSummary;
+
 export type WaitResult = {
   ok: true;
-  event: 'your_turn' | 'finished' | 'paused' | 'timeout';
+  event: 'your_turn' | 'finished' | 'paused' | 'eliminated' | 'timeout';
   seatId: number;
   round: number;
   commandSeq: number;

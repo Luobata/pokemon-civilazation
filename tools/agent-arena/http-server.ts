@@ -10,33 +10,28 @@ import {
   getMatchStatus,
   getSeatAsciiMap,
   getSeatState,
+  isArenaError,
   pauseMatch,
+  randomToken,
+  readMatchMeta,
   readTokens,
   resumeMatch,
   sameToken,
   settleMatch,
   submitSeatAction,
   verifyMatchReplay,
+  waitForTurn,
 } from './match-store.ts';
-import type { MatchConfigInput, WaitResult } from './types.ts';
+import type { MatchConfigInput } from './types.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
-
-type Waiter = {
-  matchId: string;
-  seatId: number;
-  includeState: boolean;
-  startedAt: number;
-  resolve: (result: WaitResult) => void;
-  timer: ReturnType<typeof setTimeout>;
-};
 
 export type ArenaHttpServerOptions = {
   /** Root directory containing one or more match directories (`<rootDir>/<matchId>`), or a single match directory when `singleMatchDir` is true. */
   rootDir: string;
   /** When true, `rootDir` itself is the match directory and requests may use `default` or its `matchId`. */
   singleMatchDir?: boolean;
-  /** Optional admin token for creating new matches; defaults to open on localhost when omitted. */
+  /** Server-level admin token for creating matches (and managing any match); auto-generated if omitted. */
   serverAdminToken?: string;
 };
 
@@ -76,15 +71,15 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 export class ArenaHttpController {
   private readonly rootDir: string;
   private readonly singleMatchDir: boolean;
-  private readonly serverAdminToken: string | null;
-  private readonly waiters = new Set<Waiter>();
+  readonly serverAdminToken: string;
+  private readonly activeWaitAborts = new Set<AbortController>();
   /** Embedded authoritative multiplayer server (`server/server.ts`) for `/api/rooms/*` compatibility. */
   readonly multiplayerServer: NetworkGameServer;
 
   constructor(options: ArenaHttpServerOptions) {
     this.rootDir = path.resolve(options.rootDir);
     this.singleMatchDir = options.singleMatchDir ?? false;
-    this.serverAdminToken = options.serverAdminToken ?? null;
+    this.serverAdminToken = options.serverAdminToken?.trim() || randomToken();
     this.multiplayerServer = createNetworkServer({ persistenceDirectory: null });
   }
 
@@ -94,75 +89,26 @@ export class ArenaHttpController {
     return path.join(this.rootDir, matchId);
   }
 
-  private async authenticateSeat(dir: string, token: string | null): Promise<number | null> {
+  private async authenticateSeat(dir: string, token: string | null): Promise<{ seatId: number; token: string } | null> {
     if (!token) return null;
     const tokens = await readTokens(dir);
     for (const [seatKey, expected] of Object.entries(tokens.seats)) {
-      if (sameToken(expected, token)) return Number(seatKey);
+      if (sameToken(expected, token)) return { seatId: Number(seatKey), token };
     }
     return null;
   }
 
   private async authenticateAdmin(dir: string, token: string | null): Promise<boolean> {
     if (!token) return false;
-    if (this.serverAdminToken && sameToken(this.serverAdminToken, token)) return true;
+    if (sameToken(this.serverAdminToken, token)) return true;
     const tokens = await readTokens(dir);
     return sameToken(tokens.adminToken, token);
   }
 
-  private async notifyWaiters(matchId: string, dir: string): Promise<void> {
-    const activeWaiters = [...this.waiters].filter(w => w.matchId === matchId);
-    if (!activeWaiters.length) return;
-    let meta;
-    try {
-      ({ meta } = await getMatchStatus(dir));
-    } catch {
-      return;
-    }
-    for (const waiter of activeWaiters) {
-      let event: WaitResult['event'] | null = null;
-      if (meta.status === 'finished') event = 'finished';
-      else if (meta.status === 'paused') event = 'paused';
-      else if (meta.activePlayerId === waiter.seatId) event = 'your_turn';
-      if (!event) continue;
-      this.waiters.delete(waiter);
-      clearTimeout(waiter.timer);
-      let statePacket;
-      if (waiter.includeState) {
-        try {
-          ({ packet: statePacket } = await getSeatState(dir, waiter.seatId));
-        } catch {
-          /* omit state on unexpected error */
-        }
-      }
-      waiter.resolve({
-        ok: true,
-        event,
-        seatId: waiter.seatId,
-        round: meta.round,
-        commandSeq: meta.commandSeq,
-        activePlayerId: meta.activePlayerId,
-        status: meta.status,
-        waitedMs: Date.now() - waiter.startedAt,
-        ...(statePacket ? { state: statePacket } : {}),
-      });
-    }
-  }
-
   closeAllWaiters(): void {
-    for (const waiter of [...this.waiters]) {
-      this.waiters.delete(waiter);
-      clearTimeout(waiter.timer);
-      waiter.resolve({
-        ok: true,
-        event: 'timeout',
-        seatId: waiter.seatId,
-        round: 0,
-        commandSeq: 0,
-        activePlayerId: -1,
-        status: 'paused',
-        waitedMs: Date.now() - waiter.startedAt,
-      });
+    for (const controller of [...this.activeWaitAborts]) {
+      this.activeWaitAborts.delete(controller);
+      controller.abort();
     }
   }
 
@@ -202,7 +148,7 @@ export class ArenaHttpController {
       if (parts.length === 3) {
         if (req.method === 'GET') {
           if (this.singleMatchDir) {
-            const { meta } = await getMatchStatus(this.rootDir);
+            const meta = await readMatchMeta(this.rootDir);
             sendJson(res, 200, { ok: true, matches: [{ matchId: meta.matchId, mode: meta.mode, status: meta.status, round: meta.round }] });
             return;
           }
@@ -211,7 +157,7 @@ export class ArenaHttpController {
           for (const entry of entries) {
             if (!entry.isDirectory()) continue;
             try {
-              const { meta } = await getMatchStatus(path.join(this.rootDir, entry.name));
+              const meta = await readMatchMeta(path.join(this.rootDir, entry.name));
               matches.push({ matchId: meta.matchId, dirName: entry.name, mode: meta.mode, status: meta.status, round: meta.round });
             } catch { /* skip non-match folders */ }
           }
@@ -219,12 +165,14 @@ export class ArenaHttpController {
           return;
         }
         if (req.method === 'POST') {
-          if (this.serverAdminToken) {
-            const token = bearerToken(req);
-            if (!token || !sameToken(this.serverAdminToken, token)) {
-              sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Admin token required.' });
-              return;
-            }
+          const token = bearerToken(req);
+          if (!token || !sameToken(this.serverAdminToken, token)) {
+            sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Valid Bearer server admin token required.' });
+            return;
+          }
+          if (this.singleMatchDir) {
+            sendJson(res, 405, { ok: false, code: 'create-disabled', reason: 'POST /api/arena/matches is disabled in --single mode.' });
+            return;
           }
           const body = await readJsonBody(req) as MatchConfigInput;
           const id = body.matchId || `match-${Date.now().toString(36)}`;
@@ -233,7 +181,7 @@ export class ArenaHttpController {
             sendJson(res, 400, { ok: false, code: 'invalid-match-id', reason: 'Invalid matchId.' });
             return;
           }
-          const created = await createMatch(dir, { ...body, matchId: id });
+          const created = await createMatch(dir, { ...body, matchId: id }, { force: false });
           sendJson(res, 201, { ok: true, ...created });
           return;
         }
@@ -248,137 +196,99 @@ export class ArenaHttpController {
       }
 
       if (req.method === 'GET' && action === 'status') {
-        const status = await getMatchStatus(dir);
+        const status = await getMatchStatus(dir, {
+          token: bearerToken(req) ?? undefined,
+          serverAdminToken: this.serverAdminToken,
+        });
         sendJson(res, 200, { ok: true, ...status });
         return;
       }
 
       if (req.method === 'GET' && action === 'summary') {
-        const summary = await generateMatchSummary(dir);
+        const summary = await generateMatchSummary(dir, {
+          token: bearerToken(req) ?? undefined,
+          serverAdminToken: this.serverAdminToken,
+        });
         sendJson(res, 200, { ok: true, summary });
         return;
       }
 
       if (req.method === 'GET' && action === 'state') {
-        const seatId = await this.authenticateSeat(dir, bearerToken(req));
-        if (seatId === null) {
+        const auth = await this.authenticateSeat(dir, bearerToken(req));
+        if (!auth) {
           sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Valid Bearer seat token required.' });
           return;
         }
-        const { packet } = await getSeatState(dir, seatId);
+        const { packet } = await getSeatState(dir, auth.seatId, { token: auth.token });
         sendJson(res, 200, { ok: true, state: packet });
         return;
       }
 
       if (req.method === 'GET' && action === 'map') {
-        const seatId = await this.authenticateSeat(dir, bearerToken(req));
-        if (seatId === null) {
+        const auth = await this.authenticateSeat(dir, bearerToken(req));
+        if (!auth) {
           sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Valid Bearer seat token required.' });
           return;
         }
-        const map = await getSeatAsciiMap(dir, seatId);
+        const map = await getSeatAsciiMap(dir, auth.seatId, auth.token);
         sendJson(res, 200, { ok: true, map });
         return;
       }
 
       if (req.method === 'POST' && action === 'act') {
-        const seatId = await this.authenticateSeat(dir, bearerToken(req));
-        if (seatId === null) {
+        const auth = await this.authenticateSeat(dir, bearerToken(req));
+        if (!auth) {
           sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Valid Bearer seat token required.' });
           return;
         }
-        const body = await readJsonBody(req) as { action?: unknown; expectedSeq?: number; reason?: string; includeState?: boolean };
-        const result = await submitSeatAction(dir, seatId, body.action, {
+        const body = await readJsonBody(req) as { action?: unknown; expectedSeq?: unknown; reason?: string; includeState?: boolean };
+        if (typeof body.expectedSeq !== 'number' || !Number.isSafeInteger(body.expectedSeq) || body.expectedSeq < 0) {
+          sendJson(res, 400, {
+            ok: false,
+            code: 'missing-expected-seq',
+            reason: 'HTTP /act 必须提供非负整数 expectedSeq（来自最新 state.match.commandSeq），以防超时重试造成重复执行。',
+          });
+          return;
+        }
+        const result = await submitSeatAction(dir, auth.seatId, body.action, {
           expectedSeq: body.expectedSeq,
           reason: body.reason,
+          token: auth.token,
           includeState: body.includeState,
         });
-        if (result.ok) await this.notifyWaiters(matchId, dir);
         sendJson(res, result.ok ? 200 : 409, result);
         return;
       }
 
       if (req.method === 'GET' && action === 'wait') {
-        const seatId = await this.authenticateSeat(dir, bearerToken(req));
-        if (seatId === null) {
+        const auth = await this.authenticateSeat(dir, bearerToken(req));
+        if (!auth) {
           sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Valid Bearer seat token required.' });
           return;
         }
-        const timeoutMs = Math.min(300_000, Math.max(0, Number(url.searchParams.get('timeoutMs') ?? 60_000) || 60_000));
+        const rawTimeout = url.searchParams.get('timeoutMs');
+        const parsedTimeout = rawTimeout === null ? 60_000 : Number(rawTimeout);
+        const timeoutMs = Number.isFinite(parsedTimeout) ? Math.min(300_000, Math.max(0, parsedTimeout)) : 60_000;
         const includeState = url.searchParams.get('includeState') !== '0';
-        const startedAt = Date.now();
-        const { meta } = await getMatchStatus(dir);
-        let immediateEvent: WaitResult['event'] | null = null;
-        if (meta.status === 'finished') immediateEvent = 'finished';
-        else if (meta.status === 'paused') immediateEvent = 'paused';
-        else if (meta.activePlayerId === seatId) immediateEvent = 'your_turn';
-        if (immediateEvent || timeoutMs === 0) {
-          const statePacket = immediateEvent && includeState ? (await getSeatState(dir, seatId)).packet : undefined;
-          sendJson(res, 200, {
-            ok: true,
-            event: immediateEvent ?? 'timeout',
-            seatId,
-            round: meta.round,
-            commandSeq: meta.commandSeq,
-            activePlayerId: meta.activePlayerId,
-            status: meta.status,
-            waitedMs: Date.now() - startedAt,
-            ...(statePacket ? { state: statePacket } : {}),
-          } satisfies WaitResult);
-          return;
-        }
 
-        const waitResult = await new Promise<WaitResult>(resolve => {
-          const waiter: Waiter = {
-            matchId,
-            seatId,
+        const abortController = new AbortController();
+        this.activeWaitAborts.add(abortController);
+        const onResClose = () => {
+          if (!res.writableEnded) abortController.abort();
+        };
+        res.on('close', onResClose);
+        try {
+          const waitResult = await waitForTurn(dir, auth.seatId, {
+            timeoutMs,
+            token: auth.token,
             includeState,
-            startedAt,
-            resolve,
-            timer: setTimeout(() => {
-              this.waiters.delete(waiter);
-              void getMatchStatus(dir).then(
-                ({ meta: latest }) => resolve({
-                  ok: true,
-                  event: 'timeout',
-                  seatId,
-                  round: latest.round,
-                  commandSeq: latest.commandSeq,
-                  activePlayerId: latest.activePlayerId,
-                  status: latest.status,
-                  waitedMs: Date.now() - startedAt,
-                }),
-                () => resolve({
-                  ok: true,
-                  event: 'timeout',
-                  seatId,
-                  round: meta.round,
-                  commandSeq: meta.commandSeq,
-                  activePlayerId: meta.activePlayerId,
-                  status: meta.status,
-                  waitedMs: Date.now() - startedAt,
-                }),
-              );
-            }, timeoutMs),
-          };
-          this.waiters.add(waiter);
-          req.on('close', () => {
-            if (this.waiters.delete(waiter)) {
-              clearTimeout(waiter.timer);
-              resolve({
-                ok: true,
-                event: 'timeout',
-                seatId,
-                round: meta.round,
-                commandSeq: meta.commandSeq,
-                activePlayerId: meta.activePlayerId,
-                status: meta.status,
-                waitedMs: Date.now() - startedAt,
-              });
-            }
+            signal: abortController.signal,
           });
-        });
-        sendJson(res, 200, waitResult);
+          sendJson(res, 200, waitResult);
+        } finally {
+          this.activeWaitAborts.delete(abortController);
+          res.off('close', onResClose);
+        }
         return;
       }
 
@@ -391,19 +301,16 @@ export class ArenaHttpController {
         const body = await readJsonBody(req) as { reason?: string; extendRoundCap?: number };
         if (action === 'pause') {
           const meta = await pauseMatch(dir, body.reason);
-          await this.notifyWaiters(matchId, dir);
           sendJson(res, 200, { ok: true, meta });
           return;
         }
         if (action === 'resume') {
           const resumed = await resumeMatch(dir, { extendRoundCap: body.extendRoundCap });
-          await this.notifyWaiters(matchId, dir);
           sendJson(res, 200, { ok: true, ...resumed });
           return;
         }
         if (action === 'settle') {
           const settled = await settleMatch(dir, body.reason);
-          await this.notifyWaiters(matchId, dir);
           sendJson(res, 200, { ok: true, ...settled });
           return;
         }
@@ -414,6 +321,22 @@ export class ArenaHttpController {
 
       sendJson(res, 404, { ok: false, code: 'not-found', reason: 'Unknown arena endpoint.' });
     } catch (error) {
+      if (isArenaError(error)) {
+        sendJson(res, error.statusCode, {
+          ok: false,
+          code: error.code,
+          reason: error.message,
+        });
+        return;
+      }
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        sendJson(res, 404, {
+          ok: false,
+          code: 'match-not-found',
+          reason: 'Target match directory or file was not found.',
+        });
+        return;
+      }
       const status = typeof error === 'object' && error !== null && 'statusCode' in error && typeof (error as { statusCode?: unknown }).statusCode === 'number'
         ? (error as { statusCode: number }).statusCode
         : 500;

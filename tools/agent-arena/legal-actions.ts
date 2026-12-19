@@ -47,7 +47,7 @@ import { viewPillage, viewRepairs } from '../../src/core/pillage.ts';
 import { ballPrice, charterAvailable, fitsSlots, viewPolicyEffects } from '../../src/core/policies.ts';
 import { previewAttack, previewCapture } from '../../src/core/preview.ts';
 import { pendingPromotions, traitsOf } from '../../src/core/promotions.ts';
-import { duelBlocker, viewRivalLineup } from '../../src/core/rival-duels.ts';
+import { viewRivalDuelBlocker, viewRivalLineup } from '../../src/core/rival-duels.ts';
 import { moveTerrain } from '../../src/core/roads.ts';
 import { trainableSpeciesIds } from '../../src/core/role-tactics.ts';
 import { evolutionBlocker, evolutionOptions, generationAllows, playerGeneration } from '../../src/core/roster.ts';
@@ -919,10 +919,10 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
       });
     }
   }
-  // Rival duel
+  // Rival duel: require full rival lineup visible so fog never causes invalid-team mismatches
   if (exp?.rivals) {
     const rivalTeam = viewRivalLineup(view);
-    if (rivalTeam.length > 0) {
+    if (rivalTeam.length > 0 && rivalTeam.length === exp.rivals.activeUnitIds.length) {
       const candidates = ownPokemon.filter(u => u.actionLeft === 1)
         .sort((a, b) => unitPowerEstimate(b, content) - unitPowerEstimate(a, content) || a.id - b.id);
       const eligible = candidates.filter(u =>
@@ -930,17 +930,7 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
         || ownCities.some(c => rivalTeam.some(r => hexDistance(c.position, r.position, view.map) <= 1) && hexDistance(u.position, c.position, view.map) <= 2));
       if (eligible.length >= rivalTeam.length) {
         const picked = eligible.slice(0, rivalTeam.length).map(u => u.id);
-        const blocked = duelBlocker({
-          units: view.units,
-          rivals: rivalTeam,
-          cities: ownCities,
-          actorId: view.playerId,
-          ids: picked,
-          map: view.map,
-          lastDuelRound: exp.rivals.duelRound,
-          round: view.round,
-        });
-        if (blocked === null) {
+        if (viewRivalDuelBlocker(view, picked) === null) {
           global.push({ label: '与劲敌切磋(spar)', action: { type: 'ChallengeRival', unitIds: picked, stake: 'spar' } });
           global.push({ label: '与劲敌正式决斗(serious)', action: { type: 'ChallengeRival', unitIds: picked, stake: 'serious' } });
         }
