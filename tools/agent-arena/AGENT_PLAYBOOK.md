@@ -26,7 +26,7 @@
 - **移动与控制区（ZoC）**：单位按移动力走格，进入敌方近战/快速单位相邻格会被控制区停住。陆地单位乘浪下水时不能攻击、捕捉、清剿或改良。
 - **战斗与属性**：只能攻击**野生单位**、**中立城**，或处于**战争状态**的敌方单位/城市（和平状态须先 `DeclareWar`；已同盟须先 `DissolveAlliance` 或 `BetrayAlliance`）。`legalActions.units[].attacks` 已附带伤害区间、反击伤害与是否必定击坠预览。
 - **捕捉**：需先研究 `domestication`（驯化），在城市 `BuyBall` 买球，相邻野生宝可梦即可 `Capture`。把野生打到 ≤40% HP 进入虚弱状态可大幅提高捕捉率，首颗精灵球必中。劲敌与团体战头目不能捕捉。
-- **建城**：开拓队（`settler`）可在距所有城市 ≥4 格的陆地可耕作非道馆格 `FoundCity`。`legalActions` 与 `goodCitySites` 仅基于你已探索的完整 3 格排除半径做推荐（不会探测迷雾敌城）；若已探索但脱离实时视野的 3 格内后来新建了敌城，权威裁定会返回 `invalid-city-site`，且该坐标会立即从本座位的后续推荐中剔除。
+- **建城**：开拓队（`settler`）可在距所有城市 ≥4 格的陆地可耕作非道馆格 `FoundCity`。`legalActions` 与 `goodCitySites` 仅基于你已探索的完整 3 格排除半径做推荐（不会探测迷雾敌城；未列入不代表一定不可建城，可能只是 3 格内仍有未探索迷雾）；若已探索但脱离实时视野的 3 格内后来新建了敌城，权威裁定会返回 `invalid-city-site`，且该坐标会立即从本座位的后续推荐中剔除。
 - **科研与规章**：30 项分支科技树（`SetResearch`），勿让科研空转；联盟点数推进规章（`SetCharter`），解锁政体（`SetGovernment`）与方针卡槽（`SetPolicies`，规章达成或跨世代时免费换卡）。
 - **城市羁绊**：首都永稳；分城羁绊跌到 0 会脱离为中立营地，驻军、宝可梦中心、属性道馆、花园可稳住羁绊。
 
@@ -112,7 +112,7 @@ node tools/agent-arena/arena.mjs act \
 ```
 - 动作也可以先写入临时文件再用 `--action-file /tmp/action.json` 传入，避免 Shell 引号转义问题；批量文件支持 `--actions-file -` 从标准输入读取，数组中每项可写 `{"action":{...},"reason":"...","expectedSeq":N}` 或直接写动作对象（未指定单项 `expectedSeq` 时按起始 `--expected-seq` 逐条顺延递增校验）。
 - 加上 `--with-state`（可叠加 `--compact`）可在动作成功后直接拿到最新 `state`（省一次 `state` 调用）。
-- **非法动作与并发冲突不崩溃**：若字段错误、规则不满足或并发锁繁忙，退出码为 `2`，stdout 仍返回结构化 JSON。仅当拒绝原因只与**本座位自身状态**（金币、经验、库存、冷却、科技、本城/赛季上限等）或**当前已可见目标**相关时，才会透传白名单原因码（如 `harvest-own-territory`、`season-entered`、`hall-gold`、`insufficient-gold`、`xp-insufficient`、`peace-required` 等）；**凡涉及视野外/未探明对象或非己方实体时，一律返回通用 `invalid-command`**，绝不通过报错泄露迷雾信息：
+- **非法动作与并发冲突不崩溃**：若字段错误、规则不满足或并发锁繁忙，退出码为 `2`，stdout 仍返回结构化 JSON。对战台在提交内核前会校验远程目标可见性——`SpreadFaith` 仅允许作用于己方城市或你已探索记住的敌方城市（`knownCities`），`ReclaimCity` 仅允许作用于当前视野内的中立营地，对未见过的迷雾城市提交会直接返回通用 `invalid-command`（不扣供奉点/金币、不产生事件）。拒绝诊断仅当原因只与**本座位自身状态**（金币、经验、库存、冷却、科技、本城/赛季上限等）或**已知/当前可见目标**相关时，才会透传白名单原因码（如 `harvest-own-territory`、`season-entered`、`hall-gold`、`insufficient-gold`、`xp-insufficient`、`spread-range`、`peace-required` 等）；**凡涉及视野外/未探明对象或非己方实体时，一律返回通用 `invalid-command`**，绝不通过成功结果或报错泄露迷雾信息：
   ```json
   { "ok": false, "code": "unreachable", "reason": "unreachable", "hint": "目标坐标不在该单位当前移动范围内或被阻挡。", "expectedSeq": 14 }
   ```

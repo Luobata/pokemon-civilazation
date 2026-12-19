@@ -8,7 +8,7 @@ import { isLeaderId } from '../../src/content/leaders.ts';
 import { contentFor, STARTER_IDS, unitDefinition } from '../../src/content/units.ts';
 import { hexDistance, hexToIndex, indexToHex } from '../../src/core/hex.ts';
 import { isMapUnit } from '../../src/core/model.ts';
-import type { Command, PlayerView } from '../../src/core/model.ts';
+import type { Command, GameState, PlayerView } from '../../src/core/model.ts';
 import { step } from '../../src/core/step.ts';
 import { observe } from '../../src/core/vision.ts';
 import { runBotLoop } from '../../tools/agent-arena/bot.ts';
@@ -1652,5 +1652,258 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     expect(nextPkt.self.goldBreakdown.completingUpkeep).toBe(expectedNewUpkeep);
     expect(nextPkt.self.goldBreakdown.upkeep).toBe(basePkt.self.goldBreakdown.upkeep + expectedNewUpkeep);
     expect(nextPkt.self.goldBreakdown.netPerRound).toBe(nextPkt.self.goldBreakdown.income - nextPkt.self.goldBreakdown.upkeep);
+  });
+
+  test('M5: SpreadFaith & ReclaimCity block unseen in-range fog cities before step() across CLI, HTTP single, and HTTP batch', async () => {
+    const dir = path.join(workDir, 'm5-fog-success-gate');
+    const created = await createMatch(dir, {
+      matchId: 'm5-gate',
+      seed: 42,
+      seats: parseSeatSpecs('agent:faith,agent:science', { seed: 42 }),
+      gameplayVersion: 29,
+      roundCap: 40,
+    });
+    const tok0 = created.tokens.seats[0]!;
+    const rawBeforeEdit = await readFile(path.join(dir, 'save.json'), 'utf8');
+    const save = deserializeSave(rawBeforeEdit);
+    const state = save.state;
+    const content = contentFor(state.setup);
+
+    // Seat 0 founds faith with ample offering points & gold
+    state.expansion!.faith!.faiths[0] = { founderId: 0, legend: 'lugia', tenets: ['missionaries', 'pilgrims'], foundedRound: 1 };
+    state.expansion!.civilization.players[0]!.offeringPoints = 60;
+    state.players[0]!.gold = 200;
+
+    const hq0 = state.cities[state.players[0]!.headquartersCityId]!;
+    const hq1 = state.cities[state.players[1]!.headquartersCityId]!;
+    const view0Initial = observe(state, 0, content);
+    const visible0 = new Set(view0Initial.visibleTileIds);
+
+    // Find an unseen land tile within SpreadFaith range (dist 5 <= 8) AND within ReclaimCity range (dist 5 <= 6)
+    let fogInRangePos: { q: number; r: number } | null = null;
+    let fogNeutralPos: { q: number; r: number } | null = null;
+    let fogOutOfRangePos: { q: number; r: number } | null = null;
+    let fogRememberedNeutralPos: { q: number; r: number } | null = null;
+    for (let idx = 0; idx < state.map.tiles.length; idx++) {
+      if (visible0.has(idx) || state.map.tiles[idx] === 'ocean') continue;
+      const pos = indexToHex(idx, state.map);
+      const dist = hexDistance(hq0.position, pos, state.map);
+      if (dist >= 4 && dist <= 5 && !fogInRangePos) {
+        fogInRangePos = pos;
+      } else if (dist >= 4 && dist <= 5 && fogInRangePos && hexDistance(fogInRangePos, pos, state.map) >= 2 && !fogNeutralPos) {
+        fogNeutralPos = pos;
+      } else if (dist >= 4 && dist <= 6 && fogInRangePos && fogNeutralPos
+        && hexDistance(fogInRangePos, pos, state.map) >= 2 && hexDistance(fogNeutralPos, pos, state.map) >= 2 && !fogRememberedNeutralPos) {
+        fogRememberedNeutralPos = pos;
+      } else if (dist >= 9 && dist <= 12 && hexDistance(hq1.position, pos, state.map) >= 2 && !fogOutOfRangePos) {
+        fogOutOfRangePos = pos;
+      }
+      if (fogInRangePos && fogNeutralPos && fogRememberedNeutralPos && fogOutOfRangePos) break;
+    }
+    expect(fogInRangePos).not.toBeNull();
+    expect(fogNeutralPos).not.toBeNull();
+    expect(fogRememberedNeutralPos).not.toBeNull();
+    expect(fogOutOfRangePos).not.toBeNull();
+
+    // Inject synthetic cities cleanly into state.cities:
+    // 1) fogEnemyId: unseen enemy city within 5 hexes (core step() WOULD succeed on SpreadFaith!)
+    const fogEnemyId = 901;
+    state.cities[fogEnemyId] = {
+      ...hq1,
+      id: fogEnemyId,
+      ownerId: 1,
+      position: { ...fogInRangePos! },
+      workedTileIds: [],
+      lockedTileIds: [],
+      queue: [],
+      pendingDeployments: [],
+    };
+    // 2) fogNeutralId: unseen neutral camp within 5 hexes (core step() WOULD succeed on ReclaimCity!)
+    const fogNeutralId = 902;
+    state.cities[fogNeutralId] = {
+      ...hq1,
+      id: fogNeutralId,
+      ownerId: null,
+      position: { ...fogNeutralPos! },
+      workedTileIds: [],
+      lockedTileIds: [],
+      queue: [],
+      pendingDeployments: [],
+    };
+    // 3) rememberedNeutralCapturedId: seat 0 remembers it as neutral (ownerId: null) in fog, but enemy silently captured it
+    const rememberedNeutralCapturedId = 903;
+    state.cities[rememberedNeutralCapturedId] = {
+      ...hq1,
+      id: rememberedNeutralCapturedId,
+      ownerId: 1,
+      position: { ...fogRememberedNeutralPos! },
+      workedTileIds: [],
+      lockedTileIds: [],
+      queue: [],
+      pendingDeployments: [],
+    };
+    state.knowledge[0]!.lastKnownCities[rememberedNeutralCapturedId] = {
+      ownerId: null,
+      position: { ...fogRememberedNeutralPos! },
+      lastSeenRound: 1,
+      headquartersOf: null,
+    };
+    // 4) rememberedOutOfRangeId: remembered enemy city > 8 hexes away (S18: should surface spread-range)
+    const rememberedOutOfRangeId = 904;
+    state.cities[rememberedOutOfRangeId] = {
+      ...hq1,
+      id: rememberedOutOfRangeId,
+      ownerId: 1,
+      position: { ...fogOutOfRangePos! },
+      workedTileIds: [],
+      lockedTileIds: [],
+      queue: [],
+      pendingDeployments: [],
+    };
+    state.knowledge[0]!.lastKnownCities[rememberedOutOfRangeId] = {
+      ownerId: 1,
+      position: { ...fogOutOfRangePos! },
+      lastSeenRound: 1,
+      headquartersOf: null,
+    };
+    // Ensure fogEnemyId and fogNeutralId are truly unseen by seat 0
+    delete state.knowledge[0]!.lastKnownCities[fogEnemyId];
+    delete state.knowledge[0]!.lastKnownCities[fogNeutralId];
+
+    // Confirm raw core `step()` WOULD succeed on both unseen targets (proving test genuinely exercises M5 precheck!)
+    const rawSpread = step(state, { actorId: 0, expectedSeq: 0, action: { type: 'SpreadFaith', cityId: fogEnemyId } }, content);
+    expect(rawSpread.ok).toBe(true);
+    const rawReclaim = step(state, { actorId: 0, expectedSeq: 0, action: { type: 'ReclaimCity', cityId: fogNeutralId } }, content);
+    expect(rawReclaim.ok).toBe(true);
+
+    const savedJson = serializeSave(state, save.log);
+    await writeFile(path.join(dir, 'save.json'), savedJson, 'utf8');
+
+    const { server } = createArenaHttpServer({ rootDir: dir, singleMatchDir: true });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const assertBlockedIdentically = async (actions: readonly unknown[], label: string) => {
+      // Path A: Local submitSeatAction
+      const localRes = [];
+      for (const action of actions) {
+        const res = await submitSeatAction(dir, 0, action, { token: tok0, expectedSeq: 0, reason: `local-${label}` });
+        expect(res.ok, `${label} local must reject`).toBe(false);
+        if (!res.ok) localRes.push({ code: res.code, reason: res.reason, hint: res.hint });
+      }
+      for (const r of localRes) {
+        expect(r, `${label} local parity`).toEqual(localRes[0]);
+        expect(r.code, `${label} local code`).toBe('invalid-command');
+      }
+
+      // Path B: HTTP single POST /act
+      const httpSingle = [];
+      for (const action of actions) {
+        const res = await fetch(`${base}/api/arena/matches/m5-gate/act`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${tok0}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ expectedSeq: 0, action, reason: `http-single-${label}` }),
+        });
+        expect(res.status).toBe(409);
+        const body = await res.json() as { ok: boolean; code: string; reason: string; hint: string; events?: unknown[] };
+        expect(body.ok).toBe(false);
+        httpSingle.push({ code: body.code, reason: body.reason, hint: body.hint });
+      }
+      for (const r of httpSingle) expect(r, `${label} http-single parity`).toEqual(localRes[0]);
+
+      // Path C: HTTP batch POST /act-batch
+      const httpBatch = [];
+      for (const action of actions) {
+        const res = await fetch(`${base}/api/arena/matches/m5-gate/act-batch`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${tok0}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ expectedSeq: 0, actions: [{ action, reason: `http-batch-${label}` }] }),
+        });
+        expect(res.status).toBe(409);
+        const body = await res.json() as { ok: boolean; accepted: number; results: { code?: string; reason?: string; hint?: string; events?: unknown[] }[] };
+        expect(body.ok).toBe(false);
+        expect(body.accepted).toBe(0);
+        const item = body.results[0]!;
+        expect(item.events).toEqual([]);
+        httpBatch.push({ code: item.code, reason: item.reason, hint: item.hint });
+      }
+      for (const r of httpBatch) expect(r, `${label} http-batch parity`).toEqual(localRes[0]);
+
+      // Verify state & save.json remained completely untouched (0 offering/gold spent, 0 events, 0 seq advance)
+      const saveAfter = await readFile(path.join(dir, 'save.json'), 'utf8');
+      expect(saveAfter, `${label} save.json untouched`).toBe(savedJson);
+      const parsedAfter = (JSON.parse(saveAfter) as { state: GameState }).state;
+      expect(parsedAfter.commandSeq).toBe(0);
+      expect(parsedAfter.expansion!.civilization.players[0]!.offeringPoints).toBe(60);
+      expect(parsedAfter.players[0]!.gold).toBe(200);
+      expect(parsedAfter.expansion!.faith!.cityFaith[fogEnemyId]).toBeUndefined();
+      expect(parsedAfter.cities[fogNeutralId]!.ownerId).toBeNull();
+    };
+
+    try {
+      // M5-1: SpreadFaith on unseen in-range enemy city, remembered-neutral-then-captured fog city, and non-existent city
+      await assertBlockedIdentically([
+        { type: 'SpreadFaith', cityId: fogEnemyId },
+        { type: 'SpreadFaith', cityId: rememberedNeutralCapturedId },
+        { type: 'SpreadFaith', cityId: 999999 },
+      ], 'spread-faith-unseen');
+
+      // CLI entry point check on unseen in-range enemy city -> exit code 2, save unchanged
+      expect(await runCli([
+        'act', '--match', dir, '--seat', '0', '--token', tok0, '--expected-seq', '0',
+        '--action', JSON.stringify({ type: 'SpreadFaith', cityId: fogEnemyId }),
+        '--reason', 'cli-m5-probe',
+      ])).toBe(2);
+      expect(await readFile(path.join(dir, 'save.json'), 'utf8')).toBe(savedJson);
+
+      // M5-2: ReclaimCity on unseen in-range neutral camp vs non-existent city
+      await assertBlockedIdentically([
+        { type: 'ReclaimCity', cityId: fogNeutralId },
+        { type: 'ReclaimCity', cityId: 999999 },
+      ], 'reclaim-city-unseen');
+
+      // S18: Remembered out-of-range enemy city surfaces `spread-range` (since seat already knows its position)
+      const knownFarRes = await submitSeatAction(dir, 0, { type: 'SpreadFaith', cityId: rememberedOutOfRangeId }, {
+        token: tok0,
+        expectedSeq: 0,
+        reason: 's18-known-far',
+      });
+      expect(knownFarRes).toMatchObject({ ok: false, code: 'spread-range' });
+
+      // Positive control 1: Once fogEnemyId is known in lastKnownCities (with ownerId: 1), SpreadFaith succeeds!
+      const knownSave = JSON.parse(await readFile(path.join(dir, 'save.json'), 'utf8')) as { state: GameState; log: typeof save.log };
+      knownSave.state.knowledge[0]!.lastKnownCities[fogEnemyId] = {
+        ownerId: 1,
+        position: { ...fogInRangePos! },
+        lastSeenRound: 1,
+        headquartersOf: null,
+      };
+      // Positive control 2: Place own unit on fogNeutralPos so fogNeutralId becomes currently visible -> ReclaimCity succeeds!
+      const ownUnit0 = Object.values(knownSave.state.units).find(u => u.ownerId === 0 && isMapUnit(u))!;
+      ownUnit0.position = { ...fogNeutralPos! };
+      await writeFile(path.join(dir, 'save.json'), serializeSave(knownSave.state, knownSave.log), 'utf8');
+
+      const spreadOk = await submitSeatAction(dir, 0, { type: 'SpreadFaith', cityId: fogEnemyId }, {
+        token: tok0,
+        expectedSeq: 0,
+        reason: 'known-enemy-spread',
+      });
+      expect(spreadOk.ok).toBe(true);
+      const afterSpread = (JSON.parse(await readFile(path.join(dir, 'save.json'), 'utf8')) as { state: GameState }).state;
+      expect(afterSpread.expansion!.civilization.players[0]!.offeringPoints).toBe(45);
+
+      const reclaimOk = await submitSeatAction(dir, 0, { type: 'ReclaimCity', cityId: fogNeutralId }, {
+        token: tok0,
+        expectedSeq: 1,
+        reason: 'visible-neutral-reclaim',
+      });
+      expect(reclaimOk.ok).toBe(true);
+      const afterReclaim = (JSON.parse(await readFile(path.join(dir, 'save.json'), 'utf8')) as { state: GameState }).state;
+      expect(afterReclaim.cities[fogNeutralId]!.ownerId).toBe(0);
+      expect(afterReclaim.commandSeq).toBe(2);
+      expect(afterReclaim.players[0]!.gold).toBeLessThan(200);
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+    }
   });
 });

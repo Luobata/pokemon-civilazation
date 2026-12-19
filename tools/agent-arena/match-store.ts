@@ -9,7 +9,7 @@ import type { CommandLog } from '../../src/app/session.ts';
 import { rememberCityRejection } from '../../src/ai/memory.ts';
 import type { RejectedCitySite } from '../../src/ai/memory.ts';
 import { planNext } from '../../src/ai/plan.ts';
-import { RULE_QUERIES } from '../../src/ai/query.ts';
+import { knownCities, RULE_QUERIES } from '../../src/ai/query.ts';
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
 import { eraState, isEraProgression, isGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../../src/content/eras.ts';
 import { stoneEvolutionsFor } from '../../src/content/roster.ts';
@@ -188,6 +188,7 @@ const REJECTION_HINTS: Record<string, string> = {
   'faith-founded': '你已创立过信仰，无法重复创立。',
   'faith-missing': '尚未创立信仰，无法传播信仰。',
   'faith-offering': '供奉点或累计供奉不足，无法执行该信仰操作。',
+  'spread-range': '目标城市超出传教射程（须距离任意己方城市不超过 8 格）。',
   'legend-taken': '该传说宝可梦信仰已被其他文明抢先创立。',
   'tenets-invalid': '信仰教条须选择 2 项不重复的有效教条。',
   'essence-short': '对应属性精华库存不足。',
@@ -416,7 +417,37 @@ const SAFE_EXPANSION_REJECTION_CODES = new Set<string>([
   'sanctuary-owned',
   'unit-not-on-site',
   'guardian-unavailable',
+  // Known-city SpreadFaith range check (city knowledge verified first)
+  'spread-range',
 ]);
+
+function hasKnownSpreadFaithTarget(view: PlayerView, cityId: number): boolean {
+  if (view.economy.cities.some(c => c.id === cityId)) return true;
+  return knownCities(view).some(c => c.id === cityId && c.ownerId !== null);
+}
+
+/**
+ * Arena-layer fog guard executed BEFORE calling core `step()`.
+ * Core validators for `SpreadFaith` and `ReclaimCity` check map range without verifying
+ * seat visibility/knowledge, which would allow probing unseen fog city IDs via action success.
+ * Blocking unseen targets here enforces fog parity without modifying `src/core/`.
+ */
+function violatesArenaFogPrecheck(
+  state: GameState,
+  actorId: number,
+  action: Command['action'],
+  content: Content,
+): boolean {
+  if (action.type === 'SpreadFaith') {
+    const view = observe(state, actorId, content);
+    return !hasKnownSpreadFaithTarget(view, action.cityId);
+  }
+  if (action.type === 'ReclaimCity') {
+    const view = observe(state, actorId, content);
+    return !view.cities.some(c => c.id === action.cityId);
+  }
+  return false;
+}
 
 /**
  * Verify that every entity referenced by an expansion action is either owned by `actorId`
@@ -446,6 +477,7 @@ function isExpansionTargetVisibleToSeat(view: PlayerView, actorId: number, actio
     case 'ChallengeGuardian':
       return (view.expansion?.civilization.sanctuaries ?? []).some(s => s.id === action.siteId);
     case 'SpreadFaith':
+      return hasKnownSpreadFaithTarget(view, action.cityId);
     case 'ReclaimCity':
       return visibleCityIds.has(action.cityId);
     case 'ChallengeGym':
@@ -1862,6 +1894,9 @@ export async function submitSeatAction(
 
     const command: Command = { actorId: seatId, expectedSeq: validated.expectedSeq, action: validated.action };
     const before = state;
+    if (violatesArenaFogPrecheck(before, seatId, command.action, content)) {
+      return reject('invalid-command');
+    }
     const warnings = command.action.type === 'EndTurn' && !options.force
       ? computeEndTurnWarnings(before, seatId, commands)
       : [];
@@ -2130,6 +2165,10 @@ export async function submitSeatActionBatch(
 
       const command: Command = { actorId: seatId, expectedSeq: validated.expectedSeq, action: validated.action };
       const before = currentState;
+      if (violatesArenaFogPrecheck(before, seatId, command.action, content)) {
+        recordReject(i, rawAction, reasonText, suppliedSeq, 'invalid-command');
+        break;
+      }
       const itemWarnings = command.action.type === 'EndTurn' && !options.force
         ? computeEndTurnWarnings(before, seatId, commands)
         : [];
