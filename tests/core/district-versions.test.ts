@@ -19,10 +19,12 @@ test('v29 is the default baseline across setup, room and CLI; v28 is the experim
   expect(isGameplayVersion(26)).toBe(false);
   expect(isGameplayVersion(28)).toBe(true);
   expect(isGameplayVersion(29)).toBe(true);
-  expect(isGameplayVersion(30)).toBe(false);
+  expect(isGameplayVersion(30)).toBe(true);
+  expect(isGameplayVersion(31)).toBe(false);
   expect(validateRoomCreateRequest({ seed: 31 })?.gameplayVersion).toBe(29);
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 27 })?.gameplayVersion).toBe(27);
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 28 })?.gameplayVersion).toBe(28);
+  expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 30 })?.gameplayVersion).toBe(30);
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 10 })).toBeNull();
   expect(parseLeaderBalanceArgs(['--expansion', 'true', '--eras', 'simple']).config.gameplayVersion).toBe(29);
 });

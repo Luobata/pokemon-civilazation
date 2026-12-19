@@ -54,7 +54,7 @@ export function victoryPaths(view: PlayerView): Path[] {
     const mine = exp.faith.faiths.find(item => item.founderId === view.playerId);
     const top = [...exp.faith.faiths].filter(item => item.founderId !== view.playerId).sort((a, b) => b.followers - a.followers)[0];
     const { totalCities, winSharePercent, victory } = exp.faith;
-    const requirements = '每个在场对手至少 1 城皈依' + (view.gameplayVersion === 29 ? '，每个出局对手的旧首都也要皈依（不论归属）' : '');
+    const requirements = '每个在场对手至少 1 城皈依' + ((view.gameplayVersion ?? 0) >= 29 ? '，每个出局对手的旧首都也要皈依（不论归属）' : '');
     const missing = victory.opponents.filter(civ => !civ.converted).map(civ => civName(view, civ.id) + (civ.eliminated ? '的旧首都' : ''));
     const detail = [mine ? LEGENDS[mine.legend].name + '信仰' : '尚未创立', `全图含中立城 ${totalCities}/${victory.minimum} 座`,
       top && `对手最多 ${top.followers} 城（${LEGENDS[top.legend].name}）`, missing.length && '未皈依：' + missing.join('、')].filter(Boolean).join(' · ');
