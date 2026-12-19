@@ -1,0 +1,56 @@
+{
+  "id": "diplomacy",
+  "name": "外交联盟",
+  "tagline": "合纵连横、互利贸易、稳扎和平环境，以联盟大会冠军或华丽大赛/综合霸权取胜",
+  "recommendedLeaders": ["jasmine", "jenny", "joy"],
+  "recommendedStarters": ["squirtle", "bulbasaur"],
+  "primaryVictoryRoutes": ["championship", "contest"],
+  "secondaryVictoryRoutes": ["origin", "score"],
+  "goals": {
+    "early": "前 20 轮零主动开战，快速建立 3 座安全防御型城市，尽早向周边文明发出贸易提议(ProposeTrade)与同盟提议(ProposeAlliance)，靠高信任锁死安全边境。",
+    "mid": "20-55 轮利用和平红利集中培养 6 只高战力精锐队（进化+晋升+技能学习器+特训），备战第 40/60/80 轮联盟大会（RegisterChampionshipTeam）并挑战巡回道馆与四天王拿冠军折算。",
+    "late": "通过赢下两届联盟大会（或通关四天王折算 1 冠 + 1 届大会冠军）达成冠军胜利；若多人局出现霸权玩家接近胜利预警，则联合盟友合围压制，同时保有华丽大赛/计分后手。"
+  },
+  "priorities": [
+    "1. 外交动作最高优先：第一时间回应善意贸易/同盟/停战提议；对所有和平且未敌对的文明尽早提议贸易(ProposeTrade)并逐步缔结同盟(ProposeAlliance)，多余稀有树果送贸易伙伴(GiftBerry)刷信任与金币。",
+    "2. 严格维持和平状态以获得联盟大会报名资格（战争期间不能报名 RegisterChampionshipTeam！）。",
+    "3. 尽早凑齐 6 只满编高阶段宝可梦队伍，在每届联盟大会前提前完成 RegisterChampionshipTeam，同步攻克巡回道馆攒徽章与免费学习器，具备实力时挑战四天王(ChallengeEliteFour)。",
+    "4. 善用霸主供奉(OfferToOverlord)获取羁绊视野与产出，稳步铺开花园与友好商店，顺手建华丽大赛馆参加赛季巡演(EnterContest/HoldContest)。",
+    "5. 在关键边境保留精锐防御阵线（若选君莎则靠高视野+高城市反击拒敌），让好战对手知难而退。",
+    "6. 仅在某对手即将触发征服/信仰等终结条件且无法和平阻止时，才联合盟友实施定点威慑或止损宣战。"
+  ],
+  "techPath": [
+    "berryCultivation",
+    "domestication",
+    "seafaring",
+    "commerce",
+    "stoneCraft",
+    "typeResearch",
+    "ballCraft",
+    "contestArts",
+    "medicine",
+    "training",
+    "leagueRules",
+    "eliteTraining",
+    "championLeague"
+  ],
+  "buildingsAndDistricts": {
+    "buildings": ["meetingHall", "trainingGround", "pasture", "workshop"],
+    "districts": ["gardenDistrict", "gymDistrict", "harborDistrict"],
+    "projects": ["gymDrill", "contestRehearsal", "festival"]
+  },
+  "governance": {
+    "charterOrder": ["gymCode", "tradeGuild", "rangerCharter", "pokemonLeague", "breederAssociation", "eliteFour"],
+    "preferredGovernments": ["merchantAssembly", "championCouncil"],
+    "preferredPolicies": ["marketDay", "nurseCorps", "rangerPatrol", "gymChallenge"]
+  },
+  "diplomacyStance": "坚定和平与合纵连横。永不背叛同盟（BetrayAlliance 信任暴跌 -50 且掉口碑）；尽量把强邻拉进同盟圈，集中外交与经济红利冲刺联盟大会与华丽大赛。",
+  "taboos": [
+    "禁止在联盟大会临近（距离开赛 ≤8 轮）时主动宣战，否则直接失去大会报名资格。",
+    "禁止主动背叛同盟(BetrayAlliance)，破坏长期外交信任体系。",
+    "禁止在没有 6 只主力宝可梦前荒废精锐培养，导致大会连败白白消耗血量。",
+    "禁止完全忽视城防沦为好战派的提款机，和平必须建立在足够防御威慑之上。",
+    "禁止拒绝合理的和平停战提议而陷入无底洞消耗战。"
+  ],
+  "decisionReasonStyle": "在 reason 中写清外交关系收益、同盟/贸易布局、联盟大会备战进度或合纵反制考量。"
+}

@@ -1,0 +1,443 @@
+#!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { EraProgression, GameplayVersion } from '../../src/content/eras.ts';
+import type { DisasterFrequency, VisionOcclusion } from '../../src/core/model.ts';
+import { createArenaHttpServer } from './http-server.ts';
+import { runBotLoop } from './bot.ts';
+import type { BotMode } from './bot.ts';
+import {
+  createMatch,
+  generateMatchSummary,
+  getMatchStatus,
+  getSeatAsciiMap,
+  getSeatState,
+  pauseMatch,
+  resumeMatch,
+  settleMatch,
+  submitSeatAction,
+  verifyMatchReplay,
+  waitForTurn,
+} from './match-store.ts';
+import { ARENA_STYLE_IDS, isArenaStyleId, loadAllStyles, loadStyle, parseSeatSpecs, styleFilePath } from './styles.ts';
+
+const MAP_PRESETS: Record<string, { width: number; height: number }> = {
+  small: { width: 24, height: 16 },
+  standard: { width: 30, height: 20 },
+  large: { width: 40, height: 26 },
+  huge: { width: 56, height: 36 },
+};
+
+type ParsedFlags = {
+  flags: Record<string, string | boolean>;
+  positionals: string[];
+};
+
+function parseFlags(argv: string[]): ParsedFlags {
+  const flags: Record<string, string | boolean> = {};
+  const positionals: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!arg.startsWith('--')) {
+      positionals.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf('=');
+    if (eq > 0) {
+      flags[arg.slice(2, eq)] = arg.slice(eq + 1);
+      continue;
+    }
+    const key = arg.slice(2);
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) {
+      flags[key] = true;
+    } else {
+      flags[key] = next;
+      i++;
+    }
+  }
+  return { flags, positionals };
+}
+
+function strFlag(flags: Record<string, string | boolean>, name: string): string | undefined {
+  const value = flags[name];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function intFlag(flags: Record<string, string | boolean>, name: string): number | undefined {
+  const raw = strFlag(flags, name);
+  if (raw === undefined) return undefined;
+  const num = Number(raw);
+  if (!Number.isSafeInteger(num)) throw new Error(`--${name} must be an integer, got "${raw}".`);
+  return num;
+}
+
+function requireStr(flags: Record<string, string | boolean>, name: string): string {
+  const value = strFlag(flags, name);
+  if (!value) throw new Error(`Missing required option --${name}.`);
+  return value;
+}
+
+function requireInt(flags: Record<string, string | boolean>, name: string): number {
+  const value = intFlag(flags, name);
+  if (value === undefined) throw new Error(`Missing required integer option --${name}.`);
+  return value;
+}
+
+function printJson(value: unknown, compact = false): void {
+  process.stdout.write(`${JSON.stringify(value, null, compact ? 0 : 2)}\n`);
+}
+
+async function httpRequestJson(
+  baseUrl: string,
+  pathname: string,
+  options: { method?: 'GET' | 'POST'; token?: string; body?: unknown } = {},
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  const url = `${baseUrl.replace(/\/+$/, '')}${pathname}`;
+  const headers: Record<string, string> = {};
+  if (options.token) headers.authorization = `Bearer ${options.token}`;
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(url, {
+    method: options.method ?? 'GET',
+    headers,
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  });
+  const text = await res.text();
+  return { status: res.status, data: JSON.parse(text) as Record<string, unknown> };
+}
+
+function usage(): string {
+  return [
+    'Pokemon Civilization Agent Arena CLI',
+    '',
+    'Usage: node tools/agent-arena/cli.ts <command> [options]',
+    '',
+    'Commands:',
+    '  create    --dir <path> --seats <spec> [--seed 42] [--map small|standard|large|huge] [--width N --height N]',
+    '            [--gameplay 29] [--era simple-v1|full-v1] [--round-limit 100|200|300] [--round-cap N] [--match-id ID]',
+    '  state     (--match <dir> --seat <id> [--token T] | --url <http://...> --match-id <id> --token <seatToken>) [--recent 15] [--compact]',
+    '  map       (--match <dir> --seat <id> [--token T] | --url <http://...> --match-id <id> --token <seatToken>)',
+    '  act       (--match <dir> --seat <id> [--token T] | --url <http://...> --match-id <id> --token <seatToken>)',
+    '            (--action <json> | --action-file <path>) [--reason <text>] [--expected-seq <n>] [--with-state]',
+    '  end-turn  (--match <dir> --seat <id> [--token T] | --url <http://...> --match-id <id> --token <seatToken>) [--reason <text>] [--expected-seq <n>] [--with-state]',
+    '  wait      (--match <dir> --seat <id> [--token T] | --url <http://...> --match-id <id> --token <seatToken>) [--timeout <sec>] [--no-state]',
+    '  status    (--match <dir> | --url <http://...> --match-id <id>)',
+    '  summary   (--match <dir> | --url <http://...> --match-id <id>)',
+    '  pause     (--match <dir> | --url <http://...> --match-id <id> --token <adminToken>) [--reason <text>]',
+    '  resume    (--match <dir> | --url <http://...> --match-id <id> --token <adminToken>) [--extend-round-cap <n>]',
+    '  settle    (--match <dir> | --url <http://...> --match-id <id> --token <adminToken>) [--reason <text>]',
+    '  verify    --match <dir>',
+    '  styles    [--id conquest|science|faith|economy|diplomacy]',
+    '  bot       --match <dir> --seat <id> [--mode heuristic|random] [--seed N] [--timeout 60] [--token T]',
+    '  serve     --dir <path> [--single] [--port 8790] [--host 127.0.0.1] [--admin-token <token>]',
+    '',
+    'Seat spec examples:',
+    '  PvP:   --seats agent:conquest,agent:science',
+    '  PvE:   --seats agent:faith,ai:aggressive,ai:expansion',
+    '  Full:  --seats agent:conquest:lance:charmander,agent:diplomacy:jasmine:squirtle,ai:conservative:jenny',
+  ].join('\n');
+}
+
+export async function runCli(argv: string[]): Promise<number> {
+  const [command, ...rest] = argv;
+  if (!command || command === '--help' || command === '-h' || command === 'help') {
+    process.stdout.write(`${usage()}\n`);
+    return 0;
+  }
+
+  const { flags } = parseFlags(rest);
+  const compact = Boolean(flags.compact);
+  const url = strFlag(flags, 'url');
+  const matchDir = strFlag(flags, 'match') ? path.resolve(strFlag(flags, 'match')!) : undefined;
+  const matchId = strFlag(flags, 'match-id') ?? 'default';
+  const token = strFlag(flags, 'token');
+
+  if (command === 'styles') {
+    const id = strFlag(flags, 'id');
+    if (id) {
+      if (!isArenaStyleId(id)) throw new Error(`Unknown style "${id}". Valid: ${ARENA_STYLE_IDS.join(', ')}.`);
+      printJson({ ok: true, file: styleFilePath(id), style: loadStyle(id) }, compact);
+    } else {
+      const all = loadAllStyles();
+      printJson({
+        ok: true,
+        styles: ARENA_STYLE_IDS.map(styleId => ({
+          id: styleId,
+          name: all[styleId].name,
+          tagline: all[styleId].tagline,
+          file: styleFilePath(styleId),
+          recommendedLeaders: all[styleId].recommendedLeaders,
+          primaryVictoryRoutes: all[styleId].primaryVictoryRoutes,
+        })),
+      }, compact);
+    }
+    return 0;
+  }
+
+  if (command === 'create') {
+    const dir = path.resolve(requireStr(flags, 'dir'));
+    const seats = parseSeatSpecs(requireStr(flags, 'seats'));
+    const seed = intFlag(flags, 'seed') ?? 42;
+    const presetName = strFlag(flags, 'map');
+    const preset = presetName ? MAP_PRESETS[presetName] : undefined;
+    if (presetName && !preset) throw new Error(`Unknown --map "${presetName}". Valid: ${Object.keys(MAP_PRESETS).join(', ')}.`);
+    const width = intFlag(flags, 'width') ?? preset?.width ?? 24;
+    const height = intFlag(flags, 'height') ?? preset?.height ?? 16;
+    const gameplayVersion = (intFlag(flags, 'gameplay') ?? 29) as GameplayVersion;
+    const eraProgression = (strFlag(flags, 'era') ?? 'simple-v1') as EraProgression;
+    const roundLimit = (intFlag(flags, 'round-limit') ?? 100) as 100 | 200 | 300;
+    const roundCap = intFlag(flags, 'round-cap') ?? roundLimit;
+    const visionOcclusion = strFlag(flags, 'vision') as VisionOcclusion | undefined;
+    const disasters = strFlag(flags, 'disasters') as DisasterFrequency | undefined;
+    const created = await createMatch(dir, {
+      matchId: strFlag(flags, 'match-id'),
+      seed,
+      width,
+      height,
+      gameplayVersion,
+      eraProgression,
+      roundLimit,
+      roundCap,
+      visionOcclusion,
+      disasters,
+      seats,
+    });
+    printJson({
+      ok: true,
+      matchDir: dir,
+      meta: created.meta,
+      tokens: created.tokens,
+      files: {
+        save: path.join(dir, 'save.json'),
+        summary: path.join(dir, 'summary.json'),
+        timeline: path.join(dir, 'timeline.jsonl'),
+        decisionsDir: path.join(dir, 'decisions'),
+      },
+    }, compact);
+    return 0;
+  }
+
+  if (command === 'state') {
+    if (url) {
+      const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/state`, { token: requireStr(flags, 'token') });
+      printJson(res.data, compact);
+      return res.status === 200 ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const seatId = requireInt(flags, 'seat');
+    const recentLimit = intFlag(flags, 'recent') ?? 15;
+    const { packet } = await getSeatState(matchDir, seatId, { token, recentLimit });
+    printJson({ ok: true, state: packet }, compact);
+    return 0;
+  }
+
+  if (command === 'map') {
+    if (url) {
+      const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/map`, { token: requireStr(flags, 'token') });
+      if (flags.json) printJson(res.data, compact);
+      else process.stdout.write(`${String(res.data.map ?? '')}\n`);
+      return res.status === 200 ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const seatId = requireInt(flags, 'seat');
+    const ascii = await getSeatAsciiMap(matchDir, seatId, token);
+    if (flags.json) printJson({ ok: true, map: ascii }, compact);
+    else process.stdout.write(`${ascii}\n`);
+    return 0;
+  }
+
+  if (command === 'act' || command === 'end-turn') {
+    let rawAction: unknown;
+    if (command === 'end-turn') {
+      rawAction = { type: 'EndTurn' };
+    } else {
+      const actionFile = strFlag(flags, 'action-file');
+      const actionText = actionFile ? await readFile(path.resolve(actionFile), 'utf8') : requireStr(flags, 'action');
+      try {
+        rawAction = JSON.parse(actionText) as unknown;
+      } catch (error) {
+        printJson({
+          ok: false,
+          code: 'invalid-json',
+          reason: `无法解析 --action JSON：${error instanceof Error ? error.message : String(error)}`,
+          hint: '请传入合法 JSON 字符串，例如 --action \'{"type":"EndTurn"}\'。',
+        }, compact);
+        return 2;
+      }
+    }
+    const reason = strFlag(flags, 'reason') ?? '';
+    const expectedSeq = intFlag(flags, 'expected-seq');
+    const includeState = Boolean(flags['with-state']);
+
+    if (url) {
+      const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/act`, {
+        method: 'POST',
+        token: requireStr(flags, 'token'),
+        body: { action: rawAction, reason, ...(expectedSeq === undefined ? {} : { expectedSeq }), includeState },
+      });
+      printJson(res.data, compact);
+      return res.data.ok === true ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const seatId = requireInt(flags, 'seat');
+    const result = await submitSeatAction(matchDir, seatId, rawAction, { expectedSeq, reason, token, includeState });
+    printJson(result, compact);
+    return result.ok ? 0 : 2;
+  }
+
+  if (command === 'wait') {
+    const timeoutSec = Number(strFlag(flags, 'timeout') ?? '120');
+    if (!Number.isFinite(timeoutSec) || timeoutSec < 0) throw new Error('--timeout must be a non-negative number of seconds.');
+    const timeoutMs = Math.round(timeoutSec * 1000);
+    const includeState = !flags['no-state'];
+    if (url) {
+      const res = await httpRequestJson(
+        url,
+        `/api/arena/matches/${encodeURIComponent(matchId)}/wait?timeoutMs=${timeoutMs}&includeState=${includeState ? '1' : '0'}`,
+        { token: requireStr(flags, 'token') },
+      );
+      printJson(res.data, compact);
+      return res.status === 200 ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const seatId = requireInt(flags, 'seat');
+    const result = await waitForTurn(matchDir, seatId, { timeoutMs, token, includeState });
+    printJson(result, compact);
+    return 0;
+  }
+
+  if (command === 'status') {
+    if (url) {
+      const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/status`);
+      printJson(res.data, compact);
+      return res.status === 200 ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const status = await getMatchStatus(matchDir);
+    printJson({ ok: true, ...status }, compact);
+    return 0;
+  }
+
+  if (command === 'summary') {
+    if (url) {
+      const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/summary`);
+      printJson(res.data, compact);
+      return res.status === 200 ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const summary = await generateMatchSummary(matchDir);
+    printJson({ ok: true, summary }, compact);
+    return 0;
+  }
+
+  if (command === 'pause') {
+    const reason = strFlag(flags, 'reason') ?? '主持人暂停对局';
+    if (url) {
+      const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/pause`, {
+        method: 'POST',
+        token: requireStr(flags, 'token'),
+        body: { reason },
+      });
+      printJson(res.data, compact);
+      return res.status === 200 ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const meta = await pauseMatch(matchDir, reason);
+    printJson({ ok: true, meta }, compact);
+    return 0;
+  }
+
+  if (command === 'resume') {
+    const extendRoundCap = intFlag(flags, 'extend-round-cap');
+    if (url) {
+      const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/resume`, {
+        method: 'POST',
+        token: requireStr(flags, 'token'),
+        body: extendRoundCap === undefined ? {} : { extendRoundCap },
+      });
+      printJson(res.data, compact);
+      return res.status === 200 ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const resumed = await resumeMatch(matchDir, { extendRoundCap });
+    printJson({ ok: true, ...resumed }, compact);
+    return 0;
+  }
+
+  if (command === 'settle') {
+    const reason = strFlag(flags, 'reason') ?? '主持人手动提前结算';
+    if (url) {
+      const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/settle`, {
+        method: 'POST',
+        token: requireStr(flags, 'token'),
+        body: { reason },
+      });
+      printJson(res.data, compact);
+      return res.status === 200 ? 0 : 2;
+    }
+    if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+    const settled = await settleMatch(matchDir, reason);
+    printJson({ ok: true, ...settled }, compact);
+    return 0;
+  }
+
+  if (command === 'verify') {
+    if (!matchDir) throw new Error('Specify --match <dir>.');
+    const verified = await verifyMatchReplay(matchDir);
+    printJson(verified, compact);
+    return 0;
+  }
+
+  if (command === 'bot') {
+    if (!matchDir) throw new Error('Specify --match <dir>.');
+    const seatId = requireInt(flags, 'seat');
+    const mode = (strFlag(flags, 'mode') ?? 'heuristic') as BotMode;
+    if (mode !== 'heuristic' && mode !== 'random') throw new Error('--mode must be heuristic or random.');
+    const seed = intFlag(flags, 'seed');
+    const timeoutSec = Number(strFlag(flags, 'timeout') ?? '60');
+    const result = await runBotLoop({
+      matchDir,
+      seatId,
+      mode,
+      seed,
+      token,
+      waitTimeoutMs: Math.round(timeoutSec * 1000),
+    });
+    printJson({ ok: true, bot: result }, compact);
+    return 0;
+  }
+
+  if (command === 'serve') {
+    const dir = path.resolve(requireStr(flags, 'dir'));
+    const port = intFlag(flags, 'port') ?? 8790;
+    const host = strFlag(flags, 'host') ?? '127.0.0.1';
+    const singleMatchDir = Boolean(flags.single);
+    const serverAdminToken = strFlag(flags, 'admin-token');
+    const { server } = createArenaHttpServer({ rootDir: dir, singleMatchDir, serverAdminToken });
+    await new Promise<void>(resolve => server.listen(port, host, resolve));
+    printJson({ ok: true, listening: `http://${host}:${port}`, rootDir: dir, singleMatchDir }, compact);
+    const shutdown = () => {
+      server.close(() => process.exit(0));
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+    return await new Promise<number>(() => { /* keep running until SIGINT/SIGTERM */ });
+  }
+
+  throw new Error(`Unknown command "${command}". Run with --help for usage.`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runCli(process.argv.slice(2)).then(
+    code => { process.exitCode = code; },
+    error => {
+      printJson({
+        ok: false,
+        code: 'cli-error',
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      process.exitCode = 1;
+    },
+  );
+}

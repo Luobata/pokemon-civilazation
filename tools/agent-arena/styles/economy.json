@@ -1,0 +1,56 @@
+{
+  "id": "economy",
+  "name": "经济扩张",
+  "tagline": "速铺多城、改良地块、连商路建设施区，以经济与基建滚雪球碾压",
+  "recommendedLeaders": ["brock", "jasmine", "giovanni"],
+  "recommendedStarters": ["bulbasaur", "squirtle"],
+  "primaryVictoryRoutes": ["score", "contest"],
+  "secondaryVictoryRoutes": ["conquest", "pokedex"],
+  "goals": {
+    "early": "前 20 轮抢出 3-4 座高产城址（草原/森林/临海/资源点），同步训练工匠(builder)改良核心地块、建树果园与友好商店，奠定全图第一的人口与产能基础。",
+    "mid": "20-55 轮全面打通国内商路（友好商店 → 商队 EstablishTradeRoute）、铺齐发电厂/花园/港口设施区，积累丰沛金币并通过加急生产(RushProduction)与领袖建筑爆发成长。",
+    "late": "凭城市数量、人口、基建与金币总量领跑计分；同时可顺势建华丽大赛馆冲刺人气胜利，或直接用产能与金币暴兵收割对手。"
+  },
+  "priorities": [
+    "1. 抢占优质城址：城市不足 4 座且存在合法推荐城址(goodCitySites)时，优先训练并护送开拓队建城（善用随行宝可梦的建城加成）。",
+    "2. 尽早解锁树果培育(berryCultivation)、近海航行(seafaring)、筑城术(masonry)、以物易物(commerce)，建设树果园、工坊、友好商店与花园/港口设施区。",
+    "3. 产出工匠(builder)第一时间改良高产出地块与资源点（树果林、进化石矿场、矿坑、渔场），让城市人口耕作价值最大化。",
+    "4. 建成友好商店(meetingHall)后立刻训练商队(trader)开通国内商路，持续拿到金币与食物/生产加成。",
+    "5. 金币充裕（保留防御储备后）优先投资领袖专属建筑、急需建筑/部队的 RushProduction、友好贸易协定与华丽大赛馆(BuildContestHall + HoldContest)。",
+    "6. 用充足产能为边境城配齐守军，防止肥城被征服派邻居收割。"
+  ],
+  "techPath": [
+    "berryCultivation",
+    "stoneCraft",
+    "seafaring",
+    "domestication",
+    "masonry",
+    "commerce",
+    "fieldObservation",
+    "electricity",
+    "contestArts",
+    "urbanPlanning",
+    "leagueRules",
+    "steelworks",
+    "championLeague"
+  ],
+  "buildingsAndDistricts": {
+    "buildings": ["pasture", "workshop", "meetingHall", "observatory"],
+    "districts": ["gardenDistrict", "harborDistrict", "powerPlantDistrict", "researchDistrict"],
+    "projects": ["contestRehearsal", "festival", "hatchEgg"]
+  },
+  "governance": {
+    "charterOrder": ["gymCode", "tradeGuild", "breederAssociation", "rangerCharter", "pokemonLeague", "eliteFour"],
+    "preferredGovernments": ["merchantAssembly", "breederRepublic"],
+    "preferredPolicies": ["harvestFestival", "marketDay", "masterBuilders", "professorNetwork"]
+  },
+  "diplomacyStance": "重商务实。主动与和平邻国缔结贸易协定（ProposeTrade）和赠送多余稀有树果（GiftBerry）换信任与金币；遇到好战者先靠外交缓冲，必要时用金钱加急爆兵反推。",
+  "taboos": [
+    "禁止让任何城市生产队列空置，每一轮产能都不能白白浪费。",
+    "禁止只爆开拓队不配护卫，导致开拓队或工匠被野生/敌军白白打散。",
+    "禁止在城市粮食负增长或羁绊持续下跌时盲目扩张，先稳住现有城市基建与满意度。",
+    "禁止把大量金币闲置到终局而不转化为领袖建筑、加急生产、进化或华丽大赛举办。",
+    "禁止无视联盟规章(leagueRules)与冠军联盟(championLeague)的计分倍率科技。"
+  ],
+  "decisionReasonStyle": "在 reason 中写清产能/金币/人口/商路或华丽大赛人气收益，体现滚雪球计算。"
+}
