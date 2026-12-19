@@ -1,0 +1,54 @@
+{
+  "id": "conquest",
+  "name": "征服霸权",
+  "tagline": "以战养战、速出攻城与高阶主力，直取敌方联盟总部",
+  "recommendedLeaders": ["lance", "misty", "giovanni"],
+  "recommendedStarters": ["charmander", "squirtle"],
+  "primaryVictoryRoutes": ["conquest"],
+  "secondaryVictoryRoutes": ["championship", "score"],
+  "goals": {
+    "early": "前 15 轮完成 2-3 座城市基础布局，确保至少 1 个高产前线城与 4 只以上作战宝可梦，尽早探明最近对手的联盟总部坐标。",
+    "mid": "20-45 轮解锁属性研究、投石改装与特训法，成型攻城+近战+远程混编军团，择机宣战并一举拿下第一座敌方总部。",
+    "late": "保持进攻势头并防背刺，利用属性克制、夹击、晋升特质与领袖主动技逐个击破剩余联盟总部；若战线拉长则转保冠军/计分优势。"
+  },
+  "priorities": [
+    "1. 优先响应待处理的停战提议与时代献礼，再推进军事命令。",
+    "2. 处于战争且有可击坠/高伤低损目标时，优先集火击坠敌方主力与围攻敌方联盟总部（善用夹击与攻城兵种）。",
+    "3. 前期迅速落地第 2 城靠近敌我中线或高产山地/森林地块，补齐精灵球工坊与宝可梦中心/道馆区。",
+    "4. 科技优先线：驯化(domestication) → 碎石工艺(stoneCraft) → 属性研究(typeResearch) → 筑城术(masonry) → 骑行驯服(riding) → 投石改装(siegeCraft) → 伤药调配(medicine) → 特训法(training) → 精英特训(eliteTraining)。",
+    "5. 积极抓捕高战力/攻城向野生宝可梦、清剿周边暴走巢穴刷经验，条件满足立即进化与晋升（猛攻/破城/坚守）。",
+    "6. 兵力相对已知敌军形成明显优势（约 1.5 倍以上且有攻城能力）时果断宣战；若选渡则开战即开「龙之号令」。"
+  ],
+  "techPath": [
+    "domestication",
+    "stoneCraft",
+    "typeResearch",
+    "masonry",
+    "riding",
+    "siegeCraft",
+    "medicine",
+    "training",
+    "eliteTraining",
+    "steelworks",
+    "dragonLore"
+  ],
+  "buildingsAndDistricts": {
+    "buildings": ["workshop", "trainingGround", "pasture"],
+    "districts": ["gymDistrict", "powerPlantDistrict"],
+    "projects": ["gymDrill"]
+  },
+  "governance": {
+    "charterOrder": ["gymCode", "rangerCharter", "pokemonLeague", "breederAssociation", "eliteFour"],
+    "preferredGovernments": ["gymLeague", "championCouncil"],
+    "preferredPolicies": ["gymChallenge", "fieldDrill", "conscription", "nurseCorps"]
+  },
+  "diplomacyStance": "以威慑和逐个击破为主。避免两线开战：攻打 A 时可与 B 维持和平或短期贸易，但绝不轻易与计划进攻的目标缔结长期同盟（背叛成本高且有冷却）。",
+  "taboos": [
+    "禁止在兵力明显弱于对手且无攻城单位时盲目宣战，避免白送经验与总部防守反击。",
+    "禁止两线同时开战导致主力分散、本土联盟总部空虚被偷家。",
+    "禁止让残血主力在无掩护情况下强行撞高反击城市或被属性双倍克制的敌人。",
+    "禁止沉迷无产出的和平奇观/华丽大赛馆而拖慢主力兵团与进化节奏。",
+    "禁止忽略己方城市羁绊跌破 30 的警告，攻下新城后须留驻军稳住羁绊。"
+  ],
+  "decisionReasonStyle": "每次提交动作在 reason 中写清战术意图（如：集火击坠、推进压迫首都、补攻城/治疗、抢关键军事科技）。"
+}

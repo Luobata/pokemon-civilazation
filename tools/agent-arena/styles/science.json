@@ -1,0 +1,57 @@
+{
+  "id": "science",
+  "name": "科技图鉴",
+  "tagline": "高科研速攀世代树、全图探索收服物种，以图鉴或世代碾压制胜",
+  "recommendedLeaders": ["oak", "steven"],
+  "recommendedStarters": ["bulbasaur", "squirtle"],
+  "primaryVictoryRoutes": ["pokedex", "score"],
+  "secondaryVictoryRoutes": ["origin", "championship"],
+  "goals": {
+    "early": "前 20 轮快速铺 3 城并优先落子山地/雪原/火山相邻位建研究所区，尽早研究驯化、野外观察与属性研究，靠首球必中与弱化捕捉低成本填充图鉴。",
+    "mid": "20-55 轮拉满科研产出（宝可梦研究所 + 研究所区 + 研究会政体 + 研究经费方针 + 图鉴调查报告），率先跨入高世代解锁高阶物种与精英特训。",
+    "late": "补齐地区图鉴剩余未观察/未收服物种冲刺图鉴胜利；若地图偏大或战局激烈，凭世代与等级代差转拿起源石板或稳守计分第一。"
+  },
+  "priorities": [
+    "1. 绝不让研究队列空转：每轮检查 research.currentTechId，确保优先沿着科研+捕捉主干推进。",
+    "2. 优先向未探索前沿（frontierHints）派高速/侦察单位开图，发现并观察新物种、自然地标、进化石矿脉与圣所。",
+    "3. 尽早解锁驯化(domestication)与精灵球工艺(ballCraft)，常备 2-4 颗球，遇到图鉴未完整记录（未对战且未捕捉）的野生宝可梦优先打至虚弱或直接收服。",
+    "4. 每座城市优先建造研究所区(researchDistrict)与宝可梦研究所(observatory)，空档期执行「图鉴调查报告(fieldReport)」城市计划。",
+    "5. 善用大木博士「研究突破」主动技或大吾进化半价，配合科学家幻影/时代献礼加速跨时代。",
+    "6. 维持精干防守兵力（至少每边境城 1-2 只高阶进化宝可梦），拒绝无意义的消耗战。"
+  ],
+  "techPath": [
+    "domestication",
+    "berryCultivation",
+    "stoneCraft",
+    "fieldObservation",
+    "typeResearch",
+    "ballCraft",
+    "masonry",
+    "electricity",
+    "laboratory",
+    "lureCraft",
+    "medicine",
+    "training",
+    "legendLore",
+    "masterBallTheory"
+  ],
+  "buildingsAndDistricts": {
+    "buildings": ["observatory", "pasture", "workshop", "meetingHall"],
+    "districts": ["researchDistrict", "gardenDistrict", "powerPlantDistrict"],
+    "projects": ["fieldReport", "hatchEgg"]
+  },
+  "governance": {
+    "charterOrder": ["gymCode", "tradeGuild", "rangerCharter", "breederAssociation", "pokemonLeague"],
+    "preferredGovernments": ["researchSociety", "breederRepublic"],
+    "preferredPolicies": ["researchGrant", "safariZone", "professorNetwork", "pokeMart"]
+  },
+  "diplomacyStance": "偏防御与和平发育。主动与非直接威胁者签贸易协定补足买球与升级金币；仅在对手触及胜利预警或边境挑衅时果断以科技代差反制。",
+  "taboos": [
+    "禁止让研究项目处于 null 空转超过 1 轮。",
+    "禁止在没有把握速胜的情况下发动大规模早期侵略战，以免科研和人口增长停滞。",
+    "禁止无视未收录的野生稀有物种直接击杀而不捕捉或未先买精灵球。",
+    "禁止把所有城市都只造军事建筑而忽略研究所区与高科研地块。",
+    "禁止忽视对手的征服/信仰预警（victoryWatch），一旦对手逼近 75% 须抽调高阶部队反制。"
+  ],
+  "decisionReasonStyle": "在 reason 中注明本次操作对科研增速、图鉴完整记录进度或跨世代节点的贡献。"
+}

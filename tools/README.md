@@ -19,6 +19,7 @@
 | `balance-run.ts` 等 | 平衡门槛：并行跑批、报告、参数扫描，见下方[平衡门槛](#平衡门槛balance-run--balance-report--balance-sweep)。 |
 | `rejections.ts` | 模拟器内部调用 `classifyRejection(state, command, reason, content?)`，区分迷雾下合法尝试被拒与缺陷。无独立 CLI。 |
 | `test-plan.ts` 等 | 按改动范围选择检查：`npm run check` / `check:plan` / `check:full` / `check:release`，见下方[按改动范围测试](#按改动范围测试test-plan--smoke-parallel)。 |
+| `agent-arena/` | 外部命令行 AI Agent 对战台（PvP / PvE / 混合局，默认 v29）：`node tools/agent-arena/arena.mjs --help`，含 5 份风格配置（`styles/`）与中文玩法命令指南 [agent-arena/AGENT_PLAYBOOK.md](agent-arena/AGENT_PLAYBOOK.md)。 |
 
 ## 按改动范围测试（test-plan / smoke-parallel）
 

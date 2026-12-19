@@ -1,0 +1,58 @@
+{
+  "id": "faith",
+  "name": "传说信仰",
+  "tagline": "早抢圣所与属性道馆积累供奉，抢创核心传说信仰并横扫全图改宗",
+  "recommendedLeaders": ["joy", "oak", "brock"],
+  "recommendedStarters": ["bulbasaur", "charmander"],
+  "primaryVictoryRoutes": ["faith"],
+  "secondaryVictoryRoutes": ["origin", "contest", "score"],
+  "goals": {
+    "early": "前 20 轮在稳步扩到 3 城的同时，迅速探明并建立至少 1 座圣所，或速出属性研究建属性道馆，立刻开启每城每轮供奉（MakeOffering）冲累计 25 供奉点。",
+    "mid": "20-50 轮第一时间抢创传说信仰（FoundFaith），优选传教士(missionaries)+朝圣(pilgrims)或狂信(zealots)/和谐(harmony)教义，向己方新城与邻近对手城市持续 SpreadFaith。",
+    "late": "按 v29 规则盯紧全图总城数（至少达到 minimumCities）、总皈依城数（65% 目标）以及「每个对手至少 1 城皈依、出局对手的旧首都也必须皈依」，必要时派拓荒队在传播半径 8 格内插前沿城完成最终改宗。"
+  },
+  "priorities": [
+    "1. 尽早解锁供奉渠道：发现无主圣所且金币 ≥80 立即 EstablishSanctuary；同步研究属性研究(typeResearch)在核心城建属性道馆(BuildGym)，每城每轮稳定 MakeOffering。",
+    "2. 累计供奉达 25 且持有 ≥20 供奉点时，立刻创立传说信仰(FoundFaith)，避免好用的传说与教义被抢。",
+    "3. 教义优先级：优先传教士(missionaries，降传播消耗至 15 且单次压力 +50)搭配朝圣(pilgrims，外城持续回流供奉点)；若邻国好战则选狂信(zealots)或和谐(harmony)。",
+    "4. 传播目标优先级：先转化己方未信仰城市形成被动辐射网（4 格内每轮 +3），再集中火力打穿 8 格内的对手城市（尤其盯紧已出局文明的旧首都或对手首都）。",
+    "5. 若某对手核心城市距己方所有城市均 >8 格，派开拓队向中间地段建前哨城作为传教跳板。",
+    "6. 维持高城市满意度与羁绊，保证城不叛变、传教网不断裂。"
+  ],
+  "techPath": [
+    "berryCultivation",
+    "domestication",
+    "stoneCraft",
+    "typeResearch",
+    "seafaring",
+    "commerce",
+    "masonry",
+    "fieldObservation",
+    "medicine",
+    "contestArts",
+    "leagueRules"
+  ],
+  "buildingsAndDistricts": {
+    "buildings": ["pasture", "meetingHall", "workshop", "trainingGround"],
+    "districts": ["gardenDistrict", "harborDistrict", "researchDistrict"],
+    "projects": ["festival"]
+  },
+  "governance": {
+    "charterOrder": ["gymCode", "tradeGuild", "rangerCharter", "breederAssociation", "pokemonLeague"],
+    "preferredGovernments": ["ranchCommons", "merchantAssembly"],
+    "preferredPolicies": ["harvestFestival", "marketDay", "nurseCorps", "masterBuilders"]
+  },
+  "faithPreference": {
+    "preferredLegends": ["lugia", "kyogre", "groudon", "rayquaza", "hooh"],
+    "preferredTenets": ["missionaries", "pilgrims", "harmony", "zealots"]
+  },
+  "diplomacyStance": "前期尽量和平以便多城供奉、顺畅铺设前哨传教城；但若对手创立竞争信仰或强拆己方圣城，须靠狂信/高回复驻军果断防守反击。",
+  "taboos": [
+    "禁止在拥有圣所或属性道馆后忘记每轮 MakeOffering，浪费宝贵的回合供奉次数。",
+    "禁止在达到 25 累计供奉后迟迟不创立信仰，导致核心传说被对手抢走。",
+    "禁止忘记 v29 信仰胜利硬条件：出局文明的旧首都也必须皈依己方信仰，不能只埋头转自己城。",
+    "禁止只建 1-2 座城导致全图城数不足 minimumCities 或传播半径够不到对手。",
+    "禁止把所有食物都供奉光导致城市人口倒退，食物紧张时改用金币供奉。"
+  ],
+  "decisionReasonStyle": "在 reason 中写清供奉进度、创立/传播目标城市压力变化（如：压力 60→110 改宗）或传教跳板城规划。"
+}
