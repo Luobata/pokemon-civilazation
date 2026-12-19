@@ -148,7 +148,7 @@ export function faithCities(state: Pick<GameState, 'cities' | 'setup'>): GameSta
 }
 /** The historical action queue loses eliminated seats. Keep that behaviour for recorded games only. */
 export function victoryRoster(state: GameState): number[] {
-  return state.setup.gameplayVersion === 29 ? Object.keys(state.players).map(Number) : state.turnOrder;
+  return (state.setup.gameplayVersion ?? 0) >= 29 ? Object.keys(state.players).map(Number) : state.turnOrder;
 }
 
 /** Only public objectives cross the fog boundary. No city coordinates or hidden ownership are exposed. */

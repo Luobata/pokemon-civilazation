@@ -74,7 +74,7 @@ export function parseSimulationArgs(args: string[]): { seeds: number; gameplayVe
   for (let index = 0; index < args.length; index++) {
     if (args[index] !== '--gameplay') { remaining.push(args[index]); continue; }
     const value = Number(args[++index]);
-    if (gameplayVersion !== undefined || !isGameplayVersion(value)) throw new Error('Expected --gameplay 27, 28 or 29');
+    if (gameplayVersion !== undefined || !isGameplayVersion(value)) throw new Error('Expected --gameplay 27, 28, 29 or 30');
     gameplayVersion = value;
   }
   return { seeds: parseSeedCount(remaining), ...(gameplayVersion ? { gameplayVersion } : {}) };
