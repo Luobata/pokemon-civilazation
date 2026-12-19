@@ -16,6 +16,7 @@ import type { RivalDuelStake } from '../core/rival-duels.ts';
 import { RIVAL_RULES_V24 } from '../content/rivals.ts';
 import { depth26Tuning } from '../content/depth-v26.ts';
 import { viewEliteFourBlocker, viewGymBlocker } from '../core/gym-circuit.ts';
+import { viewAtPeaceWithAll } from '../core/civilization-model.ts';
 import { hexDistance } from '../core/hex.ts';
 import type { Command, PlayerView } from '../core/model.ts';
 import { bestAttack } from '../core/team-battle.ts';
@@ -66,7 +67,7 @@ export function pickerBlocker(view: PlayerView, target: PickerTarget, unitIds: r
     if (!unitIds.every(id => spec.candidates.includes(id))) return '队伍里的宝可梦都要有行动，并在圣所 2 格内。';
     return unitIds.some(id => spec.onSite.includes(id)) ? null : '至少一只宝可梦要站在圣所上。';
   }
-  return view.diplomacy.some(pair => pair.status === 'war' && (pair.a === view.playerId || pair.b === view.playerId)) ? '交战中不能报名联盟大会。' : null;
+  return viewAtPeaceWithAll(view) ? null : '交战中不能报名联盟大会。';
 }
 const title = (view: PlayerView, target: PickerTarget) => {
   if (target.kind === 'gym') { const gym = view.expansion?.gymCircuit?.gyms.find(item => item.id === Number(target.key)); return gym ? `道馆挑战 · ${gymTitle(gym)}` : '道馆挑战'; }

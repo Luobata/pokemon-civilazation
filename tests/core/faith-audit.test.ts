@@ -43,7 +43,8 @@ test.each([27, 28, 29] as const)('v%i seed 33, aggressive rotation 3, original c
   });
   expect(blocked).toBe(gameplayVersion === 29);
   expect(result).toMatchObject({ outcomeKind: 'faith', round: { 27: 41, 28: 43, 29: 50 }[gameplayVersion], winners: [3] });
-  expect(stateDigest(last)).toBe({ 27: '4d3adac0', 28: '5fe682ee', 29: '27a34290' }[gameplayVersion]);
+  // v29 includes W1 eliminated-civ war/relation cleanup on seat 1's R38 elimination; v27/v28 digests are frozen.
+  expect(stateDigest(last)).toBe({ 27: '4d3adac0', 28: '5fe682ee', 29: '0338b1f3' }[gameplayVersion]);
   if (gameplayVersion === 29) {
     expect(observe(last, 3).expansion!.faith!.victory).toMatchObject({ percent: 100, won: true });
     expect(last.expansion!.faith!.cityFaith[last.players[1].headquartersCityId]).toBe(3);
