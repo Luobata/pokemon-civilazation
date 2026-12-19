@@ -2,10 +2,13 @@ import { describe, expect, test } from 'vitest';
 import {
   GAMEPLAY_VERSIONS,
   LATEST_GAMEPLAY_VERSION,
+  PUBLIC_GAMEPLAY_VERSIONS,
   isGameplayVersion,
+  isPublicGameplayVersion,
   isV30,
   type GameplayVersion,
 } from '../../src/content/eras.ts';
+import { validateRoomCreateRequest } from '../../src/network/contract.ts';
 import { FAITH_RULES } from '../../src/content/faith-legends.ts';
 import {
   DIPLOMACY_V30_TUNING,
@@ -47,11 +50,15 @@ function threePlayerSetup(gameplayVersion: GameplayVersion): GameSetup {
 }
 
 describe('W2a: v30 skeleton', () => {
-  test('registers gameplayVersion 30 without changing LATEST_GAMEPLAY_VERSION', () => {
+  test('registers gameplayVersion 30 without changing LATEST_GAMEPLAY_VERSION or opening public room entry', () => {
     expect(GAMEPLAY_VERSIONS).toEqual([27, 28, 29, 30]);
+    expect(PUBLIC_GAMEPLAY_VERSIONS).toEqual([27, 28, 29]);
     expect(LATEST_GAMEPLAY_VERSION).toBe(29);
     expect(isGameplayVersion(30)).toBe(true);
     expect(isGameplayVersion(31)).toBe(false);
+    expect(isPublicGameplayVersion(29)).toBe(true);
+    expect(isPublicGameplayVersion(30)).toBe(false);
+    expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 30 })).toBeNull();
   });
 
   test('isV30 detects v30 across GameState, GameSetup, PlayerView, bare version, and undefined', () => {
@@ -76,7 +83,9 @@ describe('W2a: v30 skeleton', () => {
     expect(isV30(27)).toBe(false);
     expect(isV30(undefined)).toBe(false);
 
-    // v30 does not enable opt-in v28 mechanics or disasters.
+    // v30 inherits W1 eliminationCleanup flag on new games and does not enable opt-in v28 mechanics or disasters.
+    expect(state30.setup.eliminationCleanup).toBe(true);
+    expect(view30.eliminationCleanup).toBe(true);
     expect(usesV28(state30)).toBe(false);
     expect(usesV28(view30)).toBe(false);
     expect(() => createGame({ ...setup30, disasters: 'low' })).toThrow();
