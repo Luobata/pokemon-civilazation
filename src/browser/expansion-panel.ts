@@ -6,6 +6,7 @@ import { victoryTargets } from '../content/opening.ts';
 import { RARE_BERRIES, RARE_BERRY_IDS, RARE_BERRY_RULES } from '../content/rare-berries.ts';
 import type { Command, PlayerView } from '../core/model.ts';
 import { LEADER_KITS } from '../core/leader-systems.ts';
+import { viewAtPeaceWithAll } from '../core/civilization-model.ts';
 import { hexDistance } from '../core/hex.ts';
 import { unitDefinition, contentForView, techOf } from '../content/units.ts';
 import { TREE_GATES } from '../content/tech-tree.ts';
@@ -164,7 +165,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   html += v24PanelCards(view, button, card);
   // v26 D: TMs, special training, contest-season entries (none before v26).
   html += depthPanelCards(view, button, card);
-  const peaceful = !view.diplomacy.some(pair => pair.status === 'war' && [pair.a, pair.b].includes(player.id));
+  const peaceful = viewAtPeaceWithAll(view);
   html += card('s27-championship', '六只队伍与联盟大会', `<p>下一届：第 ${civ.championship.nextRound} 轮。六只宝可梦报名，六队锦标赛、前两名轮空，获得 ${titlesNeeded} 届冠军即胜利${exp.gymCircuit ? '（战胜四天王也计 1 个头衔，四天王最多算 1 个）' : ''}。大会战损会写回参赛单位，HP 至少保留 1，并消耗行动。</p><p>当前冠军数 ${civ.championship.titlesByPlayer[player.id] ?? 0}/${titlesNeeded} · ${civ.championship.registration ? '已报名' : '未报名'}</p>`
     + `<button type="button" data-lineup="championship:"${disabled || !peaceful || own.length < 6 ? ' disabled' : ''}>${civ.championship.registration ? '调整报名与出场顺序' : '报名 · 选择六只与出场顺序'}</button>`
       + leagueLineupMarkup(view)

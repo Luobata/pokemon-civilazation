@@ -88,8 +88,10 @@ export function applyRelationAction(state: CivilizationHost, actorId: number, ac
 
 export function resolveRelationRound(state: CivilizationHost, content: CivilizationContent, events: EventPayload[]): void {
   const civilizationState = civilization(state)!;
+  const ignoreEliminated = (state.setup.gameplayVersion ?? 0) >= 29;
   for (const [key, relation] of Object.entries(civilizationState.relations)) {
     const [a, b] = key.split(':').map(Number);
+    if (ignoreEliminated && (state.players[a]?.eliminated || state.players[b]?.eliminated)) continue;
     const publicIds: [number, number] = [a, b];
     if (baseRelation(state, a, b)?.status === 'war') {
       if (relation.allianceSinceRound !== null || relation.allianceProposal || relation.tradeSinceRound !== null || relation.tradeProposal) {

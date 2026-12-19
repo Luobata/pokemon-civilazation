@@ -56,7 +56,9 @@ const TYPES = ['RushProduction', 'RushRecovery', 'SpecialTraining', 'TeachMove']
 export const isGoldSinkAction = (action: { type: unknown }): action is GoldSinkAction => (TYPES as readonly unknown[]).includes(action.type);
 
 // ---------- shared rules (state and view) ----------
-const atWarWith = (diplomacy: readonly Diplomacy[], playerId: number) => diplomacy.some(pair => pair.status === 'war' && (pair.a === playerId || pair.b === playerId));
+const atWarWith = (diplomacy: readonly Diplomacy[], playerId: number, eliminated?: (id: number) => boolean) =>
+  diplomacy.some(pair => pair.status === 'war' && (pair.a === playerId || pair.b === playerId)
+    && !eliminated?.(pair.a === playerId ? pair.b : pair.a));
 /** Gold to finish `order` now (null = it cannot be bought: legends, districts, already complete). v27 ③: a city project is bought like a
  *  building, at its current cost (`projectsDone`: the civilization's completions). */
 export function rushGold(order: ProductionOrder | undefined, content: Content, player: Pick<PlayerState, 'leaderId'>, trainingDiscountPercent: number, atWar: boolean,
@@ -96,7 +98,8 @@ export function goldSinkQuote(state: GameState, actorId: number, action: GoldSin
     const city = state.cities[action.cityId];
     if (!city || city.ownerId !== actorId || city.capturedAtRound === state.round) return fail('city-unavailable');
     if (ledger.rushedAt[city.id] === state.round) return fail('rushed');
-    return priced(rushGold(city.queue[0], content, player, playerPolicyEffects(state, actorId).trainingDiscountPercent, atWarWith(state.diplomacy, actorId), stateProjectsDone(state, actorId)));
+    const isEliminated = (state.setup.gameplayVersion ?? 0) >= 29 ? (id: number) => Boolean(state.players[id]?.eliminated) : undefined;
+    return priced(rushGold(city.queue[0], content, player, playerPolicyEffects(state, actorId).trainingDiscountPercent, atWarWith(state.diplomacy, actorId, isEliminated), stateProjectsDone(state, actorId)));
   }
   const unit = state.units[action.unitId];
   if (!unit || unit.ownerId !== actorId || unit.kind !== 'pokemon') return fail('unit-unavailable');
@@ -191,7 +194,8 @@ export function viewGoldSinkQuote(view: PlayerView, action: GoldSinkAction, cont
     const city = view.economy.cities.find(item => item.id === action.cityId);
     if (!city || city.capturedAtRound === view.round) return fail('city-unavailable');
     if (sinks.rushedCityIds.includes(city.id)) return fail('rushed');
-    return priced(rushGold(city.queue[0], content, player, viewPolicyEffects(view).trainingDiscountPercent, atWarWith(view.diplomacy, view.playerId), viewProjectsDone(view)));
+    const isEliminated = (view.gameplayVersion ?? 0) >= 29 ? (id: number) => Boolean(view.civilizations.find(civ => civ.id === id)?.eliminated) : undefined;
+    return priced(rushGold(city.queue[0], content, player, viewPolicyEffects(view).trainingDiscountPercent, atWarWith(view.diplomacy, view.playerId, isEliminated), viewProjectsDone(view)));
   }
   if (action.type === 'RushRecovery') {
     const unit = view.recoveringUnits.find(item => item.id === action.unitId && item.ownerId === view.playerId);
