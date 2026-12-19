@@ -8,7 +8,9 @@ import { TREE_RULES } from '../../src/content/tech-tree.ts';
 import { contentForView, techOf, unitDefinition } from '../../src/content/units.ts';
 import type { Content } from '../../src/content/units.ts';
 import { growthThreshold, maxCityHp, productionCost } from '../../src/core/city.ts';
+import { CONTEST_RULES } from '../../src/core/contests.ts';
 import { canResearch } from '../../src/core/economy-commands.ts';
+import { leaderTeamFor } from '../../src/core/gym-circuit.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors, offsetToHex } from '../../src/core/hex.ts';
 import { leaderEffects } from '../../src/content/leaders.ts';
 import { viewLegendCost } from '../../src/core/legend-favor.ts';
@@ -23,8 +25,8 @@ import { isEmbarked } from '../../src/core/terrain.ts';
 import { maxUnitHp } from '../../src/core/unit.ts';
 import { isExhausted } from '../../src/core/wild-encounters.ts';
 import { isCitySite, knownCities } from '../../src/ai/query.ts';
-import { buildLegalActions } from './legal-actions.ts';
-import type { AgentStatePacket, MatchMeta } from './types.ts';
+import { buildLegalActions, summarizeTechEffect } from './legal-actions.ts';
+import type { AgentStatePacket, LegalCityActions, MatchMeta } from './types.ts';
 
 function estimateSelfScore(view: PlayerView, content: Content): number {
   const player = view.economy.player;
@@ -48,6 +50,7 @@ export function buildAgentStatePacket(
   meta: MatchMeta,
   recentEvents: readonly string[] = [],
   content: Content = contentForView(view),
+  options: { compact?: boolean } = {},
 ): AgentStatePacket {
   const player = view.economy.player;
   const seatMeta = meta.seats.find(s => s.seatId === view.playerId);
@@ -58,6 +61,11 @@ export function buildAgentStatePacket(
   const ownCities = [...view.economy.cities].sort((a, b) => a.id - b.id);
   const ownUnits = view.units.filter(u => u.ownerId === view.playerId).sort((a, b) => a.id - b.id);
   const totalResearchPerRound = ownCities.reduce((sum, c) => sum + c.yields.research, 0);
+  const activeOwnCities = ownCities.filter(c => c.capturedAtRound !== view.round);
+  const goldIncome = activeOwnCities.reduce((sum, c) => sum + c.yields.gold, 0);
+  const grossUpkeep = [...ownUnits, ...view.recoveringUnits].reduce((sum, u) => sum + unitDefinition(u, content).upkeep, 0);
+  const unitUpkeep = Math.max(0, grossUpkeep - policy.upkeepReduction * activeOwnCities.length);
+  const netGoldPerRound = goldIncome - unitUpkeep;
 
   const currentTechDef = player.research.techId ? techOf(content, player.research.techId) : null;
   const availableTechs = (Object.keys(content.techs) as TechId[])
@@ -74,6 +82,7 @@ export function buildAgentStatePacket(
         cost: def.cost,
         progress,
         turnsEst: totalResearchPerRound > 0 ? Math.max(1, Math.ceil(rem / totalResearchPerRound)) : null,
+        effect: summarizeTechEffect(id, content),
       };
     });
 
@@ -82,10 +91,22 @@ export function buildAgentStatePacket(
     : productionCost(item, content, policy.trainingDiscountPercent, leaderEffects(player.leaderId).settlerDiscountPercent, projectsDone);
 
   const ownCitiesCompact = ownCities.map(city => {
-    const hallShare = exp?.contests?.own.building[city.id] !== undefined ? Math.max(1, Math.floor(city.yields.production / 2)) : 0;
+    const buildingHallProgress = exp?.contests?.own.building[city.id];
+    const hallShare = buildingHallProgress !== undefined ? Math.max(1, Math.floor(city.yields.production / 2)) : 0;
     const rate = Math.max(0, city.yields.production - hallShare);
     const bondInfo = exp?.bonds?.[city.id];
     const gym = exp?.essences?.gyms.find(g => g.cityId === city.id)?.essence ?? null;
+    const contestHall = exp?.contests?.own.halls.includes(city.id)
+      ? ({ status: 'built' as const })
+      : buildingHallProgress !== undefined
+        ? ({
+            status: 'building' as const,
+            progress: buildingHallProgress,
+            cost: CONTEST_RULES.hallCost,
+            prodDivertedPerRound: hallShare,
+            turnsLeft: Math.max(1, Math.ceil(Math.max(0, CONTEST_RULES.hallCost - buildingHallProgress) / hallShare)),
+          })
+        : null;
     const districts = (exp?.districts?.tiles ?? [])
       .filter(d => d.cityId === city.id)
       .map(d => ({ defId: d.kind, tileIndex: d.tileIndex, pos: indexToHex(d.tileIndex, view.map) }));
@@ -116,6 +137,7 @@ export function buildAgentStatePacket(
       bondTrend: bondInfo?.pressure.total ?? null,
       faith: exp?.faith?.cityFaith[city.id] ?? null,
       gymEssence: gym,
+      contestHall,
       districts,
     };
   });
@@ -280,6 +302,13 @@ export function buildAgentStatePacket(
       }
     : null;
   const ownGymBadges = exp?.gymCircuit?.badges[view.playerId] ?? [];
+  const gymTeamInfo = leaderTeamFor(ownGymBadges.length, content);
+  const eliminatedIds = new Set(view.civilizations.filter(c => c.eliminated).map(c => c.id));
+  const atPeaceAlive = !view.diplomacy.some(p =>
+    p.status === 'war' && (p.a === view.playerId || p.b === view.playerId) && !eliminatedIds.has(p.a === view.playerId ? p.b : p.a),
+  );
+  const blockedByEliminatedWar = Boolean(exp?.civilization && atPeaceAlive && !exp.civilization.planning.atPeaceWithAll);
+  const pol = exp?.policies;
 
   const isYourTurn = meta.status === 'running' && !view.outcome && !meta.settlement && view.activePlayerId === view.playerId;
   const legalActions = isYourTurn ? buildLegalActions(view, content) : null;
@@ -287,16 +316,33 @@ export function buildAgentStatePacket(
   // Build concise Chinese briefing
   const briefing: string[] = [];
   briefing.push(`第 ${view.round}/${meta.roundCap} 轮（核心上限 ${meta.roundLimit} 轮，v${meta.gameplayVersion}），序列 ${view.commandSeq}，${isYourTurn ? '轮到你行动' : meta.status === 'finished' ? '对局已结束' : meta.status === 'paused' ? '对局已暂停' : `等待座位 ${view.activePlayerId}`}`);
-  briefing.push(`概览：金币 ${player.gold} · 城市 ${ownCities.length}（总人口 ${ownCities.reduce((s, c) => s + c.population, 0)}）· 单位 ${ownUnits.length}（可行动 ${ownUnits.filter(u => u.actionLeft).length}）· 科技 ${player.research.unlockedIds.length}/30（${era.current.name}）· 估分 ${estimateSelfScore(view, content)}`);
+  briefing.push(`概览：金币 ${player.gold}（净 ${netGoldPerRound >= 0 ? '+' : ''}${netGoldPerRound}/轮，收 ${goldIncome}/维 ${unitUpkeep}）· 城市 ${ownCities.length}（总人口 ${ownCities.reduce((s, c) => s + c.population, 0)}）· 单位 ${ownUnits.length}（可行动 ${ownUnits.filter(u => u.actionLeft).length}）· 科技 ${player.research.unlockedIds.length}/30（${era.current.name}）· 估分 ${estimateSelfScore(view, content)}`);
+  if (player.gold + netGoldPerRound < 0) {
+    briefing.push(`赤字预警：当前金币 ${player.gold} 加上本轮净收入 ${netGoldPerRound} 将跌破 0，换轮结算会自动解散高维护费单位！`);
+  }
   if (legalActions?.urgent.length) {
     briefing.push(`紧急待办（${legalActions.urgent.length} 项）：${legalActions.urgent.slice(0, 3).map(u => u.label).join('；')}`);
   }
   if (!player.research.techId && availableTechs.length) {
     briefing.push(`待选研究：当前无研究项目，可选 ${availableTechs.slice(0, 4).map(t => `${t.name}(${t.id})`).join('、')}`);
   }
+  if (pol && !pol.charterId && legalActions?.governance.charters.length) {
+    briefing.push(`待选规章：当前无推进规章，可选 ${legalActions.governance.charters.slice(0, 3).map(c => c.label).join('；')}`);
+  }
+  if (pol && pol.freeSwap && pol.slotted.length < (pol.slots.military + pol.slots.economic + pol.slots.wild)
+    && pol.unlockedPolicies.length > pol.slotted.length) {
+    briefing.push(`空闲政策槽：当前已装 ${pol.slotted.length}/${pol.slots.military + pol.slots.economic + pol.slots.wild} 槽且可免费调整方针`);
+  }
   const idleCities = ownCities.filter(c => c.queue.length === 0);
   if (idleCities.length) {
     briefing.push(`空闲城市（需排产）：${idleCities.map(c => `#${c.id}`).join('、')}`);
+  }
+  const buildingHalls = ownCitiesCompact.filter(c => c.contestHall?.status === 'building');
+  if (buildingHalls.length) {
+    briefing.push(`华丽大赛馆建设中（分流 50% 产能）：${buildingHalls.map(c => {
+      const h = c.contestHall as { status: 'building'; progress: number; cost: number; prodDivertedPerRound: number; turnsLeft: number };
+      return `城#${c.id} ${h.progress}/${h.cost}(-${h.prodDivertedPerRound}产/轮, 约${h.turnsLeft}轮)`;
+    }).join('；')}`);
   }
   const lowBondCities = ownCitiesCompact.filter(c => !c.isHq && c.bond !== null && (c.bond < 50 || (c.bondTrend !== null && c.bondTrend < 0)));
   if (lowBondCities.length) {
@@ -305,6 +351,9 @@ export function buildAgentStatePacket(
   const wars = diplomacy.filter(d => !d.eliminated && d.status === 'war');
   if (wars.length) {
     briefing.push(`交战中：${wars.map(w => `文明 ${w.targetPlayerId}(${w.leaderName ?? '无领袖'})`).join('、')}`);
+  }
+  if (blockedByEliminatedWar) {
+    briefing.push('联盟大会提示：已与全部存活文明和平，但已淘汰文明仍残留 war 状态（核心规则已知限制），暂不可报名大会');
   }
   if (legalActions) {
     const attackCount = legalActions.units.reduce((s, u) => s + u.attacks.length, 0);
@@ -321,8 +370,7 @@ export function buildAgentStatePacket(
     briefing.push(`胜利预警：${alarms.map(a => `文明 ${a.playerId} ${a.route} ${a.percent}%`).join('；')}`);
   }
 
-  const pol = exp?.policies;
-  return {
+  const packet: AgentStatePacket = {
     match: {
       matchId: meta.matchId,
       status: meta.status,
@@ -349,6 +397,7 @@ export function buildAgentStatePacket(
       leaderAbility: player.leaderId ? `${LEADERS[player.leaderId].ability}：${LEADERS[player.leaderId].description}` : null,
       starterId: player.starterId,
       gold: player.gold,
+      goldBreakdown: { income: goldIncome, upkeep: unitUpkeep, netPerRound: netGoldPerRound },
       satisfaction: exp?.world.player?.satisfaction ?? null,
       offeringPoints: exp?.civilization.player.offeringPoints ?? null,
       lifetimeOfferings: exp?.civilization.player.lifetimeOfferings ?? null,
@@ -406,9 +455,25 @@ export function buildAgentStatePacket(
             target: champTarget,
             nextRound: champ?.nextRound ?? 40,
             registered: Boolean(champ?.registration),
+            ...(blockedByEliminatedWar ? { blockedByEliminatedWar: true } : {}),
           },
           contest: exp?.contests
-            ? { appeal: exp.contests.own.appeal, target: exp.contests.target, halls: exp.contests.own.halls.length, perRound: exp.contests.own.perRound }
+            ? {
+                appeal: exp.contests.own.appeal,
+                target: exp.contests.target,
+                halls: exp.contests.own.halls.length,
+                perRound: exp.contests.own.perRound,
+                building: Object.entries(exp.contests.own.building).map(([cid, progress]) => {
+                  const c = ownCities.find(x => x.id === Number(cid));
+                  const perRound = c ? Math.max(1, Math.floor(c.yields.production / 2)) : 1;
+                  return {
+                    cityId: Number(cid),
+                    progress,
+                    cost: CONTEST_RULES.hallCost,
+                    turnsLeft: Math.max(1, Math.ceil(Math.max(0, CONTEST_RULES.hallCost - progress) / perRound)),
+                  };
+                }),
+              }
             : null,
           faith: exp?.faith
             ? {
@@ -456,7 +521,16 @@ export function buildAgentStatePacket(
       overlords: (exp?.world.overlords ?? []).map(o => ({ id: o.id, speciesId: o.speciesId, pos: o.position, bond: o.bond, offeredThisRound: o.lastOfferRound === view.round })),
       resources: (exp?.world.resources ?? []).filter(r => r.remaining > 0).map(r => ({ tileIndex: r.tileIndex, kind: r.kind, defId: r.definitionId, pos: r.position, remaining: r.remaining })),
       sanctuaries: (exp?.civilization.sanctuaries ?? []).map(s => ({ id: s.id, name: s.name, pos: s.position, ownerId: s.ownerId, guardianDefeated: s.guardianDefeated, challengePower: s.challengePower })),
-      gyms: (exp?.gymCircuit?.gyms ?? []).map(g => ({ id: g.id, leader: g.leader, pos: g.position, cleared: ownGymBadges.includes(g.id) })),
+      gyms: (exp?.gymCircuit?.gyms ?? []).map(g => ({
+        id: g.id,
+        leader: g.leader,
+        typeId: g.typeId,
+        pos: g.position,
+        cleared: ownGymBadges.includes(g.id),
+        requiredTeamSize: gymTeamInfo.members,
+        leaderPower: gymTeamInfo.power,
+        readyAtRound: exp?.gymCircuit?.readyAt[g.id] ?? 1,
+      })),
       activeRaid,
       exploredTilesCount: view.knowledge.exploredTileIds.length,
       visibleTilesCount: view.visibleTileIds.length,
@@ -467,6 +541,91 @@ export function buildAgentStatePacket(
     },
     legalActions,
     recentEvents: [...recentEvents],
+  };
+
+  return options.compact ? compactStatePacket(packet) : packet;
+}
+
+function compactCityActions(city: LegalCityActions): LegalCityActions {
+  const total = city.productionOptions.length;
+  if (city.queueLength > 0) {
+    return {
+      ...city,
+      productionOptions: [],
+      ...(total > 0 ? { productionOptionsOmitted: total } : {}),
+    };
+  }
+  const seenDistrict = new Set<string>();
+  const kept: LegalCityActions['productionOptions'] = [];
+  const pokemonOpts: LegalCityActions['productionOptions'] = [];
+  for (const opt of city.productionOptions) {
+    if (opt.item.kind === 'district') {
+      if (seenDistrict.has(opt.item.defId)) continue;
+      seenDistrict.add(opt.item.defId);
+      kept.push(opt);
+    } else if (opt.item.kind === 'pokemon') {
+      pokemonOpts.push(opt);
+    } else {
+      kept.push(opt);
+    }
+  }
+  // Keep top 4 highest-cost (typically strongest/newest) Pokémon options in compact idle-city view
+  const topPokemon = [...pokemonOpts].sort((a, b) => b.cost - a.cost).slice(0, 4);
+  const compactOpts = [...kept, ...topPokemon].slice(0, 14);
+  const omitted = Math.max(0, total - compactOpts.length);
+  return {
+    ...city,
+    productionOptions: compactOpts,
+    ...(omitted > 0 ? { productionOptionsOmitted: omitted } : {}),
+  };
+}
+
+/**
+ * Produce a semantically slimmed view of `AgentStatePacket` for `--compact` / `?compact=1`.
+ * Collapses repeated `productionOptions` on already-queued cities and caps per-unit `move.destinations`
+ * so mid/late-game packets stay well under terminal truncation limits while preserving all critical actions.
+ */
+export function compactStatePacket(packet: AgentStatePacket): AgentStatePacket {
+  const legalActions = packet.legalActions
+    ? {
+        ...packet.legalActions,
+        research: packet.legalActions.research.map(r => ({ label: r.label, action: r.action })),
+        units: packet.legalActions.units.map(u => {
+          let tmSeen = 0;
+          const goldSinks = u.goldSinks.filter(g => {
+            if (g.action.type !== 'TeachMove') return true;
+            tmSeen++;
+            return tmSeen <= 1;
+          });
+          return {
+            ...u,
+            goldSinks,
+            move: u.move ? { ...u.move, destinations: u.move.destinations.slice(0, 4) } : null,
+          };
+        }),
+        cities: packet.legalActions.cities.map(compactCityActions),
+      }
+    : null;
+
+  return {
+    ...packet,
+    match: { ...packet.match, compact: true },
+    self: {
+      ...packet.self,
+      research: {
+        ...packet.self.research,
+        availableTechs: legalActions?.research.length ? [] : packet.self.research.availableTechs.slice(0, 6),
+      },
+    },
+    visibleEnemiesAndWild: packet.visibleEnemiesAndWild.slice(0, 12),
+    pointsOfInterest: {
+      ...packet.pointsOfInterest,
+      nests: packet.pointsOfInterest.nests.slice(0, 6),
+      resources: packet.pointsOfInterest.resources.slice(0, 8),
+      frontierHints: packet.pointsOfInterest.frontierHints.slice(0, 4),
+      goodCitySites: packet.pointsOfInterest.goodCitySites.slice(0, 3),
+    },
+    legalActions,
   };
 }
 

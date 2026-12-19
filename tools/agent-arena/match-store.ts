@@ -10,13 +10,19 @@ import { rememberCityRejection } from '../../src/ai/memory.ts';
 import type { RejectedCitySite } from '../../src/ai/memory.ts';
 import { planNext } from '../../src/ai/plan.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
+import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
 import { eraState, isEraProgression, isGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../../src/content/eras.ts';
+import { stoneEvolutionsFor } from '../../src/content/roster.ts';
 import { contentFor } from '../../src/content/units.ts';
 import type { Content } from '../../src/content/units.ts';
+import { EXPANSION_SUBSYSTEMS } from '../../src/core/expansion.ts';
+import { isExpansionAction } from '../../src/core/expansion-commands.ts';
 import { createGame } from '../../src/core/game.ts';
 import { isMapUnit } from '../../src/core/model.ts';
 import type { Command, EventPayload, GameEvent, GameSetup, GameState, PlayerView, Score, VisibleEvent } from '../../src/core/model.ts';
+import { generationAllows } from '../../src/core/roster.ts';
 import { step } from '../../src/core/step.ts';
+import { isEmbarked } from '../../src/core/terrain.ts';
 import { compareScores, scorePlayer } from '../../src/core/victory.ts';
 import { victoryProgress } from '../../src/core/victory-watch.ts';
 import { observe, projectEvents } from '../../src/core/vision.ts';
@@ -27,6 +33,9 @@ import type {
   AgentStatePacket,
   ArenaMatchMode,
   ArenaSettlement,
+  BatchActItemInput,
+  BatchActItemResult,
+  BatchActResult,
   DecisionLogEntry,
   MatchConfigInput,
   MatchMeta,
@@ -57,7 +66,7 @@ const DECISIONS_DIR = 'decisions';
 const EVENTS_DIR = 'events';
 const MAX_AI_BURST_STEPS = 4_000;
 const MAX_AI_ONLY_BURST_STEPS = 20_000;
-const MAX_AI_STEPS_PER_TURN = 200;
+export const MAX_AI_STEPS_PER_TURN = 1_000;
 const LOCK_STALE_MS = 30_000;
 const LOCK_EMPTY_STALE_MS = 5_000;
 const LOCK_WAIT_MS = 15_000;
@@ -108,6 +117,9 @@ function emitMatchChange(dir: string): void {
   }
 }
 
+const MAX_BATCH_ACTIONS = 64;
+const EMBARKED_BLOCKED_ACTIONS = new Set(['ImproveTile', 'RepairImprovement', 'PillageImprovement', 'HarvestResource', 'ClearNest']);
+
 const REJECTION_HINTS: Record<string, string> = {
   'invalid-command': '动作 JSON 字段、类型或前置条件不合法，请直接从 state 的 legalActions 挑选合法动作。',
   'not-your-turn': '当前未轮到你的座位行动，请先调用 wait 等待轮到自己。',
@@ -115,10 +127,10 @@ const REJECTION_HINTS: Record<string, string> = {
   'stale-command': 'expectedSeq 已过期，请重新执行 state 获取最新 commandSeq。',
   'future-command': 'expectedSeq 超过当前序号，请重新执行 state 获取最新 commandSeq。',
   'game-ended': '对局已结束，无法继续提交动作。',
-  'unit-unavailable': '该单位不存在、不属于你或正在休养。',
+  'unit-unavailable': '该单位不存在、不属于你、不在地图上或本回合行动点已用尽。',
   'no-action': '该单位本回合行动点已用尽。',
   unreachable: '目标坐标不在该单位当前移动范围内或被阻挡。',
-  'city-unavailable': '该城市不存在或不属于你。',
+  'city-unavailable': '该城市不存在、不属于你或本轮刚攻占不可操作。',
   'invalid-production': '该生产项未解锁、已建成、队列超限（最多5项）或无可部署地块。',
   'contested-territory': '设施区目标地块处于争议领地或不可建造。',
   'invalid-work': '工作地块分配超过人口数或包含不可耕作地块。',
@@ -134,10 +146,165 @@ const REJECTION_HINTS: Record<string, string> = {
   'rival-unavailable': '当前劲敌不可挑战（可能已离开或部分劲敌成员仍在迷雾中未发现）。',
   'duel-cooldown': '本回合已与劲敌决斗过一次，请下回合再战。',
   'unit-not-local': '参战宝可梦须在劲敌 2 格内（且至少 1 只相邻），或在劲敌临近的己方城市 2 格内。',
+  'embarked-blocked': '陆地单位处于乘浪下海状态，无法执行建造改良、修复、掠夺、采集或清剿巢穴。',
+  'harvest-own-territory': '该资源地块已落入己方城市领土，无法直接 HarvestResource；请派工匠建造进化石矿场（stoneQuarry）或改良设施。',
+  'harvest-developed': '该资源地块已有改良设施，无法直接采集。',
+  'world-city-unavailable': '采集树果要求距离己方城市不超过 3 格。',
+  'world-target-unreachable': '单位必须站在目标资源地块上才能采集。',
+  'world-target-unavailable': '目标资源/进化条件不可用（可能已耗尽、超出视野或未满足前置条件）。',
+  'stone-evolution-unsupported': '当前宝可梦不支持使用该进化石进化为指定物种。',
+  'stone-insufficient': '对应进化石库存不足。',
+  'xp-insufficient': '该单位经验值尚未达到石进化要求。',
+  'era-locked': '当前世代尚未解锁该目标物种进化。',
+  'insufficient-gold': '当前金币不足，无法执行该操作。',
+  'insufficient-food': '目标城市食物储量不足，无法供奉食物。',
+  'insufficient-offering': '供奉点不足，无法执行该操作。',
+  'offering-already-made': '每座城市每轮仅限执行 1 次供奉（MakeOffering）。',
+  'sanctuary-owned': '该圣所已被其他文明占领。',
+  'sanctuary-not-owned': '尚未拥有圣所、城市道馆或华丽大赛馆，无法供奉或挑战守卫。',
+  'site-unavailable': '指定圣所不存在或不可用。',
+  'unit-not-on-site': '须将单位移动到圣所所在格上才能建立圣所或发起挑战。',
+  'peace-required': '参加联盟大会要求处于全局和平状态（若已淘汰文明仍残留 war 状态，为核心规则已知限制，见 PR 说明）。',
+  'hall-gold': '建造华丽大赛馆需要 20 金币，当前金币不足。',
+  'hall-tech-locked': '尚未研究「华丽大赛（contestArts）」科技，无法建造华丽大赛馆。',
+  'hall-unavailable': '该城市已建成或正在建造华丽大赛馆，或本轮刚攻占不可建造。',
+  'contest-cooldown': '华丽大赛冷却中或尚无已建成的华丽大赛馆。',
+  'contest-gold': '举办华丽大赛需要 30 金币，当前金币不足。',
+  'season-closed': '当前不在华丽大赛赛季报名窗口内。',
+  'season-entered': '每届华丽大赛赛季每个文明仅限派出 1 只宝可梦，本季已报名。',
+  'season-city': '参赛宝可梦须位于己方参赛城市中心或相邻 1 格内。',
+  'recruitment-unavailable': '招募领袖专属单位需要「特训法」科技、100 金币且招募数未达上限（3 次）。',
+  'deployment-blocked': '目标城市周围没有可部署单位的空地。',
   'match-paused': '对局当前已暂停，等待主持人执行 resume 后继续。',
   busy: '对局目录正被其他进程占用，请稍后重试。',
   unauthorized: '认证令牌缺失或无效，请检查 --token 或 Authorization Bearer 头。',
 };
+
+const REQUIRED_FIELDS_BY_TYPE: Record<string, readonly string[]> = {
+  Move: ['unitId', 'to'],
+  Attack: ['unitId', 'target'],
+  Capture: ['unitId', 'targetUnitId', 'ballId'],
+  Evolve: ['unitId', 'intoSpeciesId'],
+  FoundCity: ['unitId'],
+  SetProductionQueue: ['cityId', 'orders'],
+  AssignWork: ['cityId', 'workedTileIds', 'lockedTileIds'],
+  SetResearch: ['techId'],
+  BuyBall: ['cityId', 'ballId', 'quantity'],
+  DeclareWar: ['targetPlayerId'],
+  MakePeace: ['targetPlayerId'],
+  RespondPeace: ['targetPlayerId', 'accept'],
+  ClearNest: ['unitId', 'nestId'],
+  OfferToOverlord: ['overlordId', 'cityId', 'currency'],
+  HarvestResource: ['unitId', 'tileIndex'],
+  UseEvolutionStone: ['unitId', 'intoSpeciesId', 'stoneId'],
+  BuildContestHall: ['cityId'],
+  EnterContest: ['unitId'],
+  EstablishSanctuary: ['siteId', 'unitId'],
+  MakeOffering: ['cityId', 'resource'],
+  SetCharter: ['charterId'],
+  SetGovernment: ['governmentId'],
+  SetPolicies: ['policyIds'],
+  ChooseDedication: ['dedicationIds'],
+  ImproveTile: ['unitId', 'tileIndex', 'kind'],
+  RushProduction: ['cityId'],
+  RushRecovery: ['unitId'],
+  SpecialTraining: ['unitId'],
+  TeachMove: ['unitId', 'typeId'],
+  RegisterChampionshipTeam: ['unitIds'],
+  ChallengeRival: ['unitIds', 'stake'],
+  ChallengeGym: ['gymId', 'unitIds'],
+};
+
+function diagnoseSchemaFailure(rawAction: unknown): string {
+  if (typeof rawAction !== 'object' || rawAction === null || Array.isArray(rawAction)) {
+    return '动作必须是 JSON 对象，例如 {"type":"EndTurn"}。';
+  }
+  const obj = rawAction as Record<string, unknown>;
+  if (typeof obj.type !== 'string' || !obj.type.trim()) {
+    return '动作 JSON 缺少字符串字段 type。';
+  }
+  if (obj.type === 'SelectResearch') {
+    return '未知动作类型 "SelectResearch"，应为 "SetResearch"（字段：techId）。';
+  }
+  const required = REQUIRED_FIELDS_BY_TYPE[obj.type];
+  if (required) {
+    const missing = required.filter(key => obj[key] === undefined);
+    if (missing.length > 0) {
+      const extraHint = obj.type === 'SetProductionQueue' && 'queue' in obj
+        ? '（检测到多余字段 queue，应使用 orders:[{"item":{"kind":...,"defId":...}}]）'
+        : '';
+      return `动作 ${obj.type} 缺少必填字段：${missing.join(', ')}${extraHint}。`;
+    }
+    const allowed = new Set(['type', ...required]);
+    const unknown = Object.keys(obj).filter(k => !allowed.has(k));
+    if (unknown.length > 0) {
+      return `动作 ${obj.type} 包含未定义的多余字段：${unknown.join(', ')}。`;
+    }
+    return `动作 ${obj.type} 的字段类型或枚举取值不合法，请直接对照 legalActions 模板。`;
+  }
+  return `未知动作类型 "${obj.type}" 或包含非法字段，请直接从 legalActions 复制合法动作模板。`;
+}
+
+function diagnoseExpansionRejection(
+  state: GameState,
+  actorId: number,
+  action: Command['action'],
+  content: Content,
+): { code: string; detail: string } | null {
+  if (!isExpansionAction(action)) return null;
+  if (EMBARKED_BLOCKED_ACTIONS.has(action.type) && 'unitId' in action) {
+    const unit = state.units[action.unitId];
+    if (unit && isMapUnit(unit) && isEmbarked(unit, state.map, content)) {
+      return { code: 'embarked-blocked', detail: hintForCode('embarked-blocked') };
+    }
+  }
+  if (!state.expansion) return null;
+  for (const subsystem of EXPANSION_SUBSYSTEMS) {
+    if (!subsystem.action?.matches(action)) continue;
+    const rawReason = subsystem.action.validate(state, actorId, action, content);
+    if (!rawReason) return null;
+    if (action.type === 'UseEvolutionStone' && rawReason === 'world-target-unavailable') {
+      const unit = state.units[action.unitId];
+      if (unit && unit.ownerId === actorId && isMapUnit(unit) && unit.kind === 'pokemon') {
+        const rule = stoneEvolutionsFor(content).find(c =>
+          c.fromSpeciesId === unit.speciesId && c.intoSpeciesId === action.intoSpeciesId && c.stoneId === action.stoneId);
+        if (!rule) {
+          return {
+            code: 'stone-evolution-unsupported',
+            detail: `物种 ${unit.speciesId} 不支持使用 ${action.stoneId} 进化为 ${action.intoSpeciesId}（当前规则未配置该石进化链）。`,
+          };
+        }
+        if (!generationAllows(content, state.players[actorId], state.setup.eraProgression, rule.intoSpeciesId)) {
+          return {
+            code: 'era-locked',
+            detail: `当前世代尚未解锁目标物种 ${action.intoSpeciesId} 的进化。`,
+          };
+        }
+        if (unit.xp < rule.requiredXp) {
+          return {
+            code: 'xp-insufficient',
+            detail: `单位 #${unit.id} 当前经验 ${unit.xp}，未达到石进化所需门槛 ${rule.requiredXp} XP。`,
+          };
+        }
+        const owned = state.expansion.world.players[actorId]?.stoneInventory[action.stoneId] ?? 0;
+        if (owned < 1) {
+          return {
+            code: 'stone-insufficient',
+            detail: `缺少进化石 ${action.stoneId}（当前库存 ${owned}）。`,
+          };
+        }
+      }
+    }
+    if (action.type === 'EstablishSanctuary' && rawReason === 'insufficient-gold') {
+      return {
+        code: 'insufficient-gold',
+        detail: `建立圣所需要 ${CIVILIZATION_CONTENT.sanctuaries.establishmentCost} 金币，当前仅 ${state.players[actorId].gold} 金。`,
+      };
+    }
+    return { code: rawReason, detail: hintForCode(rawReason) };
+  }
+  return null;
+}
 
 export function hintForCode(code: string): string {
   return REJECTION_HINTS[code] ?? `命令被规则引擎拒绝（${code}），请重新获取 state 并从 legalActions 中选择合法动作。`;
@@ -182,8 +349,33 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
+async function isLockFileStale(filePath: string, host: string, staleMs: number): Promise<boolean> {
+  try {
+    const info = await stat(filePath);
+    const raw = await readFile(filePath, 'utf8').catch(() => '');
+    const ageMs = Date.now() - info.mtimeMs;
+    if (raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw) as { pid?: number; hostname?: string };
+        const sameHost = !parsed.hostname || parsed.hostname === host;
+        if (sameHost && typeof parsed.pid === 'number') {
+          // On this host, never steal a lock while its holder PID is still alive.
+          return !isPidAlive(parsed.pid);
+        }
+        return ageMs > staleMs;
+      } catch {
+        return ageMs > staleMs;
+      }
+    }
+    return ageMs > LOCK_EMPTY_STALE_MS;
+  } catch {
+    return false;
+  }
+}
+
 async function withMatchLock<T>(dir: string, fn: () => Promise<T>, options: { waitMs?: number } = {}): Promise<T> {
   const lockPath = path.join(dir, LOCK_FILE);
+  const reclaimPath = `${lockPath}.reclaim`;
   const waitMs = Math.max(0, options.waitMs ?? LOCK_WAIT_MS);
   const deadline = Date.now() + waitMs;
   const host = hostname();
@@ -197,33 +389,32 @@ async function withMatchLock<T>(dir: string, fn: () => Promise<T>, options: { wa
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'EEXIST') throw error;
-      try {
-        const info = await stat(lockPath);
-        const raw = await readFile(lockPath, 'utf8').catch(() => '');
-        const ageMs = Date.now() - info.mtimeMs;
-        let stale = false;
-        if (raw.trim()) {
-          try {
-            const parsed = JSON.parse(raw) as { pid?: number; hostname?: string };
-            const sameHost = !parsed.hostname || parsed.hostname === host;
-            if (sameHost && typeof parsed.pid === 'number') {
-              // On this host, never steal a lock while its holder PID is still alive.
-              stale = !isPidAlive(parsed.pid);
-            } else {
-              stale = ageMs > LOCK_STALE_MS;
-            }
-          } catch {
-            stale = ageMs > LOCK_STALE_MS;
+      if (await isLockFileStale(lockPath, host, LOCK_STALE_MS)) {
+        let reclaimHandle: Awaited<ReturnType<typeof open>> | null = null;
+        let reclaimed = false;
+        try {
+          reclaimHandle = await open(reclaimPath, 'wx', 0o600);
+          await reclaimHandle.writeFile(JSON.stringify({ pid: process.pid, hostname: host, ts: Date.now() }), 'utf8');
+          // Re-verify inside the exclusive reclaim mutex and atomically rename away so concurrent cleaners never delete a newly acquired live lock.
+          if (await isLockFileStale(lockPath, host, LOCK_STALE_MS)) {
+            const stalePath = `${lockPath}.stale-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+            await rename(lockPath, stalePath).catch(() => undefined);
+            await rm(stalePath, { force: true }).catch(() => undefined);
+            reclaimed = true;
           }
-        } else {
-          stale = ageMs > LOCK_EMPTY_STALE_MS;
+        } catch (reclaimErr) {
+          if ((reclaimErr as NodeJS.ErrnoException).code === 'EEXIST') {
+            if (await isLockFileStale(reclaimPath, host, LOCK_EMPTY_STALE_MS)) {
+              await rm(reclaimPath, { force: true }).catch(() => undefined);
+            }
+          }
+        } finally {
+          if (reclaimHandle) {
+            await reclaimHandle.close().catch(() => undefined);
+            await rm(reclaimPath, { force: true }).catch(() => undefined);
+          }
         }
-        if (stale) {
-          await rm(lockPath, { force: true });
-          continue;
-        }
-      } catch {
-        /* lock vanished concurrently */
+        if (reclaimed) continue;
       }
       if (Date.now() >= deadline) {
         throw new ArenaError(
@@ -349,6 +540,17 @@ export function formatEventLine(payload: EventPayload | VisibleEvent['payload'])
     case 'BuildingCompleted': return `文明 ${payload.playerId} 城市 #${payload.cityId} 建成建筑「${payload.definitionId}」`;
     case 'DistrictCompleted': return `文明 ${payload.playerId} 城市 #${payload.cityId} 建成设施区「${payload.kind}」`;
     case 'UnitTrained': return `文明 ${payload.playerId} 城市 #${payload.cityId} 训练完成单位 #${payload.unit.id}`;
+    case 'ProductionWaiting': return `等待部署：文明 ${payload.playerId} 城市 #${payload.cityId} 完工「${payload.definitionId}」，但周边无空位暂缓部署`;
+    case 'UnitRemoved': return `赤字解散：文明 ${payload.playerId} 因金币维护费赤字，单位 #${payload.unitId} 被永久解散（${payload.reason}）`;
+    case 'GoldSettled': {
+      if (payload.refundedUpkeep > 0) {
+        return `赤字结算：文明 ${payload.playerId} 金币不足（收入 ${payload.income}/维护 ${payload.upkeep}），解散单位抵扣 ${payload.refundedUpkeep} 金，余额 ${payload.goldAfter}`;
+      }
+      if (payload.goldAfter <= 5 && payload.upkeep > payload.income) {
+        return `低金预警：文明 ${payload.playerId} 余额 ${payload.goldAfter} 金（收入 ${payload.income} < 维护 ${payload.upkeep}），下轮可能触发赤字解散`;
+      }
+      return null;
+    }
     case 'BattleResolved': {
       const targetDesc = payload.target.kind === 'city' ? `城市 #${payload.target.id}` : `单位 #${payload.target.id}`;
       const extra = [
@@ -359,6 +561,13 @@ export function formatEventLine(payload: EventPayload | VisibleEvent['payload'])
     }
     case 'Captured': return `文明 ${payload.playerId} 捕捉单位 #${payload.targetUnitId} ${payload.success ? '成功' : '失败'}（${payload.probability}%）`;
     case 'Evolved': return `文明 ${payload.playerId} 单位 #${payload.unitId} 进化为 ${payload.speciesId}`;
+    case 'WorldStoneEvolution': return `进化石进化：文明 ${payload.playerId} 使用 ${payload.stoneId} 将单位 #${payload.unitId}（${payload.fromSpeciesId} → ${payload.intoSpeciesId}）进化`;
+    case 'WorldResourceHarvested': return `采集资源：文明 ${payload.playerId} 单位 #${payload.unitId} 采集 ${payload.definitionId}（+${payload.amount}）`;
+    case 'WorldNestCleared': return `清剿巢穴：文明 ${payload.playerId} 清除巢穴 #${payload.nestId}（+${payload.goldReward}金）`;
+    case 'WorldRampageStruckCity': return `野生攻城：野生单位 #${payload.unitId} 攻击城市 #${payload.cityId}（伤害 ${payload.damage}，城血 ${payload.cityHpBefore}→${payload.cityHpAfter}）`;
+    case 'UnitRecovering': return `单位休养：文明 ${payload.playerId} 单位 #${payload.unitId} 退回城市 #${payload.cityId} 休养（${payload.roundsLeft} 轮）`;
+    case 'UnitRecovered': return `单位复出：文明 ${payload.playerId} 单位 #${payload.unitId} 在 (${payload.position.q},${payload.position.r}) 恢复上场`;
+    case 'UnitPromoted': return `单位晋升：文明 ${payload.playerId} 单位 #${payload.unitId} 获得特质「${payload.trait}」（第 ${payload.rank} 级）`;
     case 'DiplomacyChanged': {
       const rel = payload.relation;
       if (rel.proposal) return `外交：文明 ${rel.proposal.proposerId} 向文明 ${rel.proposal.recipientId} 提议停战`;
@@ -370,11 +579,60 @@ export function formatEventLine(payload: EventPayload | VisibleEvent['payload'])
     case 'GovernmentChanged': return `政体切换：文明 ${payload.playerId} 采用「${payload.governmentId}」`;
     case 'AllianceChanged': return `同盟变更：文明 ${payload.playerIds.join('&')} 状态→${payload.status}`;
     case 'TradeChanged': return `贸易变更：文明 ${payload.playerIds.join('&')} 状态→${payload.status}`;
+    case 'TradeRouteEstablished': return `国内商路：文明 ${payload.playerId} 开通城市 #${payload.fromCityId} → #${payload.toCityId} 商路`;
+    case 'TradeRouteLost': return `商路中断：文明 ${payload.playerId} 城市 #${payload.fromCityId} → #${payload.toCityId} 商路断开`;
     case 'SanctuaryEstablished': return `圣所建立：文明 ${payload.playerId} 控制圣所「${payload.siteId}」`;
     case 'GuardianChallenged': return `圣所守卫战：文明 ${payload.playerId} 挑战「${payload.siteId}」${payload.victory ? '胜利并取得石板' : '败退'}`;
-    case 'GymChallenged': return `巡回道馆：文明 ${payload.playerId} 挑战道馆 #${payload.gymId} ${payload.victory ? `获胜（${payload.badges} 徽章）` : '落败'}`;
+    case 'GymBuilt': return `城市道馆：文明 ${payload.playerId} 城市 #${payload.cityId} 建成 ${payload.essence} 属性道馆`;
+    case 'GymChallenged': return `巡回道馆：文明 ${payload.playerId} 挑战道馆 #${payload.gymId} ${payload.victory ? `获胜（${payload.badges} 徽章，我方战力 ${payload.teamPower} vs 馆主 ${payload.leaderPower}）` : `落败（我方战力 ${payload.teamPower} vs 馆主 ${payload.leaderPower}）`}`;
     case 'EliteFourChallenged': return `四天王挑战：文明 ${payload.playerId} ${payload.victory ? '通关四天王' : `止步第 ${payload.reached} 关`}`;
+    case 'RivalArrived': return `劲敌来访：文明 ${payload.playerId} 第 ${payload.encounter} 次遭遇劲敌，单位[${payload.unitIds.join(',')}]（气势 ${payload.spirit}）`;
+    case 'RivalDuel': {
+      const stakeLabel = payload.stake === 'serious' ? '正式决斗' : '切磋';
+      let dealt = 0;
+      let taken = 0;
+      for (const turn of payload.battle.turns) {
+        for (const act of turn.acts) {
+          if (act.kind !== 'strike') continue;
+          if (act.side === 'home') dealt += act.damage;
+          else taken += act.damage;
+        }
+      }
+      const rewards = [
+        payload.gold ? `+${payload.gold}金` : null,
+        payload.research ? `+${payload.research}科` : null,
+        payload.pokeBalls ? `+${payload.pokeBalls}球` : null,
+        payload.prize ? `赔付${payload.prize}金` : null,
+      ].filter(Boolean).join('/');
+      return `劲敌${stakeLabel}（第 ${payload.encounter} 次）：文明 ${payload.playerId} 单位[${payload.unitIds.join(',')}] ${payload.victory ? '获胜' : '落败'}（${payload.battle.turns.length} 回合，输出 ${dealt}/承伤 ${taken}${rewards ? `，${rewards}` : ''}）`;
+    }
+    case 'RivalDefeated': return `击退劲敌：文明 ${payload.playerId} 第 ${payload.encounter} 次击退劲敌（+${payload.gold}金${payload.research ? `/+${payload.research}科` : ''}${payload.pokeBalls ? `/+${payload.pokeBalls}球` : ''}）`;
+    case 'RivalStruckCity': return `劲敌攻城：劲敌单位 #${payload.unitId} 攻击文明 ${payload.playerId} 城市 #${payload.cityId}（伤害 ${payload.damage}，城血 ${payload.cityHpBefore}→${payload.cityHpAfter}）`;
+    case 'RivalConferenceBeaten': return `宿命对决：文明 ${payload.playerId} 在大会击败劲敌（+${payload.gold}金，时代分 +${payload.eraScore}）`;
+    case 'ContestHallBuilt': return `华丽大赛馆竣工：文明 ${payload.playerId} 城市 #${payload.cityId} 建成华丽大赛馆`;
+    case 'ContestHeld': return `华丽大赛：文明 ${payload.playerId} 举办大赛，获得 +${payload.appeal} 人气`;
+    case 'ContestSeasonEntered': return `华丽大赛季：文明 ${payload.playerId} 派出单位 #${payload.unitId}（${payload.speciesId}）参赛`;
+    case 'ContestSeasonJudged': {
+      const board = payload.placings.map(p => `#${p.place} 文明${p.playerId}(${p.speciesId},+${p.appeal}人气)`).join(' / ');
+      return `华丽大赛季第 ${payload.season} 届（${payload.category}）结算：${board || '无参赛者'}`;
+    }
+    case 'ChampionshipTeamRegistered': return `大会报名：文明 ${payload.playerId} 报名第 ${payload.season} 届联盟大会（战力 ${payload.power}，单位[${payload.unitIds.join(',')}]）`;
     case 'ChampionshipResolved': return `联盟大会第 ${payload.season.season} 届结束：冠军 ${payload.season.championPlayerId === null ? 'NPC' : `文明 ${payload.season.championPlayerId}`}`;
+    case 'GoldSinkUsed': {
+      const target = payload.unitId !== undefined ? `单位#${payload.unitId}` : payload.cityId !== undefined ? `城#${payload.cityId}` : '';
+      const extra = payload.typeId ? `(${payload.typeId})` : '';
+      return `金币操作：文明 ${payload.playerId} 执行 ${payload.kind}${target ? ` ${target}` : ''}${extra}（${payload.free ? '免费' : `${payload.gold}金`}）`;
+    }
+    case 'StoneQuarried': return `进化石矿场：文明 ${payload.playerId} 产出 ${payload.stoneId} ×${payload.amount}`;
+    case 'CityDefected': return `城市脱离：文明 ${payload.playerId} 城市 #${payload.cityId} 羁绊归零脱离为中立营地`;
+    case 'EraAgeBegan': return `跨入新世代：文明 ${payload.playerId} 进入第 ${payload.eraIndex + 1} 世代（${payload.heroic ? '英雄时代' : payload.age}）`;
+    case 'DedicationChosen': return `时代献礼：文明 ${payload.playerId} 选择献礼[${payload.dedicationIds.join(',')}]`;
+    case 'LegendWonderCompleted': return `传说奇观竣工：文明 ${payload.playerId} 建成「${payload.legendId}」奇观`;
+    case 'LegendWonderLost': return `传说奇观失利：文明 ${payload.playerId} 城市 #${payload.cityId} 的「${payload.legendId}」被抢先，返还 ${payload.refund} 产能`;
+    case 'CityProjectCompleted': return `城市计划完工：文明 ${payload.playerId} 城市 #${payload.cityId} 完成「${payload.projectId}」`;
+    case 'RaidAppeared': return `极巨团体战出现：${payload.speciesId}（HP ${payload.hp}，持续至第 ${payload.endsAtRound} 轮）`;
+    case 'RaidDefeated': return `极巨团体战讨伐成功：文明 ${payload.playerId} 领衔击败 ${payload.speciesId}`;
+    case 'RaidEnded': return `极巨团体战结束：${payload.speciesId} 撤离`;
     case 'VictoryWatchAlarm': return `胜利预警：文明 ${payload.playerId} 的「${payload.route}」路线已达 ${payload.percent}%`;
     case 'CivilizationEliminated': return `文明淘汰：文明 ${payload.eliminatedPlayerId} 联盟总部失守出局`;
     case 'GameEnded': return `对局结束：${payload.outcome.kind}（胜者：文明 ${payload.outcome.winners.join(',')}）`;
@@ -383,10 +641,11 @@ export function formatEventLine(payload: EventPayload | VisibleEvent['payload'])
 }
 
 const IMPORTANT_MILESTONE_TYPES = new Set([
-  'CityFounded', 'DiplomacyChanged', 'FaithFounded', 'CityConverted',
+  'CityFounded', 'CityDefected', 'UnitRemoved', 'DiplomacyChanged', 'FaithFounded', 'CityConverted',
   'AllianceChanged', 'SanctuaryEstablished', 'GuardianChallenged',
-  'GymChallenged', 'EliteFourChallenged', 'ChampionshipResolved',
-  'VictoryWatchAlarm', 'CivilizationEliminated', 'GameEnded',
+  'GymChallenged', 'EliteFourChallenged', 'RivalDuel', 'RivalDefeated',
+  'ContestHallBuilt', 'ContestSeasonJudged', 'LegendWonderCompleted',
+  'ChampionshipResolved', 'VictoryWatchAlarm', 'CivilizationEliminated', 'GameEnded',
 ]);
 
 function isMilestonePayload(p: EventPayload | VisibleEvent['payload']): boolean {
@@ -624,7 +883,7 @@ type AccessScope =
 
 async function resolveAccessScope(
   dir: string,
-  options: { token?: string; seatId?: number; serverAdminToken?: string; allowPublicIfFinished?: boolean } = {},
+  options: { token?: string; seatId?: number; serverAdminToken?: string; allowPublicIfFinished?: boolean; missingTokenMessage?: string } = {},
 ): Promise<{ scope: AccessScope; meta: MatchMeta }> {
   const meta = await readMetaUnlocked(dir);
   const tokens = await readTokensIfExists(dir);
@@ -654,9 +913,29 @@ async function resolveAccessScope(
   }
   throw new ArenaError(
     'unauthorized',
-    '对局进行中查看 status/summary 必须提供有效令牌（管理员令牌查看全量，座位令牌仅看本座位迷雾投影）；对局结束后将公开全量摘要。',
+    options.missingTokenMessage
+      ?? '对局进行中查看 status/summary 必须提供有效令牌（管理员令牌查看全量，座位令牌仅看本座位迷雾投影）；对局结束后将公开全量摘要。',
     401,
   );
+}
+
+async function requireAdminToken(
+  dir: string,
+  options: { token?: string; serverAdminToken?: string } = {},
+): Promise<void> {
+  const { scope } = await resolveAccessScope(dir, {
+    token: options.token,
+    serverAdminToken: options.serverAdminToken,
+    allowPublicIfFinished: false,
+    missingTokenMessage: '管理操作（pause/resume/settle）必须提供管理员令牌（--token <adminToken>）。',
+  });
+  if (scope.kind !== 'admin') {
+    throw new ArenaError(
+      'unauthorized',
+      '管理操作（pause/resume/settle）必须提供管理员令牌（--token <adminToken>），座位令牌无权执行。',
+      401,
+    );
+  }
 }
 
 async function emitTurnSignal(dir: string, meta: MatchMeta): Promise<void> {
@@ -923,14 +1202,17 @@ function advanceAiTurns(
   commands: Command[],
   aiMemory: RejectedCitySite[],
   logs: PendingLogs,
+  maxAiStepsPerTurn = MAX_AI_STEPS_PER_TURN,
 ): { state: GameState; stepsRun: number } {
   let current = state;
   let stepsRun = 0;
   let turnSteps = 0;
   let lastTurnActor = -1;
+  let lastTurnRound = -1;
   const query = { ...RULE_QUERIES, content };
   const onlyAiAlive = Object.values(current.players).every(p => p.eliminated || p.controller === 'ai');
   const burstCap = onlyAiAlive ? MAX_AI_ONLY_BURST_STEPS : MAX_AI_BURST_STEPS;
+  const stepCap = Math.max(1, Math.floor(maxAiStepsPerTurn));
 
   while (
     meta.status === 'running'
@@ -940,13 +1222,15 @@ function advanceAiTurns(
     && stepsRun < burstCap
   ) {
     const aiId = current.activePlayerId;
-    if (aiId !== lastTurnActor) {
+    if (aiId !== lastTurnActor || current.round !== lastTurnRound) {
       lastTurnActor = aiId;
+      lastTurnRound = current.round;
       turnSteps = 0;
     }
     const personality = current.players[aiId].personality;
     const view = observe(current, aiId, content);
-    const planned: Command = turnSteps >= MAX_AI_STEPS_PER_TURN
+    const hitTurnStepGuard = turnSteps >= stepCap;
+    const planned: Command = hitTurnStepGuard
       ? { actorId: aiId, expectedSeq: current.commandSeq, action: { type: 'EndTurn' } }
       : planNext(view, query, aiMemory);
     const before = current;
@@ -979,6 +1263,9 @@ function advanceAiTurns(
     turnSteps++;
 
     const eventLines = res.events.map(e => formatEventLine(e.payload)).filter((line): line is string => Boolean(line));
+    const decisionReason = hitTurnStepGuard
+      ? `内置AI(${personality})触发单回合步数上限保护（${stepCap} 步），强制结束回合`
+      : summarizeAiAction(personality, appliedCmd.action);
     pushDecision(logs, aiId, {
       seq: before.commandSeq,
       round: before.round,
@@ -987,12 +1274,21 @@ function advanceAiTurns(
       style: null,
       timestamp: new Date().toISOString(),
       action: appliedCmd.action,
-      reason: summarizeAiAction(personality, appliedCmd.action),
+      reason: decisionReason,
       ok: true,
       errorCode: null,
       errorMessage: null,
       events: eventLines,
     });
+    if (hitTurnStepGuard) {
+      logs.milestones.push({
+        round: before.round,
+        seq: before.commandSeq,
+        type: 'ArenaAiTurnStepCap',
+        actorId: aiId,
+        summary: `AI 单回合步数保护触发：文明 ${aiId} 第 ${before.round} 轮达到 ${stepCap} 步上限，已强制结束回合`,
+      });
+    }
 
     pushProjectedSeatEvents(logs, meta, before, current, res.events, content);
     logs.milestones.push(...extractMilestones(before.round, res.events));
@@ -1039,7 +1335,7 @@ function advanceAiTurns(
 export async function createMatch(
   dir: string,
   input: MatchConfigInput,
-  options: { force?: boolean; lockWaitMs?: number } = {},
+  options: { force?: boolean; lockWaitMs?: number; maxAiStepsPerTurn?: number } = {},
 ): Promise<{ meta: MatchMeta; tokens: SeatTokensFile; summary: MatchSummary }> {
   const metaPath = path.join(dir, META_FILE);
   if (!options.force && await fileExists(metaPath)) {
@@ -1098,6 +1394,11 @@ export async function createMatch(
       adminToken: randomToken(),
       seats: Object.fromEntries(input.seats.map(s => [s.seatId, randomToken()])),
     };
+    if (options.force) {
+      await rm(path.join(dir, DECISIONS_DIR), { recursive: true, force: true });
+      await rm(path.join(dir, EVENTS_DIR), { recursive: true, force: true });
+      await rm(path.join(dir, SUMMARY_FILE), { force: true });
+    }
     await mkdir(path.join(dir, DECISIONS_DIR), { recursive: true });
     await mkdir(path.join(dir, EVENTS_DIR), { recursive: true });
     await atomicWrite(path.join(dir, TOKENS_FILE), JSON.stringify(tokens, null, 2), 0o600);
@@ -1109,7 +1410,7 @@ export async function createMatch(
     }
 
     const logs = createPendingLogs();
-    const aiAdvance = advanceAiTurns(meta, state, content, commands, aiMemory, logs);
+    const aiAdvance = advanceAiTurns(meta, state, content, commands, aiMemory, logs, options.maxAiStepsPerTurn);
     state = aiAdvance.state;
     await persistCoreState(dir, meta, state, content, commands, aiMemory);
     await flushPendingLogs(dir, logs);
@@ -1122,7 +1423,7 @@ export async function createMatch(
 export async function getSeatState(
   dir: string,
   seatId: number,
-  options: { token?: string; recentLimit?: number } = {},
+  options: { token?: string; recentLimit?: number; compact?: boolean } = {},
 ): Promise<{ packet: AgentStatePacket; view: PlayerView; meta: MatchMeta }> {
   await verifySeatToken(dir, seatId, options.token);
   const [meta, save] = await Promise.all([readMetaUnlocked(dir), readStoredSave(dir)]);
@@ -1131,7 +1432,7 @@ export async function getSeatState(
   const view = observe(save.state, seatId, content);
   const rawEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
   const recent = rawEvents.slice(-(options.recentLimit ?? 15)).map(item => `[R${item.round}] ${item.text}`);
-  const packet = buildAgentStatePacket(view, meta, recent, content);
+  const packet = buildAgentStatePacket(view, meta, recent, content, { compact: options.compact });
   return { packet, view, meta };
 }
 
@@ -1162,7 +1463,7 @@ export async function submitSeatAction(
   dir: string,
   seatId: number,
   rawAction: unknown,
-  options: { expectedSeq?: number; reason?: string; token?: string; includeState?: boolean; lockWaitMs?: number } = {},
+  options: { expectedSeq?: number; reason?: string; token?: string; includeState?: boolean; compact?: boolean; lockWaitMs?: number; maxAiStepsPerTurn?: number } = {},
 ): Promise<ActResult> {
   await verifySeatToken(dir, seatId, options.token);
 
@@ -1217,12 +1518,18 @@ export async function submitSeatAction(
 
     // Reuse the exact network contract validator (parseAuditAction + canonicalSerialize strict-field check)
     const validated = validateCommandRequest({ expectedSeq: suppliedSeq, action: rawAction }, content);
-    if (!validated) return reject('invalid-command', '动作 JSON 格式非法或包含多余字段，请核对 legalActions 模板。');
+    if (!validated) return reject('invalid-command', diagnoseSchemaFailure(rawAction));
 
     const command: Command = { actorId: seatId, expectedSeq: validated.expectedSeq, action: validated.action };
     const before = state;
     const stepResult = step(before, command, content);
-    if (!stepResult.ok) return reject(stepResult.reason);
+    if (!stepResult.ok) {
+      if (stepResult.reason === 'invalid-command') {
+        const diagnosed = diagnoseExpansionRejection(before, seatId, command.action, content);
+        if (diagnosed) return reject(diagnosed.code, diagnosed.detail);
+      }
+      return reject(stepResult.reason);
+    }
 
     let nextState = stepResult.state;
     commands.push(command);
@@ -1278,7 +1585,7 @@ export async function submitSeatAction(
 
     let aiStepsRun = 0;
     if (meta.status === 'running' && !nextState.outcome && !meta.settlement) {
-      const aiAdvance = advanceAiTurns(meta, nextState, content, commands, aiMemory, logs);
+      const aiAdvance = advanceAiTurns(meta, nextState, content, commands, aiMemory, logs, options.maxAiStepsPerTurn);
       nextState = aiAdvance.state;
       aiStepsRun = aiAdvance.stepsRun;
     }
@@ -1295,7 +1602,13 @@ export async function submitSeatAction(
     if (options.includeState) {
       const view = observe(nextState, seatId, content);
       const rawEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
-      statePacket = buildAgentStatePacket(view, meta, rawEvents.slice(-15).map(item => `[R${item.round}] ${item.text}`), content);
+      statePacket = buildAgentStatePacket(
+        view,
+        meta,
+        rawEvents.slice(-15).map(item => `[R${item.round}] ${item.text}`),
+        content,
+        { compact: options.compact },
+      );
     }
 
     return {
@@ -1311,7 +1624,296 @@ export async function submitSeatAction(
   }, { waitMs: options.lockWaitMs });
 }
 
-export async function pauseMatch(dir: string, reason = '主持人暂停对局', options: { lockWaitMs?: number } = {}): Promise<MatchMeta> {
+/**
+ * Normalize a JSON array of either `{ action, reason?, expectedSeq? }` envelopes
+ * or plain action objects `{ type: '...' }` into `BatchActItemInput[]`.
+ */
+export function normalizeBatchItems(raw: unknown): BatchActItemInput[] {
+  if (!Array.isArray(raw)) {
+    throw new ArenaError('invalid-batch', '批量动作必须是 JSON 数组，例如 [{"action":{"type":"SetResearch","techId":"domestication"},"reason":"..."}] 或 [{"type":"EndTurn"}]。', 400);
+  }
+  return raw.map((entry, idx) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new ArenaError('invalid-batch', `批量动作第 ${idx} 项必须是 JSON 对象。`, 400);
+    }
+    const obj = entry as Record<string, unknown>;
+    if ('action' in obj) {
+      let expectedSeq: number | undefined;
+      if (obj.expectedSeq !== undefined) {
+        if (typeof obj.expectedSeq !== 'number' || !Number.isSafeInteger(obj.expectedSeq) || obj.expectedSeq < 0) {
+          throw new ArenaError('invalid-batch', `批量动作第 ${idx} 项的 expectedSeq 必须是非负整数。`, 400);
+        }
+        expectedSeq = obj.expectedSeq;
+      }
+      const reason = typeof obj.reason === 'string' ? obj.reason : undefined;
+      return { action: obj.action, ...(reason !== undefined ? { reason } : {}), ...(expectedSeq !== undefined ? { expectedSeq } : {}) };
+    }
+    return { action: entry };
+  });
+}
+
+/**
+ * Submit an ordered batch of actions under a single match lock, validating `expectedSeq`
+ * sequentially for every action. Stops on the first failure (committing already-accepted prefix
+ * atomically before flushing logs, mirroring sequential single-action submission).
+ */
+export async function submitSeatActionBatch(
+  dir: string,
+  seatId: number,
+  items: readonly BatchActItemInput[],
+  options: {
+    expectedSeq?: number;
+    defaultReason?: string;
+    token?: string;
+    includeState?: boolean;
+    compact?: boolean;
+    lockWaitMs?: number;
+    maxAiStepsPerTurn?: number;
+  } = {},
+): Promise<BatchActResult> {
+  await verifySeatToken(dir, seatId, options.token);
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new ArenaError('invalid-batch', '批量提交需要至少 1 条动作（JSON 数组）。', 400);
+  }
+  if (items.length > MAX_BATCH_ACTIONS) {
+    throw new ArenaError('invalid-batch', `单次批量提交最多支持 ${MAX_BATCH_ACTIONS} 条动作，实际收到 ${items.length} 条。`, 400);
+  }
+
+  return withMatchLock(dir, async () => {
+    const meta = await readMetaUnlocked(dir);
+    const save = await readStoredSave(dir);
+    let currentState = save.state;
+    const content = contentFor(currentState.setup);
+    const commands = [...save.log.commands];
+    const aiMemory = [...(save.log.aiRejectedCitySites ?? [])];
+    const seatMeta = meta.seats.find(s => s.seatId === seatId);
+    if (!seatMeta) throw new Error(`Unknown seatId ${seatId}.`);
+
+    const logs = createPendingLogs();
+    const results: BatchActItemResult[] = [];
+    let accepted = 0;
+    let failedIndex: number | null = null;
+    let anyRoundEnded = false;
+
+    const recordReject = (
+      index: number,
+      rawAction: unknown,
+      reasonText: string,
+      expectedSeq: number,
+      code: string,
+      message?: string,
+    ): void => {
+      const hint = message ?? hintForCode(code);
+      const actionType = typeof rawAction === 'object' && rawAction !== null && 'type' in rawAction && typeof (rawAction as { type: unknown }).type === 'string'
+        ? (rawAction as { type: string }).type
+        : null;
+      pushDecision(logs, seatId, {
+        seq: currentState.commandSeq,
+        round: currentState.round,
+        seatId,
+        controller: seatMeta.controller,
+        style: seatMeta.controller === 'agent' ? seatMeta.style : null,
+        timestamp: new Date().toISOString(),
+        action: rawAction,
+        reason: reasonText,
+        ok: false,
+        errorCode: code,
+        errorMessage: hint,
+        events: [],
+      });
+      results.push({
+        index,
+        ok: false,
+        seq: currentState.commandSeq,
+        expectedSeq,
+        actionType,
+        code,
+        reason: message ?? code,
+        hint,
+        events: [],
+      });
+      failedIndex = index;
+    };
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      const rawAction = item.action;
+      const reasonText = (item.reason ?? options.defaultReason ?? '').trim() || '批量提交未填写理由';
+      const suppliedSeq = item.expectedSeq !== undefined
+        ? item.expectedSeq
+        : options.expectedSeq !== undefined
+          ? options.expectedSeq + accepted
+          : currentState.commandSeq;
+
+      if (seatMeta.controller !== 'agent') {
+        recordReject(i, rawAction, reasonText, suppliedSeq, 'seat-is-ai', `座位 ${seatId} 由内置 AI 控制，外部不可提交动作。`);
+        break;
+      }
+      if (meta.status === 'finished' || currentState.outcome || meta.settlement) {
+        recordReject(i, rawAction, reasonText, suppliedSeq, 'game-ended');
+        break;
+      }
+      if (meta.status === 'paused') {
+        recordReject(i, rawAction, reasonText, suppliedSeq, 'match-paused');
+        break;
+      }
+      if (currentState.activePlayerId !== seatId) {
+        recordReject(i, rawAction, reasonText, suppliedSeq, 'wrong-seat', `当前轮到座位 ${currentState.activePlayerId}，不是座位 ${seatId}。`);
+        break;
+      }
+      if (!Number.isSafeInteger(suppliedSeq) || suppliedSeq < 0) {
+        recordReject(i, rawAction, reasonText, -1, 'invalid-command', 'expectedSeq 必须是非负整数。');
+        break;
+      }
+      if (suppliedSeq < currentState.commandSeq) {
+        recordReject(i, rawAction, reasonText, suppliedSeq, 'stale-command', `expectedSeq=${suppliedSeq} 过期，当前为 ${currentState.commandSeq}。`);
+        break;
+      }
+      if (suppliedSeq > currentState.commandSeq) {
+        recordReject(i, rawAction, reasonText, suppliedSeq, 'future-command', `expectedSeq=${suppliedSeq} 超前，当前为 ${currentState.commandSeq}。`);
+        break;
+      }
+
+      const validated = validateCommandRequest({ expectedSeq: suppliedSeq, action: rawAction }, content);
+      if (!validated) {
+        recordReject(i, rawAction, reasonText, suppliedSeq, 'invalid-command', diagnoseSchemaFailure(rawAction));
+        break;
+      }
+
+      const command: Command = { actorId: seatId, expectedSeq: validated.expectedSeq, action: validated.action };
+      const before = currentState;
+      const stepResult = step(before, command, content);
+      if (!stepResult.ok) {
+        if (stepResult.reason === 'invalid-command') {
+          const diagnosed = diagnoseExpansionRejection(before, seatId, command.action, content);
+          if (diagnosed) {
+            recordReject(i, rawAction, reasonText, suppliedSeq, diagnosed.code, diagnosed.detail);
+            break;
+          }
+        }
+        recordReject(i, rawAction, reasonText, suppliedSeq, stepResult.reason);
+        break;
+      }
+
+      currentState = stepResult.state;
+      commands.push(command);
+      accepted++;
+
+      const visibleToActor = projectEvents(before, currentState, stepResult.events, seatId, content)
+        .map(e => formatEventLine(e.payload))
+        .filter((line): line is string => Boolean(line));
+
+      pushDecision(logs, seatId, {
+        seq: before.commandSeq,
+        round: before.round,
+        seatId,
+        controller: 'agent',
+        style: seatMeta.style,
+        timestamp: new Date().toISOString(),
+        action: command.action,
+        reason: reasonText,
+        ok: true,
+        errorCode: null,
+        errorMessage: null,
+        events: visibleToActor,
+      });
+
+      pushProjectedSeatEvents(logs, meta, before, currentState, stepResult.events, content);
+      logs.milestones.push(...extractMilestones(before.round, stepResult.events));
+
+      const roundEnded = stepResult.events.some(e => e.payload.type === 'RoundEnded');
+      if (roundEnded) {
+        anyRoundEnded = true;
+        logs.timeline.push(buildTimelineSnapshot(currentState, content, currentState.outcome ? 'final' : 'round_end'));
+      }
+
+      if (currentState.outcome) {
+        meta.status = 'finished';
+        if (!roundEnded) logs.timeline.push(buildTimelineSnapshot(currentState, content, 'final'));
+      } else if (currentState.round > meta.roundCap) {
+        meta.settlement = computeScoreSettlement(
+          currentState,
+          content,
+          'round_cap',
+          meta.roundCap,
+          `达到对战台设定回合上限（第 ${meta.roundCap} 轮），按核心计分规则提前结算。`,
+        );
+        meta.status = 'finished';
+        pushPublicArenaMilestone(logs, meta, {
+          round: meta.roundCap,
+          seq: currentState.commandSeq,
+          type: 'ArenaRoundCapSettled',
+          actorId: null,
+          summary: `达到回合上限第 ${meta.roundCap} 轮结算，胜者：文明 ${meta.settlement.winners.join(',')}`,
+        });
+        logs.timeline.push(buildTimelineSnapshot(currentState, content, 'final'));
+      }
+
+      results.push({
+        index: i,
+        ok: true,
+        seq: currentState.commandSeq,
+        expectedSeq: suppliedSeq,
+        actionType: command.action.type,
+        events: visibleToActor,
+      });
+    }
+
+    let aiStepsRun = 0;
+    if (accepted > 0) {
+      if (meta.status === 'running' && !currentState.outcome && !meta.settlement) {
+        const aiAdvance = advanceAiTurns(meta, currentState, content, commands, aiMemory, logs, options.maxAiStepsPerTurn);
+        currentState = aiAdvance.state;
+        aiStepsRun = aiAdvance.stepsRun;
+      }
+      await persistCoreState(dir, meta, currentState, content, commands, aiMemory);
+      await flushPendingLogs(dir, logs);
+      if (anyRoundEnded || meta.status === 'finished' || aiStepsRun > 0) {
+        await rebuildSummary(dir, currentState, meta, content);
+      }
+      await emitTurnSignal(dir, meta);
+    } else {
+      await flushPendingLogs(dir, logs);
+    }
+
+    let statePacket: AgentStatePacket | undefined;
+    if (options.includeState) {
+      const view = observe(currentState, seatId, content);
+      const rawEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
+      statePacket = buildAgentStatePacket(
+        view,
+        meta,
+        rawEvents.slice(-15).map(item => `[R${item.round}] ${item.text}`),
+        content,
+        { compact: options.compact },
+      );
+    }
+
+    const skipped = failedIndex === null ? 0 : items.length - failedIndex - 1;
+    return {
+      ok: failedIndex === null,
+      partial: failedIndex !== null && accepted > 0,
+      submitted: items.length,
+      accepted,
+      failedIndex,
+      skipped,
+      seq: currentState.commandSeq,
+      round: currentState.round,
+      activePlayerId: currentState.activePlayerId,
+      status: meta.status,
+      aiStepsRun,
+      results,
+      ...(statePacket ? { state: statePacket } : {}),
+    };
+  }, { waitMs: options.lockWaitMs });
+}
+
+export async function pauseMatch(
+  dir: string,
+  reason = '主持人暂停对局',
+  options: { token?: string; serverAdminToken?: string; lockWaitMs?: number } = {},
+): Promise<MatchMeta> {
+  await requireAdminToken(dir, options);
   return withMatchLock(dir, async () => {
     const meta = await readMetaUnlocked(dir);
     if (meta.status === 'finished') return meta;
@@ -1331,8 +1933,9 @@ export async function pauseMatch(dir: string, reason = '主持人暂停对局', 
  */
 export async function resumeMatch(
   dir: string,
-  options: { extendRoundCap?: number; lockWaitMs?: number } = {},
+  options: { extendRoundCap?: number; token?: string; serverAdminToken?: string; lockWaitMs?: number; maxAiStepsPerTurn?: number } = {},
 ): Promise<{ meta: MatchMeta; verifiedCommands: number }> {
+  await requireAdminToken(dir, options);
   return withMatchLock(dir, async () => {
     const meta = await readMetaUnlocked(dir);
     const rawSave = await readFile(path.join(dir, SAVE_FILE), 'utf8');
@@ -1370,7 +1973,7 @@ export async function resumeMatch(
     }
     let state = verified.state;
     if (meta.status === 'running') {
-      const aiAdvance = advanceAiTurns(meta, state, content, commands, aiMemory, logs);
+      const aiAdvance = advanceAiTurns(meta, state, content, commands, aiMemory, logs, options.maxAiStepsPerTurn);
       state = aiAdvance.state;
     }
     await persistCoreState(dir, meta, state, content, commands, aiMemory);
@@ -1384,8 +1987,9 @@ export async function resumeMatch(
 export async function settleMatch(
   dir: string,
   reason = '主持人手动提前结算',
-  options: { lockWaitMs?: number } = {},
+  options: { token?: string; serverAdminToken?: string; lockWaitMs?: number } = {},
 ): Promise<{ meta: MatchMeta; summary: MatchSummary }> {
+  await requireAdminToken(dir, options);
   return withMatchLock(dir, async () => {
     const meta = await readMetaUnlocked(dir);
     const save = await readStoredSave(dir);
@@ -1461,7 +2065,7 @@ export async function generateMatchSummary(
 export async function waitForTurn(
   dir: string,
   seatId: number,
-  options: { timeoutMs?: number; token?: string; includeState?: boolean; signal?: AbortSignal } = {},
+  options: { timeoutMs?: number; token?: string; includeState?: boolean; compact?: boolean; signal?: AbortSignal } = {},
 ): Promise<WaitResult> {
   await verifySeatToken(dir, seatId, options.token);
   const timeoutMs = Math.max(0, options.timeoutMs ?? 120_000);
@@ -1477,9 +2081,8 @@ export async function waitForTurn(
     if (!meta.seats.some(s => s.seatId === seatId)) throw new Error(`Unknown seatId ${seatId}.`);
     let event: WaitResult['event'] | null = null;
     if (meta.status === 'finished') event = 'finished';
-    else if (meta.status === 'paused') event = 'paused';
     else if (meta.eliminatedSeatIds?.includes(seatId)) event = 'eliminated';
-    else if (meta.activePlayerId === seatId) event = 'your_turn';
+    else if (meta.status === 'running' && meta.activePlayerId === seatId) event = 'your_turn';
     if (!event) return null;
     const result: WaitResult = {
       ok: true,
@@ -1492,26 +2095,28 @@ export async function waitForTurn(
       waitedMs: Date.now() - started,
     };
     if (options.includeState && event !== 'eliminated') {
-      const { packet } = await getSeatState(dir, seatId, { token: options.token });
+      const { packet } = await getSeatState(dir, seatId, { token: options.token, compact: options.compact });
       result.state = packet;
     }
     return result;
   };
 
+  const makeTimeoutResult = (meta: MatchMeta): WaitResult => ({
+    ok: true,
+    event: meta.status === 'paused' ? 'paused' : 'timeout',
+    seatId,
+    round: meta.round,
+    commandSeq: meta.commandSeq,
+    activePlayerId: meta.activePlayerId,
+    status: meta.status,
+    waitedMs: Date.now() - started,
+  });
+
   const immediate = await checkNow();
   if (immediate || timeoutMs === 0 || options.signal?.aborted) {
     if (immediate) return immediate;
     const meta = await readMetaUnlocked(dir);
-    return {
-      ok: true,
-      event: 'timeout',
-      seatId,
-      round: meta.round,
-      commandSeq: meta.commandSeq,
-      activePlayerId: meta.activePlayerId,
-      status: meta.status,
-      waitedMs: Date.now() - started,
-    };
+    return makeTimeoutResult(meta);
   }
 
   return new Promise<WaitResult>((resolve, reject) => {
@@ -1554,16 +2159,7 @@ export async function waitForTurn(
 
     const onAbort = () => {
       void readMetaUnlocked(dir).then(
-        meta => finish({
-          ok: true,
-          event: 'timeout',
-          seatId,
-          round: meta.round,
-          commandSeq: meta.commandSeq,
-          activePlayerId: meta.activePlayerId,
-          status: meta.status,
-          waitedMs: Date.now() - started,
-        }),
+        meta => finish(makeTimeoutResult(meta)),
         () => finish({
           ok: true,
           event: 'timeout',
@@ -1587,22 +2183,11 @@ export async function waitForTurn(
     // Coarse safety net (2s) only in case a remote FS drops inotify; zero busy spin.
     const fallbackHandle = setInterval(probe, 2_000);
     const timeoutHandle = setTimeout(() => {
-      // Re-check latest state BEFORE declaring timeout so a ready turn is never misreported as timeout.
+      // Re-check latest state BEFORE declaring timeout/paused so a ready turn is never misreported.
       void checkNow().then(
         ready => {
           if (ready) { finish(ready); return; }
-          return readMetaUnlocked(dir).then(meta => {
-            finish({
-              ok: true,
-              event: 'timeout',
-              seatId,
-              round: meta.round,
-              commandSeq: meta.commandSeq,
-              activePlayerId: meta.activePlayerId,
-              status: meta.status,
-              waitedMs: Date.now() - started,
-            });
-          });
+          return readMetaUnlocked(dir).then(meta => finish(makeTimeoutResult(meta)));
         },
         fail,
       );

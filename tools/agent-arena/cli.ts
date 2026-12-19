@@ -14,10 +14,12 @@ import {
   getSeatAsciiMap,
   getSeatState,
   isArenaError,
+  normalizeBatchItems,
   pauseMatch,
   resumeMatch,
   settleMatch,
   submitSeatAction,
+  submitSeatActionBatch,
   verifyMatchReplay,
   waitForTurn,
 } from './match-store.ts';
@@ -90,6 +92,14 @@ function printJson(value: unknown, compact = false): void {
   process.stdout.write(`${JSON.stringify(value, null, compact ? 0 : 2)}\n`);
 }
 
+async function readStdinText(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 async function httpRequestJson(
   baseUrl: string,
   pathname: string,
@@ -120,14 +130,14 @@ function usage(): string {
     '  state     (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>) [--recent 15] [--compact]',
     '  map       (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>)',
     '  act       (--match <dir> --seat <id> --token <seatToken> [--expected-seq <n>] | --url <http://...> --match-id <id> --token <seatToken> --expected-seq <n>)',
-    '            (--action <json> | --action-file <path>) [--reason <text>] [--with-state]',
-    '  end-turn  (--match <dir> --seat <id> --token <seatToken> [--expected-seq <n>] | --url <http://...> --match-id <id> --token <seatToken> --expected-seq <n>) [--reason <text>] [--with-state]',
-    '  wait      (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>) [--timeout <sec>] [--no-state]',
+    '            (--action <json> | --action-file <path> | --actions <json-array> | --actions-file <path|->) [--reason <text>] [--with-state] [--compact]',
+    '  end-turn  (--match <dir> --seat <id> --token <seatToken> [--expected-seq <n>] | --url <http://...> --match-id <id> --token <seatToken> --expected-seq <n>) [--reason <text>] [--with-state] [--compact]',
+    '  wait      (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>) [--timeout <sec>] [--no-state] [--compact]',
     '  status    (--match <dir> [--token <adminOrSeatToken>] [--seat <id>] | --url <http://...> --match-id <id> [--token <adminOrSeatToken>])',
     '  summary   (--match <dir> [--token <adminOrSeatToken>] [--seat <id>] | --url <http://...> --match-id <id> [--token <adminOrSeatToken>])',
-    '  pause     (--match <dir> | --url <http://...> --match-id <id> --token <adminToken>) [--reason <text>]',
-    '  resume    (--match <dir> | --url <http://...> --match-id <id> --token <adminToken>) [--extend-round-cap <n>]',
-    '  settle    (--match <dir> | --url <http://...> --match-id <id> --token <adminToken>) [--reason <text>]',
+    '  pause     (--match <dir> --token <adminToken> | --url <http://...> --match-id <id> --token <adminToken>) [--reason <text>]',
+    '  resume    (--match <dir> --token <adminToken> | --url <http://...> --match-id <id> --token <adminToken>) [--extend-round-cap <n>]',
+    '  settle    (--match <dir> --token <adminToken> | --url <http://...> --match-id <id> --token <adminToken>) [--reason <text>]',
     '  verify    --match <dir>',
     '  styles    [--id conquest|science|faith|economy|diplomacy]',
     '  bot       (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>) [--mode heuristic|random] [--seed N] [--timeout 60]',
@@ -224,14 +234,18 @@ export async function runCli(argv: string[]): Promise<number> {
 
     if (command === 'state') {
       if (url) {
-        const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/state`, { token: requireStr(flags, 'token') });
+        const res = await httpRequestJson(
+          url,
+          `/api/arena/matches/${encodeURIComponent(matchId)}/state${compact ? '?compact=1' : ''}`,
+          { token: requireStr(flags, 'token') },
+        );
         printJson(res.data, compact);
         return res.status === 200 ? 0 : 2;
       }
       if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
       const seatId = requireInt(flags, 'seat');
       const recentLimit = intFlag(flags, 'recent') ?? 15;
-      const { packet } = await getSeatState(matchDir, seatId, { token, recentLimit });
+      const { packet } = await getSeatState(matchDir, seatId, { token, recentLimit, compact });
       printJson({ ok: true, state: packet }, compact);
       return 0;
     }
@@ -251,7 +265,62 @@ export async function runCli(argv: string[]): Promise<number> {
       return 0;
     }
 
-    if (command === 'act' || command === 'end-turn') {
+    if (command === 'act' || command === 'act-batch' || command === 'end-turn') {
+      const reason = strFlag(flags, 'reason') ?? '';
+      const expectedSeq = intFlag(flags, 'expected-seq');
+      const includeState = Boolean(flags['with-state']);
+      const actionsFile = strFlag(flags, 'actions-file');
+      const actionsInline = strFlag(flags, 'actions');
+      const isBatch = command === 'act-batch' || actionsFile !== undefined || actionsInline !== undefined;
+
+      if (isBatch) {
+        let batchText: string;
+        if (actionsFile !== undefined) {
+          batchText = actionsFile === '-' ? await readStdinText() : await readFile(path.resolve(actionsFile), 'utf8');
+        } else {
+          batchText = requireStr(flags, 'actions');
+        }
+        let rawBatch: unknown;
+        try {
+          rawBatch = JSON.parse(batchText) as unknown;
+        } catch (error) {
+          printJson({
+            ok: false,
+            code: 'invalid-json',
+            reason: `无法解析批量动作 JSON：${error instanceof Error ? error.message : String(error)}`,
+            hint: '请传入合法 JSON 数组，例如 [{"action":{"type":"SetResearch","techId":"domestication"},"reason":"..."}]。',
+          }, compact);
+          return 2;
+        }
+        const items = normalizeBatchItems(rawBatch);
+        if (url) {
+          const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/act`, {
+            method: 'POST',
+            token: requireStr(flags, 'token'),
+            body: {
+              actions: items,
+              reason,
+              ...(expectedSeq === undefined ? {} : { expectedSeq }),
+              includeState,
+              compact,
+            },
+          });
+          printJson(res.data, compact);
+          return res.data.ok === true ? 0 : 2;
+        }
+        if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
+        const seatId = requireInt(flags, 'seat');
+        const result = await submitSeatActionBatch(matchDir, seatId, items, {
+          expectedSeq,
+          defaultReason: reason,
+          token,
+          includeState,
+          compact,
+        });
+        printJson(result, compact);
+        return result.ok ? 0 : 2;
+      }
+
       let rawAction: unknown;
       if (command === 'end-turn') {
         rawAction = { type: 'EndTurn' };
@@ -270,22 +339,19 @@ export async function runCli(argv: string[]): Promise<number> {
           return 2;
         }
       }
-      const reason = strFlag(flags, 'reason') ?? '';
-      const expectedSeq = intFlag(flags, 'expected-seq');
-      const includeState = Boolean(flags['with-state']);
 
       if (url) {
         const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/act`, {
           method: 'POST',
           token: requireStr(flags, 'token'),
-          body: { action: rawAction, reason, ...(expectedSeq === undefined ? {} : { expectedSeq }), includeState },
+          body: { action: rawAction, reason, ...(expectedSeq === undefined ? {} : { expectedSeq }), includeState, compact },
         });
         printJson(res.data, compact);
         return res.data.ok === true ? 0 : 2;
       }
       if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
       const seatId = requireInt(flags, 'seat');
-      const result = await submitSeatAction(matchDir, seatId, rawAction, { expectedSeq, reason, token, includeState });
+      const result = await submitSeatAction(matchDir, seatId, rawAction, { expectedSeq, reason, token, includeState, compact });
       printJson(result, compact);
       return result.ok ? 0 : 2;
     }
@@ -298,7 +364,7 @@ export async function runCli(argv: string[]): Promise<number> {
       if (url) {
         const res = await httpRequestJson(
           url,
-          `/api/arena/matches/${encodeURIComponent(matchId)}/wait?timeoutMs=${timeoutMs}&includeState=${includeState ? '1' : '0'}`,
+          `/api/arena/matches/${encodeURIComponent(matchId)}/wait?timeoutMs=${timeoutMs}&includeState=${includeState ? '1' : '0'}${compact ? '&compact=1' : ''}`,
           { token: requireStr(flags, 'token') },
         );
         printJson(res.data, compact);
@@ -306,7 +372,7 @@ export async function runCli(argv: string[]): Promise<number> {
       }
       if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
       const seatId = requireInt(flags, 'seat');
-      const result = await waitForTurn(matchDir, seatId, { timeoutMs, token, includeState });
+      const result = await waitForTurn(matchDir, seatId, { timeoutMs, token, includeState, compact });
       printJson(result, compact);
       return 0;
     }
@@ -347,7 +413,7 @@ export async function runCli(argv: string[]): Promise<number> {
         return res.status === 200 ? 0 : 2;
       }
       if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
-      const meta = await pauseMatch(matchDir, reason);
+      const meta = await pauseMatch(matchDir, reason, { token });
       printJson({ ok: true, meta }, compact);
       return 0;
     }
@@ -364,7 +430,7 @@ export async function runCli(argv: string[]): Promise<number> {
         return res.status === 200 ? 0 : 2;
       }
       if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
-      const resumed = await resumeMatch(matchDir, { extendRoundCap });
+      const resumed = await resumeMatch(matchDir, { extendRoundCap, token });
       printJson({ ok: true, ...resumed }, compact);
       return 0;
     }
@@ -381,7 +447,7 @@ export async function runCli(argv: string[]): Promise<number> {
         return res.status === 200 ? 0 : 2;
       }
       if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
-      const settled = await settleMatch(matchDir, reason);
+      const settled = await settleMatch(matchDir, reason, { token });
       printJson({ ok: true, ...settled }, compact);
       return 0;
     }

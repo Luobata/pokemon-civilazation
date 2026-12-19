@@ -4,6 +4,7 @@ import { DEDICATION_IDS, DEDICATIONS } from '../../src/content/dedications.ts';
 import { DISTRICT_IDS, DISTRICTS } from '../../src/content/districts.ts';
 import { BALLS } from '../../src/content/economy.ts';
 import type { BallId, BuildingId, TechId } from '../../src/content/economy.ts';
+import { TREE_BUILDING_TECH, TREE_CLASS_HMS, TREE_DISTRICT_TECH, TREE_EFFECTS, TREE_RECRUITS } from '../../src/content/tech-tree.ts';
 import { ERA_ABILITIES, ERA_ABILITY_RULES, WEATHER_IDS, WEATHERS } from '../../src/content/era-abilities.ts';
 import { ESSENCE_IDS, ESSENCE_RULES, ESSENCES, TYPE_ESSENCE } from '../../src/content/essences.ts';
 import { FAITH_RULES, LEGEND_IDS, LEGENDS, TENET_IDS } from '../../src/content/faith-legends.ts';
@@ -66,6 +67,74 @@ import type {
 
 const MAX_MOVE_DESTINATIONS = 18;
 const MAX_DISTRICT_SITES_PER_KIND = 3;
+
+const TECH_SPECIAL_NOTES: Partial<Record<TechId, string>> = {
+  domestication: '解锁精灵球购买与捕捉',
+  ballCraft: '解锁超级球',
+  typeResearch: '解锁属性克制研究加成',
+  fieldObservation: '解锁研究所区',
+  medicine: '解锁宝可梦中心与回复强化',
+  contestArts: '解锁华丽大赛馆与华丽大赛',
+  training: '解锁高阶进化特训与领袖单位招募',
+  oceanography: '解锁远洋跨海航行',
+  leagueRules: '总计分 ×1.2',
+  championLeague: '解锁终局冠军计分倍率',
+  urbanPlanning: '解锁更高阶城建与工匠次数',
+};
+
+function formatYieldEffect(y: { food?: number; production?: number; gold?: number; research?: number; trainedXp?: number; bondPressure?: number }): string {
+  const parts: string[] = [];
+  if (y.food) parts.push(`食物+${y.food}`);
+  if (y.production) parts.push(`生产+${y.production}`);
+  if (y.gold) parts.push(`金币+${y.gold}`);
+  if (y.research) parts.push(`科研+${y.research}`);
+  if (y.trainedXp) parts.push(`新训XP+${y.trainedXp}`);
+  if (y.bondPressure) parts.push(`羁绊+${y.bondPressure}`);
+  return parts.join(' ');
+}
+
+export function summarizeTechEffect(techId: TechId, content: Content): string {
+  const parts: string[] = [];
+  const note = TECH_SPECIAL_NOTES[techId];
+  if (note) parts.push(note);
+  for (const [bId, req] of Object.entries(TREE_BUILDING_TECH)) {
+    if (req === techId) {
+      const def = content.buildings[bId as BuildingId];
+      if (def) parts.push(`建筑「${def.name}」`);
+    }
+  }
+  for (const [bId, def] of Object.entries(content.buildings)) {
+    if (def.requiredTech === techId && TREE_BUILDING_TECH[bId as BuildingId] === undefined) {
+      parts.push(`建筑「${def.name}」`);
+    }
+  }
+  for (const [dId, req] of Object.entries(TREE_DISTRICT_TECH)) {
+    if (req === techId) parts.push(`设施区「${DISTRICTS[dId as keyof typeof DISTRICTS].name}」`);
+  }
+  for (const hm of Object.values(TREE_CLASS_HMS)) {
+    if (hm?.techId === techId) parts.push(`秘传「${hm.hm}」`);
+  }
+  const recruit = TREE_RECRUITS[techId];
+  if (recruit && content.species[recruit]) parts.push(`训练「${content.species[recruit].name}」`);
+  const eff = TREE_EFFECTS[techId];
+  if (eff) {
+    if (eff.captureBonus) parts.push(`捕捉+${eff.captureBonus}%`);
+    if (eff.ballDiscount) parts.push(`球价-${eff.ballDiscount}金`);
+    if (eff.trainedXp) parts.push(`新训XP+${eff.trainedXp}`);
+    if (eff.visionBonus) parts.push(`视野+${eff.visionBonus}`);
+    if (eff.cityResearch) parts.push(`每城科研+${eff.cityResearch}`);
+    if (eff.cityProduction) parts.push(`每城生产+${eff.cityProduction}`);
+  }
+  return [...new Set(parts)].join('；') || '推进时代与后续科技前置';
+}
+
+function summarizeSlots(grants: { military?: number; economic?: number; wild?: number }): string {
+  const parts: string[] = [];
+  if (grants.military) parts.push(`+${grants.military}军`);
+  if (grants.economic) parts.push(`+${grants.economic}经`);
+  if (grants.wild) parts.push(`+${grants.wild}通配`);
+  return parts.join('/');
+}
 
 function unitPowerEstimate(unit: MapUnit, content: Content): number {
   if (unit.kind !== 'pokemon') return 0;
@@ -213,10 +282,18 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
   const ded = exp?.eraHonors?.dedication;
   if (ded && ded.pending > 0) {
     const picks = DEDICATION_IDS.slice(0, ded.pending);
+    const isGolden = ded.heroic || exp?.eraHonors?.age === 'golden';
+    const optionDetails = DEDICATION_IDS.map(id => ({
+      id,
+      name: DEDICATIONS[id].name,
+      style: DEDICATIONS[id].style,
+      promiseText: DEDICATIONS[id].promiseText,
+      goldenText: DEDICATIONS[id].goldenText,
+    }));
     urgent.push({
-      label: `必须先选择 ${ded.pending} 项时代献礼（可选：${DEDICATION_IDS.map(id => `${id}=${DEDICATIONS[id].name}`).join('、')}）`,
+      label: `必须先选择 ${ded.pending} 项时代献礼（${isGolden ? '黄金/英雄时代：黄金加成生效' : '普通/黑暗时代：誓言加时代分'}；可选：${optionDetails.map(o => `${o.id}=${o.name}[${isGolden ? o.goldenText : o.promiseText}]`).join('；')}）`,
       action: { type: 'ChooseDedication', dedicationIds: picks },
-      meta: { requiredCount: ded.pending, allIds: DEDICATION_IDS },
+      meta: { requiredCount: ded.pending, age: exp?.eraHonors?.age ?? 'normal', heroic: ded.heroic, allIds: DEDICATION_IDS, options: optionDetails },
     });
   }
 
@@ -249,10 +326,11 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
     const prog = player.research.progressByTech[techId] ?? 0;
     const rem = Math.max(0, def.cost - prog - player.research.reserve);
     const turns = totalResearchPerRound > 0 ? Math.max(1, Math.ceil(rem / totalResearchPerRound)) : null;
+    const effect = summarizeTechEffect(techId, content);
     research.push({
-      label: `研究「${def.name}」(${techId}, T${def.tier}, ${prog}/${def.cost}${turns ? `, ≈${turns}轮` : ''})`,
+      label: `研究「${def.name}」(${techId}, T${def.tier}, ${prog}/${def.cost}${turns ? `, ≈${turns}轮` : ''} · ${effect})`,
       action: { type: 'SetResearch', techId },
-      meta: { tier: def.tier, cost: def.cost, progress: prog, turnsEst: turns },
+      meta: { tier: def.tier, cost: def.cost, progress: prog, turnsEst: turns, effect },
     });
   }
 
@@ -261,8 +339,9 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
   if (pol) {
     for (const charterId of CHARTER_IDS) {
       if (charterAvailable(pol.adopted, charterId) && pol.charterId !== charterId) {
+        const cDef = CHARTERS[charterId];
         charters.push({
-          label: `选择规章「${CHARTERS[charterId].name}」(${pol.progressByCharter[charterId] ?? 0}/${CHARTERS[charterId].cost})`,
+          label: `选择规章「${cDef.name}」(${pol.progressByCharter[charterId] ?? 0}/${cDef.cost} · ${cDef.description})`,
           action: { type: 'SetCharter', charterId },
         });
       }
@@ -271,8 +350,10 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
       if (pol.government === govId) continue;
       const cost = pol.governmentSwapCost ?? 0;
       if (player.gold < cost) continue;
+      const gDef = GOVERNMENTS[govId];
+      const slotNote = summarizeSlots(gDef.grantsSlots);
       governments.push({
-        label: `切换政体「${GOVERNMENTS[govId].name}」(${cost ? `${cost}金` : '免费'})`,
+        label: `切换政体「${gDef.name}」(${cost ? `${cost}金` : '免费'}${slotNote ? `, 槽位${slotNote}` : ''} · ${gDef.description})`,
         action: { type: 'SetGovernment', governmentId: govId },
       });
     }
@@ -415,7 +496,12 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
         }
         // Contest season entry
         if (viewContestEntryBlocker(view, unit.id, content) === null) {
-          goldSinks.push({ label: '报名华丽大赛赛季巡演', action: { type: 'EnterContest', unitId: unit.id } });
+          const catNote = exp?.contestSeasons?.category ? `，主题:${exp.contestSeasons.category}` : '';
+          goldSinks.push({
+            label: `报名华丽大赛赛季巡演（免费·每季限1只·消耗本单位行动点${catNote}）`,
+            action: { type: 'EnterContest', unitId: unit.id },
+            meta: { costGold: 0, limitPerSeason: 1, consumesAction: true },
+          });
         }
       } else if (unit.role === 'settler') {
         if (isCitySite(view, unit.position, content)) {
@@ -569,13 +655,14 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
     const turnsOf = (cost: number) => prodRate > 0 ? Math.max(1, Math.ceil(cost / prodRate)) : null;
 
     const productionOptions: LegalCityActions['productionOptions'] = [];
-    const pushProd = (label: string, item: ProductionItem) => {
+    const pushProd = (label: string, item: ProductionItem, effect?: string) => {
       const cost = costOf(item);
       productionOptions.push({
         label,
         item,
         cost,
         turnsEst: turnsOf(cost),
+        ...(effect ? { effect } : {}),
         sampleAction: { type: 'SetProductionQueue', cityId: city.id, orders: [{ item }] },
       });
     };
@@ -585,13 +672,14 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
       const def = content.buildings[id];
       if (def.cost === null || city.buildingIds.includes(id)) continue;
       if (def.requiredTech && !player.research.unlockedIds.includes(def.requiredTech)) continue;
-      pushProd(`建筑:${def.name}`, { kind: 'building', defId: id });
+      const eff = formatYieldEffect({ ...def.yields, trainedXp: def.trainedXp });
+      pushProd(`建筑:${def.name}`, { kind: 'building', defId: id }, eff || undefined);
     }
     // Logistics
-    pushProd('职能:开拓队(settler)', { kind: 'logistics', defId: 'settler' });
-    if (usesBuilders(view)) pushProd('职能:工匠(builder)', { kind: 'logistics', defId: 'builder' });
+    pushProd('职能:开拓队(settler)', { kind: 'logistics', defId: 'settler' }, '建立新城市（需距已有城≥4格）');
+    if (usesBuilders(view)) pushProd('职能:工匠(builder)', { kind: 'logistics', defId: 'builder' }, '改良地块与建造矿场');
     if (exp?.cityNetwork && city.buildingIds.includes(CITY_NETWORK_RULES.trader.building)) {
-      pushProd('职能:商队(trader)', { kind: 'logistics', defId: 'trader' });
+      pushProd('职能:商队(trader)', { kind: 'logistics', defId: 'trader' }, '开通国内商路增加粮食与金币');
     }
     // Trainable Pokémon (check deployment tile existence too!)
     for (const speciesId of trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression)) {
@@ -604,21 +692,25 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
     // Districts (top valid tiles per district kind)
     if (exp?.districts) {
       for (const distId of DISTRICT_IDS) {
+        const dDef = DISTRICTS[distId];
+        const dEff = `${formatYieldEffect(dDef.base)}（邻接加成）`;
         const sites = districtSites(view, city.id, distId).filter(s => s.reason === null).slice(0, MAX_DISTRICT_SITES_PER_KIND);
         for (const site of sites) {
           const pos = indexToHex(site.tileIndex, view.map);
-          pushProd(`设施区:${DISTRICTS[distId].name}@(${pos.q},${pos.r})`, { kind: 'district', defId: distId, tileIndex: site.tileIndex });
+          pushProd(`设施区:${dDef.name}@(${pos.q},${pos.r})`, { kind: 'district', defId: distId, tileIndex: site.tileIndex }, dEff);
         }
       }
     }
     // Legend wonders
     for (const legendId of buildableLegendsInView(view, city.id)) {
-      pushProd(`传说奇观:${LEGEND_WONDERS[legendId].name}`, { kind: 'legend', defId: legendId });
+      const lw = LEGEND_WONDERS[legendId];
+      const lwEff = `${lw.wonderName}${formatYieldEffect(lw.cityYield) ? ` · ${formatYieldEffect(lw.cityYield)}` : ''}`;
+      pushProd(`传说奇观:${lw.name}`, { kind: 'legend', defId: legendId }, lwEff);
     }
     // City projects
     for (const projId of CITY_PROJECT_IDS) {
       if (cityProjectBlocker(viewCityProjectInput(view, city, content), projId) === null) {
-        pushProd(`城市计划:${CITY_PROJECT_INFO[projId].name}`, { kind: 'project', defId: projId });
+        pushProd(`城市计划:${CITY_PROJECT_INFO[projId].name}`, { kind: 'project', defId: projId }, `需${CITY_PROJECT_INFO[projId].needs}`);
       }
     }
 
@@ -653,9 +745,12 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
     let buildContestHall: LegalActionEntry | null = null;
     if (exp?.contests && treeGateOpen(player, 'contestHall') && player.gold >= CONTEST_RULES.hallGold
       && !exp.contests.own.halls.includes(city.id) && exp.contests.own.building[city.id] === undefined) {
+      const hallPerRound = Math.max(1, Math.floor(city.yields.production / 2));
+      const hallTurns = Math.max(1, Math.ceil(CONTEST_RULES.hallCost / hallPerRound));
       buildContestHall = {
-        label: `建造华丽大赛馆(${CONTEST_RULES.hallGold}金)`,
+        label: `建造华丽大赛馆(${CONTEST_RULES.hallGold}金 · 建设期间分流50%产能共需${CONTEST_RULES.hallCost}产，约${hallTurns}轮)`,
         action: { type: 'BuildContestHall', cityId: city.id },
+        meta: { goldCost: CONTEST_RULES.hallGold, prodCost: CONTEST_RULES.hallCost, prodDivertedPerRound: hallPerRound, turnsEst: hallTurns },
       };
     }
 
@@ -666,10 +761,10 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
       || Boolean(exp?.contests?.own.halls.includes(city.id));
     if (exp?.civilization && hasShrine && !exp.civilization.player.offeredThisRoundByCity[city.id]) {
       if (city.food >= CIVILIZATION_CONTENT.offering.foodCost) {
-        offerings.push({ label: `供奉食物(${CIVILIZATION_CONTENT.offering.foodCost}食物 → +${CIVILIZATION_CONTENT.offering.points}供奉点)`, action: { type: 'MakeOffering', cityId: city.id, resource: 'food' } });
+        offerings.push({ label: `供奉食物(${CIVILIZATION_CONTENT.offering.foodCost}食物 → +${CIVILIZATION_CONTENT.offering.points}供奉点，每城每轮限1次)`, action: { type: 'MakeOffering', cityId: city.id, resource: 'food' } });
       }
       if (player.gold >= CIVILIZATION_CONTENT.offering.goldCost) {
-        offerings.push({ label: `供奉金币(${CIVILIZATION_CONTENT.offering.goldCost}金币 → +${CIVILIZATION_CONTENT.offering.points}供奉点)`, action: { type: 'MakeOffering', cityId: city.id, resource: 'gold' } });
+        offerings.push({ label: `供奉金币(${CIVILIZATION_CONTENT.offering.goldCost}金币 → +${CIVILIZATION_CONTENT.offering.points}供奉点，每城每轮限1次)`, action: { type: 'MakeOffering', cityId: city.id, resource: 'gold' } });
       }
     }
 
@@ -679,10 +774,10 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
       if (ov.lastOfferRound === view.round) continue;
       if (hexDistance(city.position, ov.position, view.map) > WORLD_DEFINITIONS.overlords.reach) continue;
       if (city.food >= WORLD_DEFINITIONS.overlords.foodCost) {
-        overlordOfferings.push({ label: `向霸主 #${ov.id} 供奉食物`, action: { type: 'OfferToOverlord', overlordId: ov.id, cityId: city.id, currency: 'food' } });
+        overlordOfferings.push({ label: `向霸主 #${ov.id} 供奉食物(${WORLD_DEFINITIONS.overlords.foodCost}食物，每霸主每轮限1次)`, action: { type: 'OfferToOverlord', overlordId: ov.id, cityId: city.id, currency: 'food' } });
       }
       if (player.gold >= WORLD_DEFINITIONS.overlords.goldCost) {
-        overlordOfferings.push({ label: `向霸主 #${ov.id} 供奉金币`, action: { type: 'OfferToOverlord', overlordId: ov.id, cityId: city.id, currency: 'gold' } });
+        overlordOfferings.push({ label: `向霸主 #${ov.id} 供奉金币(${WORLD_DEFINITIONS.overlords.goldCost}金，每霸主每轮限1次)`, action: { type: 'OfferToOverlord', overlordId: ov.id, cityId: city.id, currency: 'gold' } });
       }
     }
 
@@ -690,7 +785,14 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
     let rushProduction: LegalActionEntry | null = null;
     const rushQuote = viewGoldSinkQuote(view, { type: 'RushProduction', cityId: city.id }, content);
     if (rushQuote.ok) {
-      rushProduction = { label: `金币加急当前生产(${rushQuote.gold}金)`, action: { type: 'RushProduction', cityId: city.id } };
+      const headOrder = city.queue[0];
+      const remProd = headOrder ? Math.max(0, costOf(headOrder.item) - headOrder.progress) : 0;
+      const alreadyFinishesThisRound = headOrder !== undefined && prodRate > 0 && remProd <= prodRate;
+      rushProduction = {
+        label: `金币加急当前生产(${rushQuote.gold}金${alreadyFinishesThisRound ? ' · 注意：本轮末已可自然完工，加急仅转溢出产能' : ''})`,
+        action: { type: 'RushProduction', cityId: city.id },
+        ...(alreadyFinishesThisRound ? { meta: { finishesNaturallyThisRound: true } } : {}),
+      };
     }
 
     // SummonWeather
@@ -937,9 +1039,18 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
       }
     }
   }
-  // Championship registration
-  const atPeaceAll = !view.diplomacy.some(p => p.status === 'war' && (p.a === view.playerId || p.b === view.playerId));
-  if (exp?.civilization && atPeaceAll && ownPokemon.length >= CIVILIZATION_CONTENT.championship.teamSize) {
+  // Championship registration: filter eliminated civs on the arena side AND respect core's atPeaceWithAll gate
+  // (Core bug in src/core/civilization-model.ts:355 does not filter eliminated civs yet; once fixed in core,
+  //  exp.civilization.championship.atPeaceWithAll flips to true and arena immediately emits RegisterChampionshipTeam.)
+  const eliminatedIds = new Set(view.civilizations.filter(c => c.eliminated).map(c => c.id));
+  const atPeaceAlive = !view.diplomacy.some(p => {
+    if (p.status !== 'war') return false;
+    if (p.a !== view.playerId && p.b !== view.playerId) return false;
+    const otherId = p.a === view.playerId ? p.b : p.a;
+    return !eliminatedIds.has(otherId);
+  });
+  const atPeaceCore = exp?.civilization.planning.atPeaceWithAll ?? atPeaceAlive;
+  if (exp?.civilization && atPeaceAlive && atPeaceCore && ownPokemon.length >= CIVILIZATION_CONTENT.championship.teamSize) {
     const bestSix = [...ownPokemon].sort((a, b) => unitPowerEstimate(b, content) - unitPowerEstimate(a, content) || a.id - b.id)
       .slice(0, CIVILIZATION_CONTENT.championship.teamSize).map(u => u.id);
     const currentReg = exp.civilization.championship.registration?.unitIds ?? [];

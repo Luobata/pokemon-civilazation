@@ -269,8 +269,10 @@ export type LegalCityActions = {
     item: ProductionItem;
     cost: number;
     turnsEst: number | null;
+    effect?: string;
     sampleAction: Command['action'];
   }[];
+  productionOptionsOmitted?: number;
   buyBalls: LegalActionEntry[];
   buildGyms: LegalActionEntry[];
   buildContestHall: LegalActionEntry | null;
@@ -315,6 +317,7 @@ export type AgentStatePacket = {
     isYourTurn: boolean;
     outcome: GameOutcome | null;
     settlement: ArenaSettlement | null;
+    compact?: true;
   };
   briefing: string[];
   self: {
@@ -326,6 +329,7 @@ export type AgentStatePacket = {
     leaderAbility: string | null;
     starterId: StarterId;
     gold: number;
+    goldBreakdown: { income: number; upkeep: number; netPerRound: number };
     satisfaction: number | null;
     offeringPoints: number | null;
     lifetimeOfferings: number | null;
@@ -338,7 +342,7 @@ export type AgentStatePacket = {
       reserve: number;
       unlockedCount: number;
       unlockedIds: TechId[];
-      availableTechs: { id: TechId; name: string; tier: number; line: string; cost: number; progress: number; turnsEst: number | null }[];
+      availableTechs: { id: TechId; name: string; tier: number; line: string; cost: number; progress: number; turnsEst: number | null; effect?: string }[];
     };
     policies: {
       currentCharterId: string | null;
@@ -364,8 +368,14 @@ export type AgentStatePacket = {
         conquest: { aliveRivals: number; totalRivals: number };
         pokedex: { documented: number; target: number };
         origin: { ownTablets: number; totalTablets: number };
-        championship: { ownTitles: number; target: number; nextRound: number; registered: boolean };
-        contest: { appeal: number; target: number; halls: number; perRound: number } | null;
+        championship: { ownTitles: number; target: number; nextRound: number; registered: boolean; blockedByEliminatedWar?: boolean };
+        contest: {
+          appeal: number;
+          target: number;
+          halls: number;
+          perRound: number;
+          building: { cityId: number; progress: number; cost: number; turnsLeft: number }[];
+        } | null;
         faith: {
           founded: boolean;
           legend: string | null;
@@ -413,6 +423,10 @@ export type AgentStatePacket = {
     bondTrend: number | null;
     faith: number | null;
     gymEssence: string | null;
+    contestHall:
+      | { status: 'built' }
+      | { status: 'building'; progress: number; cost: number; prodDivertedPerRound: number; turnsLeft: number }
+      | null;
     districts: { defId: string; tileIndex: number; pos: Hex }[];
   }[];
   ownUnits: {
@@ -468,7 +482,7 @@ export type AgentStatePacket = {
     overlords: { id: number; speciesId: SpeciesId; pos: Hex; bond: number; offeredThisRound: boolean }[];
     resources: { tileIndex: number; kind: string; defId: string; pos: Hex; remaining: number }[];
     sanctuaries: { id: string; name: string; pos: Hex; ownerId: number | null; guardianDefeated: boolean; challengePower: number }[];
-    gyms: { id: number; leader: string; pos: Hex; cleared: boolean }[];
+    gyms: { id: number; leader: string; typeId: string; pos: Hex; cleared: boolean; requiredTeamSize: number; leaderPower: number; readyAtRound: number }[];
     activeRaid: { speciesId: SpeciesId; pos: Hex; hp: number; maxHp: number; max?: boolean } | null;
     exploredTilesCount: number;
     visibleTilesCount: number;
@@ -502,6 +516,40 @@ export type ActResult =
       activePlayerId: number;
       status: ArenaMatchStatus;
     };
+
+export type BatchActItemInput = {
+  action: unknown;
+  reason?: string;
+  expectedSeq?: number;
+};
+
+export type BatchActItemResult = {
+  index: number;
+  ok: boolean;
+  seq: number;
+  expectedSeq: number;
+  actionType: string | null;
+  code?: string;
+  reason?: string;
+  hint?: string;
+  events: string[];
+};
+
+export type BatchActResult = {
+  ok: boolean;
+  partial: boolean;
+  submitted: number;
+  accepted: number;
+  failedIndex: number | null;
+  skipped: number;
+  seq: number;
+  round: number;
+  activePlayerId: number;
+  status: ArenaMatchStatus;
+  aiStepsRun: number;
+  results: BatchActItemResult[];
+  state?: AgentStatePacket;
+};
 
 export type PublicSeatInfo = {
   seatId: number;

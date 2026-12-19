@@ -99,7 +99,7 @@ export function parseSeatSpecs(specText: string): SeatSpec[] {
       } else {
         starterId = styleCfg?.recommendedStarters[0] ?? STARTER_IDS[seatId % STARTER_IDS.length];
       }
-      const name = styleCfg ? `Agent-${seatId}(${styleCfg.name})` : `Agent-${seatId}`;
+      const name = `Agent-${seatId}`;
       return { seatId, controller: 'agent', name, style, leaderId, starterId };
     }
     if (kind === 'ai') {
@@ -118,7 +118,7 @@ export function parseSeatSpecs(specText: string): SeatSpec[] {
       } else {
         leaderId = pickUnusedLeader([], seatId);
       }
-      return { seatId, controller: 'ai', name: `AI-${seatId}(${personality})`, style: null, personality, leaderId };
+      return { seatId, controller: 'ai', name: `AI-${seatId}`, style: null, personality, leaderId };
     }
     throw new Error(`Seat ${seatId}: expected "agent..." or "ai...", got "${raw}".`);
   });

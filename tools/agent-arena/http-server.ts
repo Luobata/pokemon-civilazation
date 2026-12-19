@@ -11,6 +11,7 @@ import {
   getSeatAsciiMap,
   getSeatState,
   isArenaError,
+  normalizeBatchItems,
   pauseMatch,
   randomToken,
   readMatchMeta,
@@ -19,6 +20,7 @@ import {
   sameToken,
   settleMatch,
   submitSeatAction,
+  submitSeatActionBatch,
   verifyMatchReplay,
   waitForTurn,
 } from './match-store.ts';
@@ -219,7 +221,8 @@ export class ArenaHttpController {
           sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Valid Bearer seat token required.' });
           return;
         }
-        const { packet } = await getSeatState(dir, auth.seatId, { token: auth.token });
+        const compact = url.searchParams.get('compact') === '1' || url.searchParams.get('compact') === 'true';
+        const { packet } = await getSeatState(dir, auth.seatId, { token: auth.token, compact });
         sendJson(res, 200, { ok: true, state: packet });
         return;
       }
@@ -235,13 +238,20 @@ export class ArenaHttpController {
         return;
       }
 
-      if (req.method === 'POST' && action === 'act') {
+      if (req.method === 'POST' && (action === 'act' || action === 'act-batch')) {
         const auth = await this.authenticateSeat(dir, bearerToken(req));
         if (!auth) {
           sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Valid Bearer seat token required.' });
           return;
         }
-        const body = await readJsonBody(req) as { action?: unknown; expectedSeq?: unknown; reason?: string; includeState?: boolean };
+        const body = await readJsonBody(req) as {
+          action?: unknown;
+          actions?: unknown;
+          expectedSeq?: unknown;
+          reason?: string;
+          includeState?: boolean;
+          compact?: boolean;
+        };
         if (typeof body.expectedSeq !== 'number' || !Number.isSafeInteger(body.expectedSeq) || body.expectedSeq < 0) {
           sendJson(res, 400, {
             ok: false,
@@ -250,11 +260,24 @@ export class ArenaHttpController {
           });
           return;
         }
+        if (action === 'act-batch' || body.actions !== undefined) {
+          const items = normalizeBatchItems(body.actions);
+          const result = await submitSeatActionBatch(dir, auth.seatId, items, {
+            expectedSeq: body.expectedSeq,
+            defaultReason: body.reason,
+            token: auth.token,
+            includeState: body.includeState,
+            compact: Boolean(body.compact),
+          });
+          sendJson(res, result.ok ? 200 : 409, result);
+          return;
+        }
         const result = await submitSeatAction(dir, auth.seatId, body.action, {
           expectedSeq: body.expectedSeq,
           reason: body.reason,
           token: auth.token,
           includeState: body.includeState,
+          compact: Boolean(body.compact),
         });
         sendJson(res, result.ok ? 200 : 409, result);
         return;
@@ -270,6 +293,7 @@ export class ArenaHttpController {
         const parsedTimeout = rawTimeout === null ? 60_000 : Number(rawTimeout);
         const timeoutMs = Number.isFinite(parsedTimeout) ? Math.min(300_000, Math.max(0, parsedTimeout)) : 60_000;
         const includeState = url.searchParams.get('includeState') !== '0';
+        const compact = url.searchParams.get('compact') === '1' || url.searchParams.get('compact') === 'true';
 
         const abortController = new AbortController();
         this.activeWaitAborts.add(abortController);
@@ -282,6 +306,7 @@ export class ArenaHttpController {
             timeoutMs,
             token: auth.token,
             includeState,
+            compact,
             signal: abortController.signal,
           });
           sendJson(res, 200, waitResult);
@@ -293,24 +318,26 @@ export class ArenaHttpController {
       }
 
       if (req.method === 'POST' && ['pause', 'resume', 'settle', 'verify'].includes(action)) {
-        const isAdmin = await this.authenticateAdmin(dir, bearerToken(req));
+        const token = bearerToken(req);
+        const isAdmin = await this.authenticateAdmin(dir, token);
         if (!isAdmin) {
           sendJson(res, 401, { ok: false, code: 'unauthorized', reason: 'Valid Bearer admin token required.' });
           return;
         }
+        const adminAuth = { token: token ?? undefined, serverAdminToken: this.serverAdminToken };
         const body = await readJsonBody(req) as { reason?: string; extendRoundCap?: number };
         if (action === 'pause') {
-          const meta = await pauseMatch(dir, body.reason);
+          const meta = await pauseMatch(dir, body.reason, adminAuth);
           sendJson(res, 200, { ok: true, meta });
           return;
         }
         if (action === 'resume') {
-          const resumed = await resumeMatch(dir, { extendRoundCap: body.extendRoundCap });
+          const resumed = await resumeMatch(dir, { extendRoundCap: body.extendRoundCap, ...adminAuth });
           sendJson(res, 200, { ok: true, ...resumed });
           return;
         }
         if (action === 'settle') {
-          const settled = await settleMatch(dir, body.reason);
+          const settled = await settleMatch(dir, body.reason, adminAuth);
           sendJson(res, 200, { ok: true, ...settled });
           return;
         }
