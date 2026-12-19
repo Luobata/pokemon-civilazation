@@ -26,7 +26,7 @@
 - **移动与控制区（ZoC）**：单位按移动力走格，进入敌方近战/快速单位相邻格会被控制区停住。陆地单位乘浪下水时不能攻击、捕捉、清剿或改良。
 - **战斗与属性**：只能攻击**野生单位**、**中立城**，或处于**战争状态**的敌方单位/城市（和平状态须先 `DeclareWar`；已同盟须先 `DissolveAlliance` 或 `BetrayAlliance`）。`legalActions.units[].attacks` 已附带伤害区间、反击伤害与是否必定击坠预览。
 - **捕捉**：需先研究 `domestication`（驯化），在城市 `BuyBall` 买球，相邻野生宝可梦即可 `Capture`。把野生打到 ≤40% HP 进入虚弱状态可大幅提高捕捉率，首颗精灵球必中。劲敌与团体战头目不能捕捉。
-- **建城**：开拓队（`settler`）可在距所有城市 ≥4 格的陆地非山峰非道馆格 `FoundCity`。注意：若 3 格内仍有迷雾且隐藏着敌方城市，权威裁定会返回 `invalid-city-site`（正常迷雾拒收，不会崩溃）。
+- **建城**：开拓队（`settler`）可在距所有城市 ≥4 格的陆地可耕作非道馆格 `FoundCity`。`legalActions` 与 `goodCitySites` 仅基于你已探索的完整 3 格排除半径做推荐（不会探测迷雾敌城）；若已探索但脱离实时视野的 3 格内后来新建了敌城，权威裁定会返回 `invalid-city-site`，且该坐标会立即从本座位的后续推荐中剔除。
 - **科研与规章**：30 项分支科技树（`SetResearch`），勿让科研空转；联盟点数推进规章（`SetCharter`），解锁政体（`SetGovernment`）与方针卡槽（`SetPolicies`，规章达成或跨世代时免费换卡）。
 - **城市羁绊**：首都永稳；分城羁绊跌到 0 会脱离为中立营地，驻军、宝可梦中心、属性道馆、花园可稳住羁绊。
 
@@ -65,7 +65,7 @@ node tools/agent-arena/arena.mjs wait --match <对局目录> --seat <你的座�
 
 ### 3. 获取可见局面 + 合法动作列表 + 局势简报
 ```bash
-# HTTP 联机模式（推荐；中后期多城多单位建议加 --compact 折叠已排产城市清单与多余移动格，立省 65%+ 体积）
+# HTTP 联机模式（推荐；中后期多城多单位建议加 --compact 折叠已排产城市清单与多余移动格，相对默认缩进输出可省 70%+ 体积，相对压缩全量约省 30%–55%）
 node tools/agent-arena/arena.mjs state --url http://127.0.0.1:8790 --match-id <对局ID> --token <你的seatToken> --compact
 node tools/agent-arena/arena.mjs map   --url http://127.0.0.1:8790 --match-id <对局ID> --token <你的seatToken>
 
@@ -76,13 +76,13 @@ node tools/agent-arena/arena.mjs map   --match <对局目录> --seat <你的座�
 ```
 核心返回结构：
 - `state.match`：轮数、`roundCap`、`commandSeq`、`activePlayerId`、`isYourTurn`、`status`（开启精简模式时附 `compact: true`）
-- `state.briefing`：中文局势摘要与待办提醒（金币净收入与赤字预警、待选科研/待选规章/空闲政策槽、空闲城、华丽大赛馆建设进度、羁绊预警、战术机会、胜利预警）
-- `state.self`：金币与 `goldBreakdown`（`income`/`upkeep`/`netPerRound`）、科研（附效果摘要）、规章/政体/方针、球/石/精华库存、图鉴与各胜利路线进度
+- `state.briefing`：中文局势摘要与待办提醒（若已出局会直接标明出局与定格概览，不再误导提示等待/交战；存活时包含金币净收入与赤字预警、待选科研/待选规章/空闲政策槽、空闲城、华丽大赛馆建设进度、羁绊预警、战术机会、胜利预警）
+- `state.self`：`eliminated` 存活标记、金币与 `goldBreakdown`（`income`/`upkeep`/`netPerRound`，其中 `upkeep` 已计入本轮末将完工部署的新训练单位维护费并可选附 `completingUpkeep`）、科研（附效果摘要）、规章/政体/方针、球/石/精华库存、图鉴与各胜利路线进度
 - `state.diplomacy`：各文明和平/战争、停战冷却、同盟/贸易、待回应提议
 - `state.ownCities` / `state.ownUnits` / `state.recoveringUnits`：己方城市（含 `contestHall` 华丽馆建设进度/产能分流/剩余回合）、部队与休养状态
 - `state.visibleEnemiesAndWild` / `state.knownForeignCities` / `state.pointsOfInterest`：可见敌军/野生/外城、巢穴/霸主/资源/圣所/巡回道馆（含真实 `typeId`、阵容规模、馆主战力与冷却）、探索前沿（`frontierHints`）与合法城址提示（`goodCitySites`）
 - `state.legalActions`：**按类别分组的可直接提交合法动作**（`urgent` / `research` / `governance` / `units` / `cities` / `diplomacy` / `global` / `endTurn`）；`--compact` 模式下会折叠已有队列城市的 `productionOptions`（记录 `productionOptionsOmitted` 数量）、去重空闲城可选设施区与冗余 `availableTechs`，并将每单位 `move.destinations` 保留高价值前 4 格
-- `state.recentEvents`：自上次行动以来你可见的事件摘要（含赤字解散 `UnitRemoved`、石进化 `WorldStoneEvolution`、劲敌决斗战报 `RivalDuel`、华丽馆竣工等）
+- `state.recentEvents`：自上次行动以来你可见的事件摘要（含赤字解散 `UnitRemoved`、石进化 `WorldStoneEvolution`、劲敌决斗战报 `RivalDuel`、清剿巢穴打击/清除 `WorldNestStruck`/`WorldNestCleared`、领袖主动技、图鉴更新、华丽馆竣工等）
 
 ### 4. 提交动作（单条或 `--actions-file` 批量，务必附带 `--expected-seq` 和一句话 `--reason`）
 ```bash
@@ -112,7 +112,7 @@ node tools/agent-arena/arena.mjs act \
 ```
 - 动作也可以先写入临时文件再用 `--action-file /tmp/action.json` 传入，避免 Shell 引号转义问题；批量文件支持 `--actions-file -` 从标准输入读取，数组中每项可写 `{"action":{...},"reason":"...","expectedSeq":N}` 或直接写动作对象（未指定单项 `expectedSeq` 时按起始 `--expected-seq` 逐条顺延递增校验）。
 - 加上 `--with-state`（可叠加 `--compact`）可在动作成功后直接拿到最新 `state`（省一次 `state` 调用）。
-- **非法动作与并发冲突不崩溃**：若字段错误、规则不满足或并发锁繁忙，退出码为 `2`，stdout 仍返回结构化 JSON（会透传内核具体拒绝原因码，如 `harvest-own-territory`、`season-entered`、`hall-gold`、`insufficient-gold`、`xp-insufficient`、`peace-required` 等）：
+- **非法动作与并发冲突不崩溃**：若字段错误、规则不满足或并发锁繁忙，退出码为 `2`，stdout 仍返回结构化 JSON。仅当拒绝原因只与**本座位自身状态**（金币、经验、库存、冷却、科技、本城/赛季上限等）或**当前已可见目标**相关时，才会透传白名单原因码（如 `harvest-own-territory`、`season-entered`、`hall-gold`、`insufficient-gold`、`xp-insufficient`、`peace-required` 等）；**凡涉及视野外/未探明对象或非己方实体时，一律返回通用 `invalid-command`**，绝不通过报错泄露迷雾信息：
   ```json
   { "ok": false, "code": "unreachable", "reason": "unreachable", "hint": "目标坐标不在该单位当前移动范围内或被阻挡。", "expectedSeq": 14 }
   ```
@@ -122,18 +122,19 @@ node tools/agent-arena/arena.mjs act \
 
 ### 5. 结束回合
 ```bash
-# HTTP 联机模式（--expected-seq 必填）
+# HTTP 联机模式（--expected-seq 必填；若本回合零动作或仍有空闲城市，会附带非阻塞 warnings 提示，传 --force 可跳过）
 node tools/agent-arena/arena.mjs end-turn \
   --url http://127.0.0.1:8790 --match-id <对局ID> --token <你的seatToken> \
   --expected-seq <commandSeq> \
   --reason "本轮科研、排产与单位调动全部完成，结束回合"
 
-# 本地目录模式（--token 必填）
+# 本地目录模式（--token 必填；确认有意空过或保留空闲城时可加 --force 静默提示）
 node tools/agent-arena/arena.mjs end-turn \
   --match <对局目录> --seat <你的座位号> --token <你的seatToken> \
   --expected-seq <commandSeq> \
   --reason "本轮科研、排产与单位调动全部完成，结束回合"
 ```
+- **防呆提示（不阻止提交）**：执行 `end-turn` 时，若本回合未提交过任何非 `EndTurn` 动作，或名下仍有生产队列为空的空闲城市，命令仍会正常结束回合，但返回 JSON 中会附带 `warnings` 数组提醒核查；显式加 `--force`（HTTP 请求体传 `"force": true`）可跳过提示。
 
 ---
 
@@ -187,7 +188,7 @@ node tools/agent-arena/arena.mjs end-turn \
 3. `status` / `summary` 在对局进行中（`running` / `paused`）属于受控接口：
    - 必须携带令牌；**无令牌会返回 `401 unauthorized`**。
    - **主持人（`adminToken` / `serverAdminToken`）**可看全量指标、所有座位曲线与完整里程碑。
-   - **参赛座位（`seatToken`）**只能看到公共基础信息（默认座位名为 `Agent-<id>` / `AI-<id>`，不含对手风格或人格）、本座位曲线与经 `projectEvents` 迷雾投影后的可见里程碑，不会泄露对手的风格、金币、科技、兵力、分数、行为统计或未探明事件。
+   - **参赛座位（`seatToken`）**只能看到公共基础信息（默认座位名为 `Agent-<id>` / `AI-<id>`，默认领袖与御三家仅按 `(seed, seatId)` 分配、与风格解耦，不含对手风格或人格；注：领袖 ID 本身属于游戏内公开信息）、本座位曲线与经 `projectEvents` 迷雾投影后的可见里程碑，不会泄露对手的风格、金币、科技、兵力、分数、行为统计或未探明事件。
    - 对局结束（`finished`）后，全量 `summary` 与 `status` 自动公开，便于复盘。
 4. 防误覆盖：`create` 遇到目标目录已有 `match.json` 时会直接拒绝（`match-exists`），仅 CLI 显式传 `--force` 才允许覆盖（并自动清理旧对局的 `decisions/`、`events/` 与 `summary.json`）；HTTP 建局接口一律不允许覆盖（返回 `409`），且 `--single` 模式下禁用 HTTP 建局（返回 `405`）。
 5. 管理命令鉴权：`pause`、`resume`、`settle` 在本地目录与 HTTP 模式下均须携带管理员令牌（`--token <adminToken>` / `Bearer <adminToken>`）；座位令牌与无令牌都会被拒绝（`401 unauthorized`）。`verify` 为只读重放校验，本地模式保持公开。

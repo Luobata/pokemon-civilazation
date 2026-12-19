@@ -35,8 +35,9 @@ import { canResearch } from '../../src/core/economy-commands.ts';
 import { canMega, primaryEssence } from '../../src/core/era-abilities.ts';
 import { viewGoldSinkQuote, viewTmTypes } from '../../src/core/gold-sinks.ts';
 import { GRIEVANCE_RULES } from '../../src/core/grievances.ts';
-import { leaderTeamFor } from '../../src/core/gym-circuit.ts';
+import { leaderTeamFor, viewGymBlocksCity } from '../../src/core/gym-circuit.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../src/core/hex.ts';
+import type { Hex } from '../../src/core/hex.ts';
 import { improvementOptions, usesBuilders } from '../../src/core/improvements.ts';
 import { evolutionGold, LEADER_KITS } from '../../src/core/leader-systems.ts';
 import { viewLegendCost } from '../../src/core/legend-favor.ts';
@@ -53,10 +54,10 @@ import { moveTerrain } from '../../src/core/roads.ts';
 import { trainableSpeciesIds } from '../../src/core/role-tactics.ts';
 import { evolutionBlocker, evolutionOptions, generationAllows, playerGeneration } from '../../src/core/roster.ts';
 import { treeGateOpen } from '../../src/core/tech-tree.ts';
-import { isEmbarked } from '../../src/core/terrain.ts';
+import { isEmbarked, workableFeature } from '../../src/core/terrain.ts';
 import { candyGold, classTrainingBlocker, viewBadges } from '../../src/core/unit-classes.ts';
 import { usesV28 } from '../../src/core/v28.ts';
-import { isCitySite, knownCities } from '../../src/ai/query.ts';
+import { knownCities } from '../../src/ai/query.ts';
 import type {
   LegalActionCatalog,
   LegalActionEntry,
@@ -67,6 +68,44 @@ import type {
 
 const MAX_MOVE_DESTINATIONS = 18;
 const MAX_DISTRICT_SITES_PER_KIND = 3;
+const CITY_SITE_EXCLUSION_RADIUS = 3;
+
+/**
+ * Fog-safe city-site check built strictly from `PlayerView` (+ the seat's own previously observed
+ * `invalid-city-site` rejections). Matches authoritative `FoundCity` validation (`!ocean`,
+ * `workableFeature` including polar ice, `!gymBlocksCity`, distance ≥ 4 from all known cities)
+ * AND requires all in-bounds tiles within the full 3-hex exclusion radius to be explored so
+ * unexplored ring-3 fog never triggers false recommendations or fog enemy-city probes.
+ */
+export function isVisibleValidCitySite(
+  view: PlayerView,
+  position: Hex,
+  rejectedCitySites?: ReadonlySet<string>,
+): boolean {
+  if (rejectedCitySites?.has(`${position.q},${position.r}`)) return false;
+  const index = hexToIndex(position, view.map);
+  if (
+    index === null
+    || view.map.tiles[index] === null
+    || view.map.tiles[index] === 'ocean'
+    || !workableFeature(view.map, index)
+    || viewGymBlocksCity(view, index)
+  ) {
+    return false;
+  }
+  if (knownCities(view).some(city => hexDistance(city.position, position, view.map) <= CITY_SITE_EXCLUSION_RADIUS)) {
+    return false;
+  }
+  for (let dr = -CITY_SITE_EXCLUSION_RADIUS; dr <= CITY_SITE_EXCLUSION_RADIUS; dr++) {
+    const dqMin = Math.max(-CITY_SITE_EXCLUSION_RADIUS, -dr - CITY_SITE_EXCLUSION_RADIUS);
+    const dqMax = Math.min(CITY_SITE_EXCLUSION_RADIUS, -dr + CITY_SITE_EXCLUSION_RADIUS);
+    for (let dq = dqMin; dq <= dqMax; dq++) {
+      const nearby = hexToIndex({ q: position.q + dq, r: position.r + dr }, view.map);
+      if (nearby !== null && view.map.tiles[nearby] === null) return false;
+    }
+  }
+  return true;
+}
 
 const TECH_SPECIAL_NOTES: Partial<Record<TechId, string>> = {
   domestication: '解锁精灵球购买与捕捉',
@@ -199,7 +238,12 @@ function buildPolicyPresets(view: PlayerView): LegalActionEntry[] {
   return results;
 }
 
-function summarizeMoveDestinations(view: PlayerView, unit: MapUnit, content: Content): LegalUnitActions['move'] {
+function summarizeMoveDestinations(
+  view: PlayerView,
+  unit: MapUnit,
+  content: Content,
+  rejectedCitySites?: ReadonlySet<string>,
+): LegalUnitActions['move'] {
   if (!unit.actionLeft) return null;
   const paths = reachablePaths(view, unit.id, content);
   const indices = Object.keys(paths).map(Number);
@@ -234,7 +278,7 @@ function summarizeMoveDestinations(view: PlayerView, unit: MapUnit, content: Con
       return ni !== null && view.map.tiles[ni] === null;
     }).length;
     if (unexploredAdj > 0) { flags.push(`frontier:${unexploredAdj}`); score += 15 + unexploredAdj * 4; }
-    if (isSettler && isCitySite(view, to, content)) { flags.push('citySite'); score += 50; }
+    if (isSettler && isVisibleValidCitySite(view, to, rejectedCitySites)) { flags.push('citySite'); score += 50; }
     if (resourceIndices.has(index)) { flags.push('resource'); score += 25; }
     if (sanctuaryIndices.has(index)) { flags.push('sanctuary'); score += 30; }
     if (gymIndices.has(index)) { flags.push('gym'); score += 20; }
@@ -261,7 +305,11 @@ function summarizeMoveDestinations(view: PlayerView, unit: MapUnit, content: Con
  * Compute legal actions strictly from the player's own fog-filtered `PlayerView`.
  * Never reads authoritative `GameState`.
  */
-export function buildLegalActions(view: PlayerView, content: Content = contentForView(view)): LegalActionCatalog | null {
+export function buildLegalActions(
+  view: PlayerView,
+  content: Content = contentForView(view),
+  options: { rejectedCitySites?: ReadonlySet<string> } = {},
+): LegalActionCatalog | null {
   if (view.outcome || view.activePlayerId !== view.playerId || view.economy.player.eliminated) return null;
 
   const player = view.economy.player;
@@ -504,7 +552,7 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
           });
         }
       } else if (unit.role === 'settler') {
-        if (isCitySite(view, unit.position, content)) {
+        if (isVisibleValidCitySite(view, unit.position, options.rejectedCitySites)) {
           foundCity = { label: `在 (${unit.position.q},${unit.position.r}) 建立城市`, action: { type: 'FoundCity', unitId: unit.id } };
         }
       } else if (unit.role === 'builder' && !embarked) {
@@ -605,7 +653,7 @@ export function buildLegalActions(view: PlayerView, content: Content = contentFo
       }
     }
 
-    const move = summarizeMoveDestinations(view, unit, content);
+    const move = summarizeMoveDestinations(view, unit, content, options.rejectedCitySites);
     const hasAny = attacks.length || captures.length || foundCity || evolutions.length || improvements.length || repairs.length
       || pillage || tradeRoutes.length || nests.length || harvests.length || sanctuaryEstablish || promotions.length
       || eraAbilities.length || goldSinks.length || stances.length || move;

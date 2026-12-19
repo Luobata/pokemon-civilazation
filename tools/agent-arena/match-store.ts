@@ -20,6 +20,7 @@ import { isExpansionAction } from '../../src/core/expansion-commands.ts';
 import { createGame } from '../../src/core/game.ts';
 import { isMapUnit } from '../../src/core/model.ts';
 import type { Command, EventPayload, GameEvent, GameSetup, GameState, PlayerView, Score, VisibleEvent } from '../../src/core/model.ts';
+import { viewRivalLineup } from '../../src/core/rival-duels.ts';
 import { generationAllows } from '../../src/core/roster.ts';
 import { step } from '../../src/core/step.ts';
 import { isEmbarked } from '../../src/core/terrain.ts';
@@ -136,7 +137,7 @@ const REJECTION_HINTS: Record<string, string> = {
   'invalid-work': '工作地块分配超过人口数或包含不可耕作地块。',
   'research-unavailable': '该科技已解锁或前置科技尚未完成。',
   'purchase-unavailable': '金币不足或尚未解锁对应精灵球科技。',
-  'invalid-city-site': '此处不可建城（可能是海洋/山峰/道馆格，或迷雾中距离某座城市不足 4 格）。',
+  'invalid-city-site': '此处不可建城（需陆地非山峰非道馆格，且距所有城市至少 4 格）。',
   'attack-unavailable': '目标不可见、超出射程、处于和平状态（需先宣战）或处于乘浪/护送保护状态。',
   'capture-unavailable': '目标不是相邻野生宝可梦，或缺少驯化科技/对应精灵球。',
   'capture-rival': '劲敌的宝可梦不能捕捉，请改为攻击或发起决斗。',
@@ -173,6 +174,48 @@ const REJECTION_HINTS: Record<string, string> = {
   'season-closed': '当前不在华丽大赛赛季报名窗口内。',
   'season-entered': '每届华丽大赛赛季每个文明仅限派出 1 只宝可梦，本季已报名。',
   'season-city': '参赛宝可梦须位于己方参赛城市中心或相邻 1 格内。',
+  gold: '当前金币不足，无法执行该金币操作。',
+  'government-gold': '切换政体所需金币不足。',
+  'policies-gold': '调整方针卡槽所需金币不足。',
+  'gym-cost': '建造属性道馆所需金币或精华不足。',
+  'gym-tech-locked': '尚未解锁建造属性道馆所需科技。',
+  'gym-unavailable': '该城市已建有道馆或属性参数不可用。',
+  'gym-won': '你已获得该巡回道馆徽章，无需重复挑战。',
+  'gym-cooldown': '该巡回道馆处于挑战冷却中。',
+  'elite-locked': '需集齐全部巡回道馆徽章后才可挑战四天王。',
+  'elite-won': '你已通关四天王。',
+  'elite-cooldown': '四天王挑战冷却中。',
+  'faith-founded': '你已创立过信仰，无法重复创立。',
+  'faith-missing': '尚未创立信仰，无法传播信仰。',
+  'faith-offering': '供奉点或累计供奉不足，无法执行该信仰操作。',
+  'legend-taken': '该传说宝可梦信仰已被其他文明抢先创立。',
+  'tenets-invalid': '信仰教条须选择 2 项不重复的有效教条。',
+  'essence-short': '对应属性精华库存不足。',
+  'ability-locked': '当前世代尚未解锁该时代机制或该单位无法使用。',
+  'ability-cooldown': '该时代机制仍在冷却或本局名额已占用。',
+  rushed: '该城市本轮已使用过金币加急生产。',
+  'training-cooldown': '该单位的特训冷却尚未结束。',
+  'no-training-ground': '特训要求单位位于建有训练场的己方城市 1 格内。',
+  'nothing-to-buy': '当前没有可购买或加急的目标项目。',
+  'no-room': '目标城市周边没有可供休养单位复出的空地。',
+  'not-recovering': '该单位当前不在休养状态。',
+  'tm-redundant': '该单位已具备对应属性或已学习该学习器。',
+  'tm-badge': '学习该属性学习器需要先赢得对应属性道馆徽章（或持有大赛奖励学习器）。',
+  'world-already-offered': '本轮已向该霸主供奉过一次，每霸主每轮限 1 次。',
+  'world-payment-unavailable': '向霸主供奉所需的食物或金币不足。',
+  'outside-territory': '目标地块不在己方城市领土范围内。',
+  'already-improved': '该地块已建有改良设施。',
+  'wrong-biome': '该改良类型不适用于目标地块地形。',
+  'improvement-tech-locked': '尚未解锁该改良设施所需科技。',
+  'resource-needs-match': '资源地块需建造对应类型的专属改良（如进化石矿场/树果园）。',
+  'not-a-resource': '该改良仅可建在对应野外资源格上。',
+  'not-on-site': '单位须位于目标地块上（或满足海洋改良射程）才可建造。',
+  'city-center': '城市中心格不可建造地块改良。',
+  'district-tile-occupied': '目标地块已被设施区占用。',
+  'route-limit': '已达到国内商路数量上限。',
+  'route-exists': '两座城市之间已存在商路。',
+  'route-too-long': '目标城市超出商路最大距离。',
+  'route-not-arrived': '商队须抵达目标城市 1 格内才能开通商路。',
   'recruitment-unavailable': '招募领袖专属单位需要「特训法」科技、100 金币且招募数未达上限（3 次）。',
   'deployment-blocked': '目标城市周围没有可部署单位的空地。',
   'match-paused': '对局当前已暂停，等待主持人执行 resume 后继续。',
@@ -245,6 +288,212 @@ function diagnoseSchemaFailure(rawAction: unknown): string {
   return `未知动作类型 "${obj.type}" 或包含非法字段，请直接从 legalActions 复制合法动作模板。`;
 }
 
+/**
+ * Strict allowlist of expansion rejection codes safe to expose to the acting seat
+ * AFTER verifying target ownership/visibility strictly against `observe(state, actorId)`.
+ * Any code outside this set (or any action targeting a non-owned/invisible entity)
+ * collapses to generic `invalid-command` so rejection codes can never act as a fog oracle.
+ */
+const SAFE_EXPANSION_REJECTION_CODES = new Set<string>([
+  // Own unit status / AP / embarked / training / promotion / stance
+  'embarked-blocked',
+  'no-action',
+  'not-recovering',
+  'no-training-ground',
+  'no-stance',
+  'not-a-pokemon',
+  'same-stance',
+  'no-promotion',
+  'trait-owned',
+  'invalid-trait',
+  'tm-redundant',
+  'tm-badge',
+  // Own currencies / inventory / XP / era / points
+  'insufficient-gold',
+  'gold',
+  'hall-gold',
+  'contest-gold',
+  'government-gold',
+  'policies-gold',
+  'gym-cost',
+  'insufficient-food',
+  'insufficient-offering',
+  'faith-offering',
+  'essence-short',
+  'stone-evolution-unsupported',
+  'stone-insufficient',
+  'xp-insufficient',
+  'era-locked',
+  'no-governor-points',
+  'insufficient-great-person-points',
+  'world-payment-unavailable',
+  // Own tech / cooldowns / per-round or per-season caps / own city state
+  'hall-tech-locked',
+  'hall-unavailable',
+  'gym-tech-locked',
+  'gym-unavailable',
+  'contest-cooldown',
+  'season-closed',
+  'season-entered',
+  'season-city',
+  'offering-already-made',
+  'sanctuary-not-owned',
+  'phantom-already-summoned',
+  'phantom-unavailable',
+  'leader-cooldown-or-gold',
+  'building-unavailable',
+  'recruitment-unavailable',
+  'deployment-blocked',
+  'ability-locked',
+  'ability-cooldown',
+  'charter-unavailable',
+  'charter-unchanged',
+  'government-unavailable',
+  'government-unchanged',
+  'policies-invalid',
+  'policies-unchanged',
+  'dedication-not-pending',
+  'dedication-unknown',
+  'dedication-duplicate',
+  'dedication-count',
+  'rushed',
+  'training-cooldown',
+  'nothing-to-buy',
+  'no-room',
+  'route-city-unavailable',
+  'route-not-arrived',
+  'route-too-long',
+  'route-exists',
+  'route-limit',
+  'same-city',
+  'city-has-governor',
+  'empty-city-name',
+  'city-name-too-long',
+  'invalid-city-name',
+  'great-person-exhausted',
+  'great-person-passed',
+  'great-person-already-passed',
+  'great-person-last',
+  'great-person-not-owned',
+  'city-required',
+  'faith-founded',
+  'faith-missing',
+  'legend-taken',
+  'tenets-invalid',
+  'peace-required',
+  'alliance-inactive',
+  'proposal-unavailable',
+  'denounce-cooldown',
+  'gift-needs-trade',
+  'gift-cooldown',
+  'gift-no-surplus',
+  'gym-won',
+  'gym-cooldown',
+  'elite-locked',
+  'elite-won',
+  'elite-cooldown',
+  'duel-cooldown',
+  'challenge-cooldown',
+  'raid-dynamax-used',
+  'raid-dynamax-range',
+  'raid-dynamax-active',
+  // Visible-tile / own-territory resource & improvement checks (visibility verified first)
+  'harvest-own-territory',
+  'harvest-developed',
+  'world-city-unavailable',
+  'world-target-unreachable',
+  'world-already-offered',
+  'district-tile-occupied',
+  'resource-needs-match',
+  'not-a-resource',
+  'wrong-biome',
+  'improvement-tech-locked',
+  'not-on-site',
+  'city-center',
+  'outside-territory',
+  'already-improved',
+  // Visible sanctuary checks (sanctuary visibility verified first)
+  'sanctuary-owned',
+  'unit-not-on-site',
+  'guardian-unavailable',
+]);
+
+/**
+ * Verify that every entity referenced by an expansion action is either owned by `actorId`
+ * or currently visible in `actorId`'s fog-filtered `PlayerView`.
+ * Returns `false` for any fogged or non-existent target so both collapse identically to `invalid-command`.
+ */
+function isExpansionTargetVisibleToSeat(view: PlayerView, actorId: number, action: Command['action']): boolean {
+  const ownMapUnitIds = new Set(view.units.filter(u => u.ownerId === actorId).map(u => u.id));
+  const ownRecoveringIds = new Set(view.recoveringUnits.map(u => u.id));
+  const ownCityIds = new Set(view.economy.cities.map(c => c.id));
+  const visibleCityIds = new Set(view.cities.map(c => c.id));
+  const visibleTileSet = new Set(view.visibleTileIds);
+
+  if ('unitId' in action && typeof action.unitId === 'number') {
+    if (action.type === 'RushRecovery') {
+      if (!ownRecoveringIds.has(action.unitId) && !ownMapUnitIds.has(action.unitId)) return false;
+    } else if (!ownMapUnitIds.has(action.unitId)) {
+      return false;
+    }
+  }
+  if ('unitIds' in action && Array.isArray(action.unitIds)) {
+    if (!action.unitIds.every(id => typeof id === 'number' && ownMapUnitIds.has(id))) return false;
+  }
+
+  switch (action.type) {
+    case 'EstablishSanctuary':
+    case 'ChallengeGuardian':
+      return (view.expansion?.civilization.sanctuaries ?? []).some(s => s.id === action.siteId);
+    case 'SpreadFaith':
+    case 'ReclaimCity':
+      return visibleCityIds.has(action.cityId);
+    case 'ChallengeGym':
+      return (view.expansion?.gymCircuit?.gyms ?? []).some(g => g.id === action.gymId);
+    case 'ClearNest':
+      return (view.expansion?.world.nests ?? []).some(n => n.id === action.nestId);
+    case 'OfferToOverlord':
+      return ownCityIds.has(action.cityId)
+        && (view.expansion?.world.overlords ?? []).some(o => o.id === action.overlordId);
+    case 'HarvestResource':
+      return visibleTileSet.has(action.tileIndex)
+        && (view.expansion?.world.resources ?? []).some(r => r.tileIndex === action.tileIndex && r.remaining > 0);
+    case 'ImproveTile':
+    case 'RepairImprovement':
+      return visibleTileSet.has(action.tileIndex);
+    case 'ChallengeRival':
+      return viewRivalLineup(view).length > 0;
+    case 'RaidDynamax':
+      return Boolean(view.expansion?.raids?.active?.max);
+    case 'EstablishTradeRoute':
+      return ownCityIds.has(action.toCityId);
+    case 'MakeOffering':
+    case 'BuildContestHall':
+    case 'BuildGym':
+    case 'RushProduction':
+    case 'BuildLeaderBuilding':
+    case 'RecruitLeaderUnit':
+    case 'SummonWeather':
+    case 'AppointGovernor':
+    case 'RenameCity':
+      return ownCityIds.has(action.cityId);
+    case 'ActivatePhantom':
+    case 'ActivateGreatPerson':
+      return action.cityId === undefined || ownCityIds.has(action.cityId);
+    case 'ProposeAlliance':
+    case 'RespondAlliance':
+    case 'DissolveAlliance':
+    case 'BetrayAlliance':
+    case 'ProposeTrade':
+    case 'RespondTrade':
+    case 'GiftBerry':
+    case 'Denounce':
+      return view.civilizations.some(c => c.id === action.targetPlayerId && c.id !== actorId && !c.eliminated);
+    default:
+      return true;
+  }
+}
+
 function diagnoseExpansionRejection(
   state: GameState,
   actorId: number,
@@ -252,13 +501,18 @@ function diagnoseExpansionRejection(
   content: Content,
 ): { code: string; detail: string } | null {
   if (!isExpansionAction(action)) return null;
+  if (!state.expansion) return null;
+
+  // Strict fog & ownership boundary: invisible or non-owned targets MUST collapse identically to `invalid-command`.
+  const view = observe(state, actorId, content);
+  if (!isExpansionTargetVisibleToSeat(view, actorId, action)) return null;
+
   if (EMBARKED_BLOCKED_ACTIONS.has(action.type) && 'unitId' in action) {
     const unit = state.units[action.unitId];
-    if (unit && isMapUnit(unit) && isEmbarked(unit, state.map, content)) {
+    if (unit && unit.ownerId === actorId && isMapUnit(unit) && isEmbarked(unit, state.map, content)) {
       return { code: 'embarked-blocked', detail: hintForCode('embarked-blocked') };
     }
   }
-  if (!state.expansion) return null;
   for (const subsystem of EXPANSION_SUBSYSTEMS) {
     if (!subsystem.action?.matches(action)) continue;
     const rawReason = subsystem.action.validate(state, actorId, action, content);
@@ -295,6 +549,7 @@ function diagnoseExpansionRejection(
         }
       }
     }
+    if (!SAFE_EXPANSION_REJECTION_CODES.has(rawReason)) return null;
     if (action.type === 'EstablishSanctuary' && rawReason === 'insufficient-gold') {
       return {
         code: 'insufficient-gold',
@@ -563,8 +818,29 @@ export function formatEventLine(payload: EventPayload | VisibleEvent['payload'])
     case 'Evolved': return `文明 ${payload.playerId} 单位 #${payload.unitId} 进化为 ${payload.speciesId}`;
     case 'WorldStoneEvolution': return `进化石进化：文明 ${payload.playerId} 使用 ${payload.stoneId} 将单位 #${payload.unitId}（${payload.fromSpeciesId} → ${payload.intoSpeciesId}）进化`;
     case 'WorldResourceHarvested': return `采集资源：文明 ${payload.playerId} 单位 #${payload.unitId} 采集 ${payload.definitionId}（+${payload.amount}）`;
-    case 'WorldNestCleared': return `清剿巢穴：文明 ${payload.playerId} 清除巢穴 #${payload.nestId}（+${payload.goldReward}金）`;
+    case 'WorldNestStruck': {
+      const dmg = Math.max(0, payload.hpBefore - payload.hpAfter);
+      return `清剿巢穴：文明 ${payload.playerId} 单位 #${payload.unitId} 攻击暴走巢穴 #${payload.nestId}（造成 ${dmg} 伤，巢穴 HP ${payload.hpBefore}→${payload.hpAfter}，反伤 ${payload.counterDamage}）`;
+    }
+    case 'WorldNestCleared': return `清剿巢穴：文明 ${payload.playerId} 清除暴走巢穴 #${payload.nestId}（+${payload.goldReward}金，满意度 +${payload.satisfactionReward}）`;
+    case 'WorldOverlordOffered': return `霸主供奉：文明 ${payload.playerId} 城市 #${payload.cityId} 以${payload.currency === 'food' ? '食物' : '金币'}供奉霸主 #${payload.overlordId}（羁绊 ${payload.bondBefore}→${payload.bondAfter}）`;
+    case 'WorldPokedexUpdated': {
+      const stages = [
+        payload.observed ? '已观察' : null,
+        payload.battled ? '已对战' : null,
+        payload.captured ? '已捕捉' : null,
+      ].filter(Boolean).join('/');
+      return `图鉴更新：文明 ${payload.playerId} 记录物种「${payload.speciesId}」（${stages || '已发现'}）`;
+    }
     case 'WorldRampageStruckCity': return `野生攻城：野生单位 #${payload.unitId} 攻击城市 #${payload.cityId}（伤害 ${payload.damage}，城血 ${payload.cityHpBefore}→${payload.cityHpAfter}）`;
+    case 'CivilianFled': return `平民避险：文明 ${payload.playerId} 非战斗单位 #${payload.unitId} 躲避野生 ${payload.wildSpeciesId}(#${payload.wildId})，自 (${payload.from.q},${payload.from.r}) 撤至 (${payload.to.q},${payload.to.r})`;
+    case 'ImprovementPillaged': return `掠夺改良：文明 ${payload.playerId} 单位 #${payload.unitId} 掠夺文明 ${payload.ownerId} 的「${payload.kind}」（+${payload.reward.amount} ${payload.reward.kind}）`;
+    case 'ImprovementRepaired': return `修复改良：文明 ${payload.playerId} 单位 #${payload.unitId} 修复地块 #${payload.tileIndex} 的「${payload.kind}」`;
+    case 'LeaderAbilityUsed': return `领袖主动技：文明 ${payload.playerId} 发动领袖「${payload.leaderId}」主动技能`;
+    case 'LeaderBuildingBuilt': return `领袖建筑：文明 ${payload.playerId} 在城市 #${payload.cityId ?? '?'} 建成领袖专属建筑（${payload.leaderId}）`;
+    case 'LeaderUnitRecruited': return `领袖招募：文明 ${payload.playerId} 在城市 #${payload.cityId ?? '?'} 招募领袖专属单位 #${payload.unitId ?? '?'}`;
+    case 'OfferingMade': return `圣所供奉：文明 ${payload.playerId} 城市 #${payload.cityId} 供奉${payload.resource === 'food' ? '食物' : '金币'}（+${payload.points} 供奉点）`;
+    case 'PhantomActivated': return `幻影发动：文明 ${payload.playerId} 激活「${payload.name}」（+${payload.amount}${payload.cityId !== undefined ? `，城#${payload.cityId}` : ''}${payload.techId ? `，科技 ${payload.techId}` : ''}）`;
     case 'UnitRecovering': return `单位休养：文明 ${payload.playerId} 单位 #${payload.unitId} 退回城市 #${payload.cityId} 休养（${payload.roundsLeft} 轮）`;
     case 'UnitRecovered': return `单位复出：文明 ${payload.playerId} 单位 #${payload.unitId} 在 (${payload.position.q},${payload.position.r}) 恢复上场`;
     case 'UnitPromoted': return `单位晋升：文明 ${payload.playerId} 单位 #${payload.unitId} 获得特质「${payload.trait}」（第 ${payload.rank} 级）`;
@@ -586,7 +862,9 @@ export function formatEventLine(payload: EventPayload | VisibleEvent['payload'])
     case 'GymBuilt': return `城市道馆：文明 ${payload.playerId} 城市 #${payload.cityId} 建成 ${payload.essence} 属性道馆`;
     case 'GymChallenged': return `巡回道馆：文明 ${payload.playerId} 挑战道馆 #${payload.gymId} ${payload.victory ? `获胜（${payload.badges} 徽章，我方战力 ${payload.teamPower} vs 馆主 ${payload.leaderPower}）` : `落败（我方战力 ${payload.teamPower} vs 馆主 ${payload.leaderPower}）`}`;
     case 'EliteFourChallenged': return `四天王挑战：文明 ${payload.playerId} ${payload.victory ? '通关四天王' : `止步第 ${payload.reached} 关`}`;
+    case 'RivalAnnounced': return `劲敌预告：文明 ${payload.playerId} 第 ${payload.encounter} 次劲敌将于第 ${payload.round} 轮在城市 #${payload.cityId} 附近现身`;
     case 'RivalArrived': return `劲敌来访：文明 ${payload.playerId} 第 ${payload.encounter} 次遭遇劲敌，单位[${payload.unitIds.join(',')}]（气势 ${payload.spirit}）`;
+    case 'RivalDeparted': return `劲敌离去：文明 ${payload.playerId} 第 ${payload.encounter} 次来访的劲敌已撤离`;
     case 'RivalDuel': {
       const stakeLabel = payload.stake === 'serious' ? '正式决斗' : '切磋';
       let dealt = 0;
@@ -627,6 +905,7 @@ export function formatEventLine(payload: EventPayload | VisibleEvent['payload'])
     case 'CityDefected': return `城市脱离：文明 ${payload.playerId} 城市 #${payload.cityId} 羁绊归零脱离为中立营地`;
     case 'EraAgeBegan': return `跨入新世代：文明 ${payload.playerId} 进入第 ${payload.eraIndex + 1} 世代（${payload.heroic ? '英雄时代' : payload.age}）`;
     case 'DedicationChosen': return `时代献礼：文明 ${payload.playerId} 选择献礼[${payload.dedicationIds.join(',')}]`;
+    case 'LegendWonderStarted': return `传说奇观动工：文明 ${payload.builderId} 的奇观「${payload.legendId}」${payload.stage === 'final' ? '进入最后冲刺阶段' : '已动工'}`;
     case 'LegendWonderCompleted': return `传说奇观竣工：文明 ${payload.playerId} 建成「${payload.legendId}」奇观`;
     case 'LegendWonderLost': return `传说奇观失利：文明 ${payload.playerId} 城市 #${payload.cityId} 的「${payload.legendId}」被抢先，返还 ${payload.refund} 产能`;
     case 'CityProjectCompleted': return `城市计划完工：文明 ${payload.playerId} 城市 #${payload.cityId} 完成「${payload.projectId}」`;
@@ -1420,6 +1699,68 @@ export async function createMatch(
   }, { waitMs: options.lockWaitMs });
 }
 
+async function readSeatRejectedCitySites(dir: string, seatId: number, maxSeq: number): Promise<Set<string>> {
+  const entries = await readJsonLines<DecisionLogEntry>(path.join(dir, DECISIONS_DIR, `seat-${seatId}.jsonl`));
+  const rejected = new Set<string>();
+  for (const entry of entries) {
+    if (entry.rejectedCitySite && entry.seq <= maxSeq) {
+      rejected.add(`${entry.rejectedCitySite.q},${entry.rejectedCitySite.r}`);
+    }
+  }
+  return rejected;
+}
+
+function findEliminatedRoundFromEvents(rawEvents: readonly StoredSeatEvent[], seatId: number): number | null {
+  const marker = `文明 ${seatId} `;
+  for (let i = rawEvents.length - 1; i >= 0; i--) {
+    const ev = rawEvents[i]!;
+    if (ev.type === 'CivilizationEliminated' && ev.text.includes(marker)) return ev.round;
+  }
+  return null;
+}
+
+async function buildSeatPacketForView(
+  dir: string,
+  view: PlayerView,
+  meta: MatchMeta,
+  content: Content,
+  options: { recentLimit?: number; compact?: boolean } = {},
+): Promise<AgentStatePacket> {
+  const [rawEvents, rejectedCitySites] = await Promise.all([
+    readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${view.playerId}.jsonl`)),
+    readSeatRejectedCitySites(dir, view.playerId, view.commandSeq),
+  ]);
+  const recent = rawEvents.slice(-(options.recentLimit ?? 15)).map(item => `[R${item.round}] ${item.text}`);
+  const eliminatedRound = view.economy.player.eliminated
+    ? findEliminatedRoundFromEvents(rawEvents, view.playerId)
+    : null;
+  return buildAgentStatePacket(view, meta, recent, content, {
+    compact: options.compact,
+    rejectedCitySites,
+    eliminatedRound,
+  });
+}
+
+function computeEndTurnWarnings(state: GameState, seatId: number, commands: readonly Command[]): string[] {
+  const warnings: string[] = [];
+  let turnActions = 0;
+  for (let i = commands.length - 1; i >= 0; i--) {
+    const cmd = commands[i]!;
+    if (cmd.actorId !== seatId || cmd.action.type === 'EndTurn') break;
+    turnActions++;
+  }
+  if (turnActions === 0) {
+    warnings.push(`本回合（第 ${state.round} 轮）未提交任何非 EndTurn 动作即结束回合；若确认有意空过，可传 --force 跳过提示。`);
+  }
+  const idleCities = Object.values(state.cities)
+    .filter(c => c.ownerId === seatId && c.queue.length === 0)
+    .sort((a, b) => a.id - b.id);
+  if (idleCities.length > 0) {
+    warnings.push(`结束回合时仍有 ${idleCities.length} 座空闲城市未排产：${idleCities.map(c => `#${c.id}`).join('、')}（可传 --force 跳过提示）。`);
+  }
+  return warnings;
+}
+
 export async function getSeatState(
   dir: string,
   seatId: number,
@@ -1430,9 +1771,7 @@ export async function getSeatState(
   if (!meta.seats.some(s => s.seatId === seatId)) throw new Error(`Unknown seatId ${seatId}.`);
   const content = contentFor(save.state.setup);
   const view = observe(save.state, seatId, content);
-  const rawEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
-  const recent = rawEvents.slice(-(options.recentLimit ?? 15)).map(item => `[R${item.round}] ${item.text}`);
-  const packet = buildAgentStatePacket(view, meta, recent, content, { compact: options.compact });
+  const packet = await buildSeatPacketForView(dir, view, meta, content, options);
   return { packet, view, meta };
 }
 
@@ -1463,7 +1802,7 @@ export async function submitSeatAction(
   dir: string,
   seatId: number,
   rawAction: unknown,
-  options: { expectedSeq?: number; reason?: string; token?: string; includeState?: boolean; compact?: boolean; lockWaitMs?: number; maxAiStepsPerTurn?: number } = {},
+  options: { expectedSeq?: number; reason?: string; token?: string; includeState?: boolean; compact?: boolean; force?: boolean; lockWaitMs?: number; maxAiStepsPerTurn?: number } = {},
 ): Promise<ActResult> {
   await verifySeatToken(dir, seatId, options.token);
 
@@ -1478,7 +1817,7 @@ export async function submitSeatAction(
     if (!seatMeta) throw new Error(`Unknown seatId ${seatId}.`);
     const reasonText = (options.reason ?? '').trim() || '未填写理由';
 
-    const reject = async (code: string, message?: string): Promise<ActResult> => {
+    const reject = async (code: string, message?: string, extra?: { rejectedCitySite?: { q: number; r: number } }): Promise<ActResult> => {
       const hint = message ?? hintForCode(code);
       await appendJsonLines(path.join(dir, DECISIONS_DIR, `seat-${seatId}.jsonl`), [{
         seq: state.commandSeq,
@@ -1493,6 +1832,7 @@ export async function submitSeatAction(
         errorCode: code,
         errorMessage: hint,
         events: [],
+        ...(extra?.rejectedCitySite ? { rejectedCitySite: extra.rejectedCitySite } : {}),
       } satisfies DecisionLogEntry]);
       return {
         ok: false,
@@ -1522,13 +1862,23 @@ export async function submitSeatAction(
 
     const command: Command = { actorId: seatId, expectedSeq: validated.expectedSeq, action: validated.action };
     const before = state;
+    const warnings = command.action.type === 'EndTurn' && !options.force
+      ? computeEndTurnWarnings(before, seatId, commands)
+      : [];
     const stepResult = step(before, command, content);
     if (!stepResult.ok) {
       if (stepResult.reason === 'invalid-command') {
         const diagnosed = diagnoseExpansionRejection(before, seatId, command.action, content);
         if (diagnosed) return reject(diagnosed.code, diagnosed.detail);
       }
-      return reject(stepResult.reason);
+      let rejectedCitySite: { q: number; r: number } | undefined;
+      if (stepResult.reason === 'invalid-city-site' && command.action.type === 'FoundCity') {
+        const unit = before.units[command.action.unitId];
+        if (unit && unit.ownerId === seatId && isMapUnit(unit)) {
+          rejectedCitySite = { ...unit.position };
+        }
+      }
+      return reject(stepResult.reason, undefined, rejectedCitySite ? { rejectedCitySite } : undefined);
     }
 
     let nextState = stepResult.state;
@@ -1601,14 +1951,7 @@ export async function submitSeatAction(
     let statePacket: AgentStatePacket | undefined;
     if (options.includeState) {
       const view = observe(nextState, seatId, content);
-      const rawEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
-      statePacket = buildAgentStatePacket(
-        view,
-        meta,
-        rawEvents.slice(-15).map(item => `[R${item.round}] ${item.text}`),
-        content,
-        { compact: options.compact },
-      );
+      statePacket = await buildSeatPacketForView(dir, view, meta, content, { compact: options.compact });
     }
 
     return {
@@ -1619,6 +1962,7 @@ export async function submitSeatAction(
       status: meta.status,
       events: visibleToActor,
       aiStepsRun,
+      ...(warnings.length ? { warnings } : {}),
       ...(statePacket ? { state: statePacket } : {}),
     };
   }, { waitMs: options.lockWaitMs });
@@ -1667,6 +2011,7 @@ export async function submitSeatActionBatch(
     token?: string;
     includeState?: boolean;
     compact?: boolean;
+    force?: boolean;
     lockWaitMs?: number;
     maxAiStepsPerTurn?: number;
   } = {},
@@ -1691,6 +2036,7 @@ export async function submitSeatActionBatch(
 
     const logs = createPendingLogs();
     const results: BatchActItemResult[] = [];
+    const warnings: string[] = [];
     let accepted = 0;
     let failedIndex: number | null = null;
     let anyRoundEnded = false;
@@ -1702,6 +2048,7 @@ export async function submitSeatActionBatch(
       expectedSeq: number,
       code: string,
       message?: string,
+      extra?: { rejectedCitySite?: { q: number; r: number } },
     ): void => {
       const hint = message ?? hintForCode(code);
       const actionType = typeof rawAction === 'object' && rawAction !== null && 'type' in rawAction && typeof (rawAction as { type: unknown }).type === 'string'
@@ -1720,6 +2067,7 @@ export async function submitSeatActionBatch(
         errorCode: code,
         errorMessage: hint,
         events: [],
+        ...(extra?.rejectedCitySite ? { rejectedCitySite: extra.rejectedCitySite } : {}),
       });
       results.push({
         index,
@@ -1782,6 +2130,9 @@ export async function submitSeatActionBatch(
 
       const command: Command = { actorId: seatId, expectedSeq: validated.expectedSeq, action: validated.action };
       const before = currentState;
+      const itemWarnings = command.action.type === 'EndTurn' && !options.force
+        ? computeEndTurnWarnings(before, seatId, commands)
+        : [];
       const stepResult = step(before, command, content);
       if (!stepResult.ok) {
         if (stepResult.reason === 'invalid-command') {
@@ -1791,9 +2142,17 @@ export async function submitSeatActionBatch(
             break;
           }
         }
-        recordReject(i, rawAction, reasonText, suppliedSeq, stepResult.reason);
+        let rejectedCitySite: { q: number; r: number } | undefined;
+        if (stepResult.reason === 'invalid-city-site' && command.action.type === 'FoundCity') {
+          const unit = before.units[command.action.unitId];
+          if (unit && unit.ownerId === seatId && isMapUnit(unit)) {
+            rejectedCitySite = { ...unit.position };
+          }
+        }
+        recordReject(i, rawAction, reasonText, suppliedSeq, stepResult.reason, undefined, rejectedCitySite ? { rejectedCitySite } : undefined);
         break;
       }
+      if (itemWarnings.length) warnings.push(...itemWarnings);
 
       currentState = stepResult.state;
       commands.push(command);
@@ -1879,14 +2238,7 @@ export async function submitSeatActionBatch(
     let statePacket: AgentStatePacket | undefined;
     if (options.includeState) {
       const view = observe(currentState, seatId, content);
-      const rawEvents = await readJsonLines<StoredSeatEvent>(path.join(dir, EVENTS_DIR, `seat-${seatId}.jsonl`));
-      statePacket = buildAgentStatePacket(
-        view,
-        meta,
-        rawEvents.slice(-15).map(item => `[R${item.round}] ${item.text}`),
-        content,
-        { compact: options.compact },
-      );
+      statePacket = await buildSeatPacketForView(dir, view, meta, content, { compact: options.compact });
     }
 
     const skipped = failedIndex === null ? 0 : items.length - failedIndex - 1;
@@ -1902,6 +2254,7 @@ export async function submitSeatActionBatch(
       activePlayerId: currentState.activePlayerId,
       status: meta.status,
       aiStepsRun,
+      ...(warnings.length ? { warnings } : {}),
       results,
       ...(statePacket ? { state: statePacket } : {}),
     };

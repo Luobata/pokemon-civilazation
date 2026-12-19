@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isLeaderId, LEADER_IDS } from '../../src/content/leaders.ts';
 import type { LeaderId } from '../../src/content/leaders.ts';
+import { stableSeed } from '../../src/content/stable-seed.ts';
 import { STARTER_IDS } from '../../src/content/units.ts';
 import type { StarterId } from '../../src/content/units.ts';
 import type { AiPersonality } from '../../src/core/model.ts';
@@ -43,29 +44,44 @@ export function loadAllStyles(): Record<ArenaStyleId, ArenaStyleConfig> {
  * Examples:
  * - "agent:conquest,agent:science"
  * - "agent:faith:joy:bulbasaur,ai:aggressive:lance,ai:expansion"
+ *
+ * S12: When `leaderId` (or `starterId`) is omitted, defaults are chosen solely from
+ * `(seed, seatId)` independent of `style` so opponents cannot infer a seat's style from its public leader.
  */
-export function parseSeatSpecs(specText: string): SeatSpec[] {
+export function parseSeatSpecs(specText: string, options: { seed?: number } = {}): SeatSpec[] {
   const items = specText.split(',').map(part => part.trim()).filter(Boolean);
   if (items.length < 2 || items.length > 4) {
     throw new Error(`Expected 2–4 seats in --seats, got ${items.length} ("${specText}").`);
   }
   const usedLeaders = new Set<LeaderId>();
-  const pickUnusedLeader = (preferred: readonly LeaderId[], fallbackIndex: number): LeaderId => {
-    for (const candidate of preferred) {
-      if (!usedLeaders.has(candidate)) {
-        usedLeaders.add(candidate);
-        return candidate;
-      }
-    }
+  const pickUnusedLeader = (offset: number): LeaderId => {
     for (let i = 0; i < LEADER_IDS.length; i++) {
-      const candidate = LEADER_IDS[(fallbackIndex + i) % LEADER_IDS.length];
+      const candidate = LEADER_IDS[(offset + i) % LEADER_IDS.length]!;
       if (!usedLeaders.has(candidate)) {
         usedLeaders.add(candidate);
         return candidate;
       }
     }
-    return LEADER_IDS[fallbackIndex % LEADER_IDS.length];
+    return LEADER_IDS[offset % LEADER_IDS.length]!;
   };
+  const leaderOffsetFor = (seatId: number): number => (
+    options.seed !== undefined
+      ? Math.abs(stableSeed(options.seed, seatId, 'arena-leader')) % LEADER_IDS.length
+      : seatId
+  );
+  const starterFor = (seatId: number): StarterId => (
+    STARTER_IDS[(
+      options.seed !== undefined
+        ? Math.abs(stableSeed(options.seed, seatId, 'arena-starter'))
+        : seatId
+    ) % STARTER_IDS.length]!
+  );
+
+  // Reserve explicitly specified leaders first so auto-assigned earlier seats never collide with later explicit picks.
+  for (const raw of items) {
+    const explicitLeader = raw.split(':')[2]?.trim();
+    if (explicitLeader && isLeaderId(explicitLeader)) usedLeaders.add(explicitLeader);
+  }
 
   return items.map((raw, seatId): SeatSpec => {
     const parts = raw.split(':').map(part => part.trim());
@@ -79,7 +95,6 @@ export function parseSeatSpecs(specText: string): SeatSpec[] {
         }
         style = styleRaw;
       }
-      const styleCfg = style ? loadStyle(style) : null;
       let leaderId: LeaderId;
       if (parts[2]) {
         if (!isLeaderId(parts[2])) {
@@ -88,7 +103,7 @@ export function parseSeatSpecs(specText: string): SeatSpec[] {
         leaderId = parts[2];
         usedLeaders.add(leaderId);
       } else {
-        leaderId = pickUnusedLeader(styleCfg?.recommendedLeaders ?? [], seatId);
+        leaderId = pickUnusedLeader(leaderOffsetFor(seatId));
       }
       let starterId: StarterId;
       if (parts[3]) {
@@ -97,7 +112,7 @@ export function parseSeatSpecs(specText: string): SeatSpec[] {
         }
         starterId = parts[3] as StarterId;
       } else {
-        starterId = styleCfg?.recommendedStarters[0] ?? STARTER_IDS[seatId % STARTER_IDS.length];
+        starterId = starterFor(seatId);
       }
       const name = `Agent-${seatId}`;
       return { seatId, controller: 'agent', name, style, leaderId, starterId };
@@ -116,7 +131,7 @@ export function parseSeatSpecs(specText: string): SeatSpec[] {
         leaderId = parts[2];
         usedLeaders.add(leaderId);
       } else {
-        leaderId = pickUnusedLeader([], seatId);
+        leaderId = pickUnusedLeader(leaderOffsetFor(seatId));
       }
       return { seatId, controller: 'ai', name: `AI-${seatId}`, style: null, personality, leaderId };
     }

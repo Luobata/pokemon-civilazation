@@ -251,6 +251,7 @@ export class ArenaHttpController {
           reason?: string;
           includeState?: boolean;
           compact?: boolean;
+          force?: boolean;
         };
         if (typeof body.expectedSeq !== 'number' || !Number.isSafeInteger(body.expectedSeq) || body.expectedSeq < 0) {
           sendJson(res, 400, {
@@ -268,6 +269,7 @@ export class ArenaHttpController {
             token: auth.token,
             includeState: body.includeState,
             compact: Boolean(body.compact),
+            force: Boolean(body.force),
           });
           sendJson(res, result.ok ? 200 : 409, result);
           return;
@@ -278,6 +280,7 @@ export class ArenaHttpController {
           token: auth.token,
           includeState: body.includeState,
           compact: Boolean(body.compact),
+          force: Boolean(body.force),
         });
         sendJson(res, result.ok ? 200 : 409, result);
         return;

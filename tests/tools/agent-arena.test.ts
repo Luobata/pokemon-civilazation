@@ -3,15 +3,18 @@ import type { AddressInfo } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { deserializeSave } from '../../src/app/save.ts';
+import { deserializeSave, serializeSave } from '../../src/app/save.ts';
 import { isLeaderId } from '../../src/content/leaders.ts';
-import { contentFor, STARTER_IDS } from '../../src/content/units.ts';
+import { contentFor, STARTER_IDS, unitDefinition } from '../../src/content/units.ts';
+import { hexDistance, hexToIndex, indexToHex } from '../../src/core/hex.ts';
+import { isMapUnit } from '../../src/core/model.ts';
 import type { Command, PlayerView } from '../../src/core/model.ts';
 import { step } from '../../src/core/step.ts';
+import { observe } from '../../src/core/vision.ts';
 import { runBotLoop } from '../../tools/agent-arena/bot.ts';
 import { runCli } from '../../tools/agent-arena/cli.ts';
 import { createArenaHttpServer } from '../../tools/agent-arena/http-server.ts';
-import { buildLegalActions } from '../../tools/agent-arena/legal-actions.ts';
+import { buildLegalActions, isVisibleValidCitySite } from '../../tools/agent-arena/legal-actions.ts';
 import {
   ArenaError,
   createMatch,
@@ -98,17 +101,25 @@ describe('agent-arena styles and seat specs', () => {
     }
   });
 
-  test('parseSeatSpecs builds valid PvP, PvE, and mixed rosters and rejects invalid specs', () => {
-    const pvp = parseSeatSpecs('agent:conquest,agent:science');
-    expect(pvp).toHaveLength(2);
-    expect(pvp[0]).toMatchObject({ seatId: 0, name: 'Agent-0', controller: 'agent', style: 'conquest', leaderId: 'lance' });
-    expect(pvp[1]).toMatchObject({ seatId: 1, name: 'Agent-1', controller: 'agent', style: 'science', leaderId: 'oak' });
+  test('parseSeatSpecs builds valid PvP, PvE, and mixed rosters, decouples default leaders from style (S12), and rejects invalid specs', () => {
+    const pvpA = parseSeatSpecs('agent:conquest,agent:science', { seed: 42 });
+    const pvpB = parseSeatSpecs('agent:faith,agent:economy', { seed: 42 });
+    expect(pvpA).toHaveLength(2);
+    expect(pvpA[0]).toMatchObject({ seatId: 0, name: 'Agent-0', controller: 'agent', style: 'conquest' });
+    expect(pvpA[1]).toMatchObject({ seatId: 1, name: 'Agent-1', controller: 'agent', style: 'science' });
+    expect(pvpA[0]!.leaderId).not.toBe(pvpA[1]!.leaderId);
+    // S12: default leader & starter depend only on (seed, seatId), NEVER on style
+    expect(pvpA[0]!.leaderId).toBe(pvpB[0]!.leaderId);
+    expect(pvpA[1]!.leaderId).toBe(pvpB[1]!.leaderId);
+    expect(pvpA[0]!.controller === 'agent' && pvpB[0]!.controller === 'agent' && pvpA[0]!.starterId === pvpB[0]!.starterId).toBe(true);
+    expect(pvpA[1]!.controller === 'agent' && pvpB[1]!.controller === 'agent' && pvpA[1]!.starterId === pvpB[1]!.starterId).toBe(true);
 
-    const pve = parseSeatSpecs('agent:faith:joy:bulbasaur,ai:aggressive:lance,ai:expansion');
+    const pve = parseSeatSpecs('agent:faith:joy:bulbasaur,ai:aggressive:lance,ai:expansion', { seed: 42 });
     expect(pve).toHaveLength(3);
     expect(pve[0]).toMatchObject({ name: 'Agent-0', controller: 'agent', style: 'faith', leaderId: 'joy', starterId: 'bulbasaur' });
     expect(pve[1]).toMatchObject({ name: 'AI-1', controller: 'ai', personality: 'aggressive', leaderId: 'lance' });
     expect(pve[2]).toMatchObject({ name: 'AI-2', controller: 'ai', personality: 'expansion' });
+    expect(new Set(pve.map(s => s.leaderId)).size).toBe(3);
 
     expect(() => parseSeatSpecs('agent:conquest')).toThrow();
     expect(() => parseSeatSpecs('agent:unknown,ai:aggressive')).toThrow();
@@ -455,7 +466,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
       seatId: 1,
       name: 'Agent-1',
       controller: 'agent',
-      leaderId: 'oak',
+      leaderId: created.meta.seats[1]!.leaderId,
       eliminated: false,
     });
     expect('topActionTypes' in oppSeatEntry).toBe(false);
@@ -1015,6 +1026,17 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     expect(formatEventLine({ type: 'ContestHeld', playerId: 0, appeal: 12, public: true })).toContain('+12');
     expect(formatEventLine({ type: 'ContestSeasonEntered', public: true, playerId: 0, unitId: 7, speciesId: 'bulbasaur' })).toContain('华丽大赛季');
     expect(formatEventLine({ type: 'UnitRecovering', playerId: 0, unitId: 11, cityId: 1, roundsLeft: 2 })).toContain('休养');
+    expect(formatEventLine({ type: 'WorldNestStruck', playerId: 0, unitId: 56, nestId: 25, hpBefore: 52, hpAfter: 39, counterDamage: 8 })).toContain('造成 13 伤');
+    expect(formatEventLine({ type: 'WorldNestCleared', playerId: 0, nestId: 25, position: { q: 1, r: 1 }, goldReward: 24, satisfactionReward: 10 })).toContain('+24金');
+    expect(formatEventLine({ type: 'LeaderAbilityUsed', playerId: 0, leaderId: 'lance' })).toContain('领袖主动技');
+    expect(formatEventLine({ type: 'WorldOverlordOffered', playerId: 0, overlordId: 3, cityId: 1, currency: 'gold', bondBefore: 0, bondAfter: 20 })).toContain('霸主供奉');
+    expect(formatEventLine({ type: 'WorldPokedexUpdated', playerId: 0, speciesId: 'pikachu', observed: true, battled: true, captured: false })).toContain('图鉴更新');
+    expect(formatEventLine({ type: 'RivalAnnounced', playerId: 0, encounter: 1, round: 9, cityId: 1, tileIndex: 10 })).toContain('劲敌预告');
+    expect(formatEventLine({ type: 'RivalDeparted', playerId: 0, encounter: 1 })).toContain('劲敌离去');
+    expect(formatEventLine({ type: 'LegendWonderStarted', playerId: 0, builderId: 1, legendId: 'hooh', stage: 'started' })).toContain('传说奇观动工');
+    expect(formatEventLine({ type: 'CivilianFled', playerId: 0, unitId: 2, from: { q: 1, r: 1 }, to: { q: 2, r: 1 }, wildId: 9, wildSpeciesId: 'rattata' })).toContain('平民避险');
+    expect(formatEventLine({ type: 'OfferingMade', playerId: 0, cityId: 1, resource: 'gold', points: 6 })).toContain('圣所供奉');
+    expect(formatEventLine({ type: 'PhantomActivated', playerId: 0, phantomId: 'engineer', name: 'Engineer', cityId: 1, amount: 40 })).toContain('幻影发动');
   });
 
   test('Swarm Bug 2: legal-actions filters eliminated civs in atPeaceAll and surfaces blockedByEliminatedWar when core gate is still false', async () => {
@@ -1271,5 +1293,364 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
 
     // Full deterministic replay check passes across all batched actions
     expect((await verifyMatchReplay(dir)).commandSeq).toBe(7);
+  });
+
+  test('M4 fog side-channel regression: fogged sanctuaries, fogged embarked opponent units, and fogged cities return identical invalid-command across CLI, HTTP single, and HTTP batch', async () => {
+    const dir = path.join(workDir, 'm4-fog-oracle');
+    const created = await createMatch(dir, {
+      matchId: 'm4-oracle',
+      seed: 42,
+      seats: parseSeatSpecs('agent:conquest,agent:science', { seed: 42 }),
+      gameplayVersion: 29,
+      roundCap: 20,
+    });
+    const tok0 = created.tokens.seats[0]!;
+    const save = deserializeSave(await readFile(path.join(dir, 'save.json'), 'utf8'));
+    const state = save.state;
+    const content = contentFor(state.setup);
+    const view0Before = observe(state, 0, content);
+    const visibleSet0 = new Set(view0Before.visibleTileIds);
+
+    // 1. Place two fogged sanctuaries (one owned by seat 1, one unowned) & seat 0 has <80 gold
+    const foggedSanctuaries = state.expansion!.civilization.sanctuaries.filter(s => {
+      const idx = hexToIndex(s.position, state.map);
+      return idx !== null && !visibleSet0.has(idx);
+    });
+    expect(foggedSanctuaries.length).toBeGreaterThanOrEqual(2);
+    const ownedFogSite = foggedSanctuaries[0]!;
+    const unownedFogSite = foggedSanctuaries[1]!;
+    ownedFogSite.ownerId = 1;
+    unownedFogSite.ownerId = null;
+    state.players[0]!.gold = 10;
+
+    // 2. Place one fogged embarked opponent unit & one fogged land opponent unit
+    const fogOceanIdx = state.map.tiles.findIndex((biome, idx) => biome === 'ocean' && !visibleSet0.has(idx));
+    const fogLandIdx = state.map.tiles.findIndex((biome, idx) => biome === 'grassland' && !visibleSet0.has(idx));
+    expect(fogOceanIdx).toBeGreaterThanOrEqual(0);
+    expect(fogLandIdx).toBeGreaterThanOrEqual(0);
+    const seat1Units = Object.values(state.units).filter(u => u.ownerId === 1 && isMapUnit(u));
+    expect(seat1Units.length).toBeGreaterThanOrEqual(2);
+    const enemyEmbarkedUnit = seat1Units[0]!;
+    const enemyLandUnit = seat1Units[1]!;
+    enemyEmbarkedUnit.position = indexToHex(fogOceanIdx, state.map);
+    enemyLandUnit.position = indexToHex(fogLandIdx, state.map);
+
+    // 3. Give seat 0 an established faith with ample offering points, while seat 1 HQ is in fog
+    state.expansion!.faith!.faiths[0] = { founderId: 0, legend: 'lugia', tenets: ['missionaries', 'pilgrims'], foundedRound: 1 };
+    state.expansion!.civilization.players[0]!.offeringPoints = 50;
+    const fogEnemyCity = Object.values(state.cities).find(c => {
+      if (c.ownerId !== 1) return false;
+      const idx = hexToIndex(c.position, state.map);
+      return idx !== null && !visibleSet0.has(idx);
+    });
+    expect(fogEnemyCity).toBeDefined();
+
+    // Ensure seat 0 has a valid own map unit for EstablishSanctuary probes
+    const ownUnit0 = Object.values(state.units).find(u => u.ownerId === 0 && isMapUnit(u))!;
+    await writeFile(path.join(dir, 'save.json'), serializeSave(state, save.log), 'utf8');
+
+    const { server } = createArenaHttpServer({ rootDir: dir, singleMatchDir: true });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const assertAllPathsIdentical = async (actions: readonly unknown[], label: string) => {
+      // Path A: Local submitSeatAction (same code path as CLI `act`)
+      const localResults = [];
+      for (const action of actions) {
+        const res = await submitSeatAction(dir, 0, action, { token: tok0, expectedSeq: 0, reason: `local-${label}` });
+        expect(res.ok, `${label} local should fail`).toBe(false);
+        if (!res.ok) localResults.push({ code: res.code, reason: res.reason, hint: res.hint });
+      }
+      for (const r of localResults) {
+        expect(r, `${label} local parity`).toEqual(localResults[0]);
+        expect(r.code, `${label} local generic code`).toBe('invalid-command');
+      }
+
+      // Path B: HTTP single POST /act
+      const httpSingleResults = [];
+      for (const action of actions) {
+        const res = await fetch(`${base}/api/arena/matches/m4-oracle/act`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${tok0}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ expectedSeq: 0, action, reason: `http-single-${label}` }),
+        });
+        expect(res.status).toBe(409);
+        const body = await res.json() as { ok: boolean; code: string; reason: string; hint: string };
+        expect(body.ok).toBe(false);
+        httpSingleResults.push({ code: body.code, reason: body.reason, hint: body.hint });
+      }
+      for (const r of httpSingleResults) {
+        expect(r, `${label} http-single parity`).toEqual(localResults[0]);
+      }
+
+      // Path C: HTTP batch POST /act-batch
+      const httpBatchResults = [];
+      for (const action of actions) {
+        const res = await fetch(`${base}/api/arena/matches/m4-oracle/act-batch`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${tok0}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ expectedSeq: 0, actions: [{ action, reason: `http-batch-${label}` }] }),
+        });
+        expect(res.status).toBe(409);
+        const body = await res.json() as { ok: boolean; results: { code?: string; reason?: string; hint?: string }[] };
+        expect(body.ok).toBe(false);
+        const item = body.results[0]!;
+        httpBatchResults.push({ code: item.code, reason: item.reason, hint: item.hint });
+      }
+      for (const r of httpBatchResults) {
+        expect(r, `${label} http-batch parity`).toEqual(localResults[0]);
+      }
+    };
+
+    try {
+      // M4-1: Fogged owned sanctuary vs fogged unowned sanctuary vs non-existent sanctuary
+      await assertAllPathsIdentical([
+        { type: 'EstablishSanctuary', siteId: ownedFogSite.id, unitId: ownUnit0.id },
+        { type: 'EstablishSanctuary', siteId: unownedFogSite.id, unitId: ownUnit0.id },
+        { type: 'EstablishSanctuary', siteId: 'no-such-shrine', unitId: ownUnit0.id },
+      ], 'sanctuary');
+
+      // M4-2: Fogged embarked opponent unit vs fogged land opponent unit vs non-existent unit
+      await assertAllPathsIdentical([
+        { type: 'HarvestResource', unitId: enemyEmbarkedUnit.id, tileIndex: 0 },
+        { type: 'HarvestResource', unitId: enemyLandUnit.id, tileIndex: 0 },
+        { type: 'HarvestResource', unitId: 999999, tileIndex: 0 },
+      ], 'embarked-unit');
+
+      // M4-3: Fogged enemy city vs non-existent city on SpreadFaith
+      await assertAllPathsIdentical([
+        { type: 'SpreadFaith', cityId: fogEnemyCity!.id },
+        { type: 'SpreadFaith', cityId: 999999 },
+      ], 'spread-faith');
+
+      // CLI entry point smoke check for fogged sanctuary -> exit code 2 (non-crash)
+      expect(await runCli([
+        'act', '--match', dir, '--seat', '0', '--token', tok0, '--expected-seq', '0',
+        '--action', JSON.stringify({ type: 'EstablishSanctuary', siteId: ownedFogSite.id, unitId: ownUnit0.id }),
+        '--reason', 'cli-m4-probe',
+      ])).toBe(2);
+
+      // Positive control: own embarked unit on a VISIBLE tile still surfaces embarked-blocked
+      const visOceanIdx = view0Before.visibleTileIds.find(idx => state.map.tiles[idx] === 'ocean');
+      const ownLandUnit = Object.values(state.units).find(u => u.ownerId === 0 && isMapUnit(u) && u.kind === 'logistics');
+      if (visOceanIdx !== undefined && ownLandUnit) {
+        ownLandUnit.position = indexToHex(visOceanIdx, state.map);
+        await writeFile(path.join(dir, 'save.json'), serializeSave(state, save.log), 'utf8');
+        const ownEmbRes = await submitSeatAction(dir, 0, { type: 'ImproveTile', unitId: ownLandUnit.id, tileIndex: visOceanIdx, kind: 'berryFarm' }, {
+          token: tok0,
+          expectedSeq: 0,
+        });
+        expect(ownEmbRes).toMatchObject({ ok: false, code: 'embarked-blocked' });
+      }
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+    }
+  });
+
+  test('Eliminated seat briefing states elimination clearly without misleading wait/war notices', async () => {
+    const dir = path.join(workDir, 'eliminated-briefing');
+    const created = await createMatch(dir, {
+      seed: 42,
+      seats: parseSeatSpecs('agent:conquest,agent:science,agent:diplomacy', { seed: 42 }),
+      gameplayVersion: 29,
+      roundCap: 40,
+    });
+    const { view, meta } = await getSeatState(dir, 2, { token: created.tokens.seats[2] });
+    const save = deserializeSave(await readFile(path.join(dir, 'save.json'), 'utf8'));
+    const content = contentFor(save.state.setup);
+
+    const elimView: PlayerView = {
+      ...view,
+      activePlayerId: 0,
+      economy: {
+        ...view.economy,
+        player: { ...view.economy.player, eliminated: true },
+      },
+      civilizations: view.civilizations.map(c => c.id === 2 ? { ...c, eliminated: true } : c),
+      diplomacy: view.diplomacy.map(p => (p.a === 0 && p.b === 2) || (p.a === 2 && p.b === 0) ? { ...p, status: 'war' as const } : p),
+    };
+    const pkt = buildAgentStatePacket(elimView, meta, [], content, { eliminatedRound: 32 });
+    expect(pkt.self.eliminated).toBe(true);
+    expect(pkt.match.isYourTurn).toBe(false);
+    expect(pkt.legalActions).toBeNull();
+    expect(pkt.briefing[0]).toContain('你已出局（第 32 轮）');
+    expect(pkt.briefing.join('\n')).not.toContain('等待座位');
+    expect(pkt.briefing.join('\n')).not.toContain('交战中');
+  });
+
+  test('end-turn emits non-blocking warnings for zero-action turns or idle cities and honors --force', async () => {
+    const dir = path.join(workDir, 'end-turn-warnings');
+    const created = await createMatch(dir, {
+      matchId: 'end-turn-warn',
+      seed: 42,
+      seats: parseSeatSpecs('agent:conquest,agent:science', { seed: 42 }),
+      gameplayVersion: 29,
+      roundCap: 20,
+    });
+    const tok0 = created.tokens.seats[0]!;
+    const tok1 = created.tokens.seats[1]!;
+
+    // 1. Seat 0 ends turn immediately with 0 actions and idle HQ -> succeeds with BOTH warnings
+    const warnRes = await submitSeatAction(dir, 0, { type: 'EndTurn' }, { token: tok0, expectedSeq: 0, reason: '空过测试' });
+    expect(warnRes.ok).toBe(true);
+    if (warnRes.ok) {
+      expect(warnRes.warnings?.some(w => w.includes('未提交任何非 EndTurn 动作'))).toBe(true);
+      expect(warnRes.warnings?.some(w => w.includes('空闲城市'))).toBe(true);
+    }
+
+    // 2. Seat 1 sets research & city queue, then ends turn -> succeeds with NO warnings
+    const { packet: p1 } = await getSeatState(dir, 1, { token: tok1 });
+    const prod1 = p1.legalActions!.cities[0]!.productionOptions[0]!.sampleAction;
+    await submitSeatAction(dir, 1, { type: 'SetResearch', techId: 'domestication' }, { token: tok1, expectedSeq: 1 });
+    await submitSeatAction(dir, 1, prod1, { token: tok1, expectedSeq: 2 });
+    const cleanRes = await submitSeatAction(dir, 1, { type: 'EndTurn' }, { token: tok1, expectedSeq: 3 });
+    expect(cleanRes.ok).toBe(true);
+    if (cleanRes.ok) expect(cleanRes.warnings).toBeUndefined();
+
+    // 3. Seat 0 ends turn with force: true (despite zero actions & idle city) -> NO warnings
+    const forcedRes = await submitSeatAction(dir, 0, { type: 'EndTurn' }, { token: tok0, expectedSeq: 4, force: true });
+    expect(forcedRes.ok).toBe(true);
+    if (forcedRes.ok) expect(forcedRes.warnings).toBeUndefined();
+
+    // 4. HTTP POST /act with force: true suppresses warnings on zero-action turn
+    const { server } = createArenaHttpServer({ rootDir: dir, singleMatchDir: true });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const httpForced = await fetch(`${base}/api/arena/matches/end-turn-warn/act`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tok1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedSeq: 5, action: { type: 'EndTurn' }, force: true, reason: 'http-force' }),
+      });
+      expect(httpForced.status).toBe(200);
+      const body = await httpForced.json() as { ok: boolean; warnings?: string[] };
+      expect(body.ok).toBe(true);
+      expect(body.warnings).toBeUndefined();
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+    }
+  });
+
+  test('FoundCity recommendations require full 3-hex explored radius (no fog enemy-city probe), match polar/feature rules, and exclude rejected sites immediately', async () => {
+    const dir = path.join(workDir, 'city-site-consistency');
+    const created = await createMatch(dir, {
+      seed: 42,
+      seats: parseSeatSpecs('agent:conquest,agent:science', { seed: 42 }),
+      gameplayVersion: 29,
+      roundCap: 20,
+    });
+    const tok0 = created.tokens.seats[0]!;
+    const save = deserializeSave(await readFile(path.join(dir, 'save.json'), 'utf8'));
+    const state = save.state;
+    const settler = Object.values(state.units).find(u => u.ownerId === 0 && isMapUnit(u) && u.kind === 'logistics' && u.role === 'settler')!;
+    const hq0 = Object.values(state.cities).find(c => c.ownerId === 0)!;
+    const hq1 = Object.values(state.cities).find(c => c.ownerId === 1)!;
+
+    // Pick a flat candidate land tile >=4 from hq0 and ==3 from hq1 (not polar ice, not hill so settler vision=2 leaves hq1 hidden, not gym/peak/landmark)
+    let candidateIdx = -1;
+    for (let i = 0; i < state.map.tiles.length; i++) {
+      const row = Math.floor(i / state.map.width);
+      if (row === 0 || row === state.map.height - 1) continue;
+      if (state.map.tiles[i] !== 'grassland') continue;
+      const pos = indexToHex(i, state.map);
+      if (hexDistance(pos, hq0.position, state.map) >= 4 && hexDistance(pos, hq1.position, state.map) === 3) {
+        if ((state.expansion?.gymCircuit?.gyms ?? []).some(g => g.tileIndex === i)) continue;
+        if (state.map.features?.hills.includes(i) || state.map.features?.peaks.includes(i) || state.map.features?.landmarks.some(l => l.tileIndex === i)) continue;
+        candidateIdx = i;
+        break;
+      }
+    }
+    expect(candidateIdx).toBeGreaterThanOrEqual(0);
+    const candidatePos = indexToHex(candidateIdx, state.map);
+
+    // Part A: When ring-3 tile (hq1) is UNEXPLORED, isVisibleValidCitySite MUST be false regardless of whether hq1 is there!
+    const { view: baseView } = await getSeatState(dir, 0, { token: tok0 });
+    const partialTiles = [...baseView.map.tiles];
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dq = Math.max(-2, -dr - 2); dq <= Math.min(2, -dr + 2); dq++) {
+        const ni = hexToIndex({ q: candidatePos.q + dq, r: candidatePos.r + dr }, baseView.map);
+        if (ni !== null) partialTiles[ni] = state.map.tiles[ni]!;
+      }
+    }
+    const hq1Idx = hexToIndex(hq1.position, baseView.map)!;
+    partialTiles[hq1Idx] = null; // ring-3 fog
+    const ring3FogView: PlayerView = { ...baseView, map: { ...baseView.map, tiles: partialTiles } };
+    expect(isVisibleValidCitySite(ring3FogView, candidatePos)).toBe(false);
+
+    // Part B: Polar ice row (row 0) is rejected by isVisibleValidCitySite just like core workableFeature
+    const polarPos = indexToHex(0, baseView.map);
+    const allGrassTiles = baseView.map.tiles.map(() => 'grassland' as const);
+    const allExploredView: PlayerView = {
+      ...baseView,
+      cities: [],
+      knowledge: { ...baseView.knowledge, lastKnownCities: {} },
+      map: { ...baseView.map, tiles: allGrassTiles },
+    };
+    expect(isVisibleValidCitySite(allExploredView, polarPos)).toBe(false);
+
+    // Part C: Move settler to candidatePos and mark all ring-3 tiles as previously explored (simulating an enemy city founded later in fog!)
+    settler.position = { ...candidatePos };
+    const knowledge0 = state.knowledge[0]!;
+    for (let dr = -3; dr <= 3; dr++) {
+      for (let dq = Math.max(-3, -dr - 3); dq <= Math.min(3, -dr + 3); dq++) {
+        const ni = hexToIndex({ q: candidatePos.q + dq, r: candidatePos.r + dr }, state.map);
+        if (ni === null) continue;
+        if (!knowledge0.exploredTileIds.includes(ni)) knowledge0.exploredTileIds.push(ni);
+        knowledge0.rememberedTiles[ni] = { biomeId: state.map.tiles[ni]!, territoryOwnerIds: [] };
+      }
+    }
+    // Keep hq1 outside seat 0's remembered cities (fogged-since-explored)
+    delete knowledge0.lastKnownCities[hq1.id];
+    await writeFile(path.join(dir, 'save.json'), serializeSave(state, save.log), 'utf8');
+
+    // Before attempting FoundCity: strictly from PlayerView, candidatePos is recommended (never peeks at hidden hq1!)
+    const { packet: beforePkt } = await getSeatState(dir, 0, { token: tok0 });
+    expect(beforePkt.legalActions?.units.find(u => u.unitId === settler.id)?.foundCity).not.toBeNull();
+    expect(beforePkt.pointsOfInterest.goodCitySites.some(s => s.pos.q === candidatePos.q && s.pos.r === candidatePos.r)).toBe(true);
+
+    // Attempt FoundCity -> core returns invalid-city-site; hint stays neutral (no fog enemy-city leakage text)
+    const foundRes = await submitSeatAction(dir, 0, { type: 'FoundCity', unitId: settler.id }, { token: tok0, expectedSeq: 0, reason: '建城校验' });
+    expect(foundRes).toMatchObject({ ok: false, code: 'invalid-city-site' });
+    if (!foundRes.ok) expect(foundRes.hint).not.toContain('迷雾');
+
+    // Immediately after rejection: candidatePos MUST be excluded from foundCity, move citySite flag, and goodCitySites!
+    const { packet: afterPkt } = await getSeatState(dir, 0, { token: tok0 });
+    expect(afterPkt.legalActions?.units.find(u => u.unitId === settler.id)?.foundCity ?? null).toBeNull();
+    expect(afterPkt.pointsOfInterest.goodCitySites.some(s => s.pos.q === candidatePos.q && s.pos.r === candidatePos.r)).toBe(false);
+  });
+
+  test('S9: goldBreakdown.upkeep includes upkeep of units completing training at end of this round', async () => {
+    const dir = path.join(workDir, 's9-completing-upkeep');
+    const created = await createMatch(dir, {
+      seed: 42,
+      seats: parseSeatSpecs('agent:economy,agent:science', { seed: 42 }),
+      gameplayVersion: 29,
+      roundCap: 20,
+    });
+    const tok0 = created.tokens.seats[0]!;
+    const { view, meta } = await getSeatState(dir, 0, { token: tok0 });
+    const save = deserializeSave(await readFile(path.join(dir, 'save.json'), 'utf8'));
+    const content = contentFor(save.state.setup);
+
+    const basePkt = buildAgentStatePacket(view, meta, [], content);
+    const city0 = view.economy.cities[0]!;
+    const expectedNewUpkeep = unitDefinition({ kind: 'pokemon', speciesId: 'rattata' }, content).upkeep;
+    expect(expectedNewUpkeep).toBeGreaterThan(0);
+
+    // Put a nearly-finished Rattata in City 0's queue so progress + production >= cost this round
+    const completingView: PlayerView = {
+      ...view,
+      economy: {
+        ...view.economy,
+        cities: [{
+          ...city0,
+          queue: [{ id: 999, progress: 999, item: { kind: 'pokemon', defId: 'rattata' } }],
+        }, ...view.economy.cities.slice(1)],
+      },
+    };
+    const nextPkt = buildAgentStatePacket(completingView, meta, [], content);
+    expect(nextPkt.self.goldBreakdown.completingUpkeep).toBe(expectedNewUpkeep);
+    expect(nextPkt.self.goldBreakdown.upkeep).toBe(basePkt.self.goldBreakdown.upkeep + expectedNewUpkeep);
+    expect(nextPkt.self.goldBreakdown.netPerRound).toBe(nextPkt.self.goldBreakdown.income - nextPkt.self.goldBreakdown.upkeep);
   });
 });

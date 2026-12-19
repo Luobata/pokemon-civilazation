@@ -131,7 +131,7 @@ function usage(): string {
     '  map       (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>)',
     '  act       (--match <dir> --seat <id> --token <seatToken> [--expected-seq <n>] | --url <http://...> --match-id <id> --token <seatToken> --expected-seq <n>)',
     '            (--action <json> | --action-file <path> | --actions <json-array> | --actions-file <path|->) [--reason <text>] [--with-state] [--compact]',
-    '  end-turn  (--match <dir> --seat <id> --token <seatToken> [--expected-seq <n>] | --url <http://...> --match-id <id> --token <seatToken> --expected-seq <n>) [--reason <text>] [--with-state] [--compact]',
+    '  end-turn  (--match <dir> --seat <id> --token <seatToken> [--expected-seq <n>] | --url <http://...> --match-id <id> --token <seatToken> --expected-seq <n>) [--reason <text>] [--force] [--with-state] [--compact]',
     '  wait      (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>) [--timeout <sec>] [--no-state] [--compact]',
     '  status    (--match <dir> [--token <adminOrSeatToken>] [--seat <id>] | --url <http://...> --match-id <id> [--token <adminOrSeatToken>])',
     '  summary   (--match <dir> [--token <adminOrSeatToken>] [--seat <id>] | --url <http://...> --match-id <id> [--token <adminOrSeatToken>])',
@@ -189,8 +189,8 @@ export async function runCli(argv: string[]): Promise<number> {
 
     if (command === 'create') {
       const dir = path.resolve(requireStr(flags, 'dir'));
-      const seats = parseSeatSpecs(requireStr(flags, 'seats'));
       const seed = intFlag(flags, 'seed') ?? 42;
+      const seats = parseSeatSpecs(requireStr(flags, 'seats'), { seed });
       const presetName = strFlag(flags, 'map');
       const preset = presetName ? MAP_PRESETS[presetName] : undefined;
       if (presetName && !preset) throw new Error(`Unknown --map "${presetName}". Valid: ${Object.keys(MAP_PRESETS).join(', ')}.`);
@@ -269,6 +269,7 @@ export async function runCli(argv: string[]): Promise<number> {
       const reason = strFlag(flags, 'reason') ?? '';
       const expectedSeq = intFlag(flags, 'expected-seq');
       const includeState = Boolean(flags['with-state']);
+      const force = Boolean(flags.force);
       const actionsFile = strFlag(flags, 'actions-file');
       const actionsInline = strFlag(flags, 'actions');
       const isBatch = command === 'act-batch' || actionsFile !== undefined || actionsInline !== undefined;
@@ -303,6 +304,7 @@ export async function runCli(argv: string[]): Promise<number> {
               ...(expectedSeq === undefined ? {} : { expectedSeq }),
               includeState,
               compact,
+              ...(force ? { force: true } : {}),
             },
           });
           printJson(res.data, compact);
@@ -316,6 +318,7 @@ export async function runCli(argv: string[]): Promise<number> {
           token,
           includeState,
           compact,
+          force,
         });
         printJson(result, compact);
         return result.ok ? 0 : 2;
@@ -344,14 +347,21 @@ export async function runCli(argv: string[]): Promise<number> {
         const res = await httpRequestJson(url, `/api/arena/matches/${encodeURIComponent(matchId)}/act`, {
           method: 'POST',
           token: requireStr(flags, 'token'),
-          body: { action: rawAction, reason, ...(expectedSeq === undefined ? {} : { expectedSeq }), includeState, compact },
+          body: {
+            action: rawAction,
+            reason,
+            ...(expectedSeq === undefined ? {} : { expectedSeq }),
+            includeState,
+            compact,
+            ...(force ? { force: true } : {}),
+          },
         });
         printJson(res.data, compact);
         return res.data.ok === true ? 0 : 2;
       }
       if (!matchDir) throw new Error('Specify --match <dir> or --url <http://...>.');
       const seatId = requireInt(flags, 'seat');
-      const result = await submitSeatAction(matchDir, seatId, rawAction, { expectedSeq, reason, token, includeState, compact });
+      const result = await submitSeatAction(matchDir, seatId, rawAction, { expectedSeq, reason, token, includeState, compact, force });
       printJson(result, compact);
       return result.ok ? 0 : 2;
     }

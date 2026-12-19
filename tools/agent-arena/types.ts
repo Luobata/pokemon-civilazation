@@ -119,6 +119,7 @@ export type DecisionLogEntry = {
   errorCode: string | null;
   errorMessage: string | null;
   events: string[];
+  rejectedCitySite?: Hex;
 };
 
 export type TimelineSeatSnapshot = {
@@ -323,13 +324,14 @@ export type AgentStatePacket = {
   self: {
     seatId: number;
     name: string;
+    eliminated: boolean;
     style: ArenaStyleId | null;
     leaderId: LeaderId | null;
     leaderName: string | null;
     leaderAbility: string | null;
     starterId: StarterId;
     gold: number;
-    goldBreakdown: { income: number; upkeep: number; netPerRound: number };
+    goldBreakdown: { income: number; upkeep: number; netPerRound: number; completingUpkeep?: number };
     satisfaction: number | null;
     offeringPoints: number | null;
     lifetimeOfferings: number | null;
@@ -504,6 +506,7 @@ export type ActResult =
       status: ArenaMatchStatus;
       events: string[];
       aiStepsRun: number;
+      warnings?: string[];
       state?: AgentStatePacket;
     }
   | {
@@ -547,6 +550,7 @@ export type BatchActResult = {
   activePlayerId: number;
   status: ArenaMatchStatus;
   aiStepsRun: number;
+  warnings?: string[];
   results: BatchActItemResult[];
   state?: AgentStatePacket;
 };

@@ -1,5 +1,7 @@
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
 import { eraState } from '../../src/content/eras.ts';
+import { ESSENCE_RULES, TYPE_ESSENCE } from '../../src/content/essences.ts';
+import type { EssenceId } from '../../src/content/essences.ts';
 import { LEADERS } from '../../src/content/leaders.ts';
 import { victoryTargets } from '../../src/content/opening.ts';
 import { CHARTERS } from '../../src/content/policies.ts';
@@ -24,8 +26,8 @@ import { onTechTree, treeGateOpen } from '../../src/core/tech-tree.ts';
 import { isEmbarked } from '../../src/core/terrain.ts';
 import { maxUnitHp } from '../../src/core/unit.ts';
 import { isExhausted } from '../../src/core/wild-encounters.ts';
-import { isCitySite, knownCities } from '../../src/ai/query.ts';
-import { buildLegalActions, summarizeTechEffect } from './legal-actions.ts';
+import { knownCities } from '../../src/ai/query.ts';
+import { buildLegalActions, isVisibleValidCitySite, summarizeTechEffect } from './legal-actions.ts';
 import type { AgentStatePacket, LegalCityActions, MatchMeta } from './types.ts';
 
 function estimateSelfScore(view: PlayerView, content: Content): number {
@@ -50,7 +52,7 @@ export function buildAgentStatePacket(
   meta: MatchMeta,
   recentEvents: readonly string[] = [],
   content: Content = contentForView(view),
-  options: { compact?: boolean } = {},
+  options: { compact?: boolean; rejectedCitySites?: ReadonlySet<string>; eliminatedRound?: number | null } = {},
 ): AgentStatePacket {
   const player = view.economy.player;
   const seatMeta = meta.seats.find(s => s.seatId === view.playerId);
@@ -63,7 +65,44 @@ export function buildAgentStatePacket(
   const totalResearchPerRound = ownCities.reduce((sum, c) => sum + c.yields.research, 0);
   const activeOwnCities = ownCities.filter(c => c.capturedAtRound !== view.round);
   const goldIncome = activeOwnCities.reduce((sum, c) => sum + c.yields.gold, 0);
-  const grossUpkeep = [...ownUnits, ...view.recoveringUnits].reduce((sum, u) => sum + unitDefinition(u, content).upkeep, 0);
+
+  const costOf = (item: ProductionItem) => item.kind === 'legend'
+    ? viewLegendCost(view, item.defId, content)
+    : productionCost(item, content, policy.trainingDiscountPercent, leaderEffects(player.leaderId).settlerDiscountPercent, projectsDone);
+
+  // S9: Core resolveEconomy deploys finishing units in Stage 2 BEFORE charging gold upkeep in Stage 3.
+  // Mirror city-id order + hall production diversion + essence training boost so upkeep prediction matches GoldSettled.
+  let completingUnitsUpkeep = 0;
+  const simEssenceStock: Record<EssenceId, number> | null = exp?.essences ? { ...exp.essences.stock } : null;
+  for (const city of activeOwnCities) {
+    const head = city.queue[0];
+    if (!head) continue;
+    const hallShare = exp?.contests?.own.building[city.id] !== undefined
+      ? Math.max(1, Math.floor(city.yields.production / 2))
+      : 0;
+    const baseProd = Math.max(0, city.yields.production - hallShare);
+    let essenceBonus = 0;
+    if (simEssenceStock && head.item.kind === 'pokemon') {
+      const species = content.species[head.item.defId];
+      const ess = TYPE_ESSENCE[species.typeId];
+      if ((simEssenceStock[ess] ?? 0) >= ESSENCE_RULES.trainingSpend) {
+        simEssenceStock[ess] -= ESSENCE_RULES.trainingSpend;
+        const hasMatchingGym = exp?.essences?.gyms.some(g => g.cityId === city.id && g.essence === ess);
+        essenceBonus = hasMatchingGym ? ESSENCE_RULES.gymTrainingBoost : ESSENCE_RULES.trainingBoost;
+      }
+    }
+    const cost = costOf(head.item);
+    if (head.progress + baseProd + essenceBonus >= cost) {
+      if (head.item.kind === 'pokemon') {
+        completingUnitsUpkeep += unitDefinition({ kind: 'pokemon', speciesId: head.item.defId }, content).upkeep;
+      } else if (head.item.kind === 'logistics') {
+        completingUnitsUpkeep += unitDefinition({ kind: 'logistics', role: head.item.defId }, content).upkeep;
+      }
+    }
+  }
+
+  const existingUnitsUpkeep = [...ownUnits, ...view.recoveringUnits].reduce((sum, u) => sum + unitDefinition(u, content).upkeep, 0);
+  const grossUpkeep = existingUnitsUpkeep + completingUnitsUpkeep;
   const unitUpkeep = Math.max(0, grossUpkeep - policy.upkeepReduction * activeOwnCities.length);
   const netGoldPerRound = goldIncome - unitUpkeep;
 
@@ -85,10 +124,6 @@ export function buildAgentStatePacket(
         effect: summarizeTechEffect(id, content),
       };
     });
-
-  const costOf = (item: ProductionItem) => item.kind === 'legend'
-    ? viewLegendCost(view, item.defId, content)
-    : productionCost(item, content, policy.trainingDiscountPercent, leaderEffects(player.leaderId).settlerDiscountPercent, projectsDone);
 
   const ownCitiesCompact = ownCities.map(city => {
     const buildingHallProgress = exp?.contests?.own.building[city.id];
@@ -244,7 +279,7 @@ export function buildAgentStatePacket(
     if (unexploredNeighbors > 0 && biome !== 'ocean') {
       frontiers.push({ pos, tileIndex, biome, unexploredNeighbors });
     }
-    if (biome !== 'ocean' && isCitySite(view, pos, content)) {
+    if (biome !== 'ocean' && isVisibleValidCitySite(view, pos, options.rejectedCitySites)) {
       const distSettler = ownSettlers.length
         ? Math.min(...ownSettlers.map(s => hexDistance(s.position, pos, view.map)))
         : null;
@@ -310,60 +345,71 @@ export function buildAgentStatePacket(
   const blockedByEliminatedWar = Boolean(exp?.civilization && atPeaceAlive && !exp.civilization.planning.atPeaceWithAll);
   const pol = exp?.policies;
 
-  const isYourTurn = meta.status === 'running' && !view.outcome && !meta.settlement && view.activePlayerId === view.playerId;
-  const legalActions = isYourTurn ? buildLegalActions(view, content) : null;
+  const isYourTurn = meta.status === 'running' && !view.outcome && !meta.settlement && !player.eliminated && view.activePlayerId === view.playerId;
+  const legalActions = isYourTurn ? buildLegalActions(view, content, { rejectedCitySites: options.rejectedCitySites }) : null;
 
   // Build concise Chinese briefing
   const briefing: string[] = [];
-  briefing.push(`第 ${view.round}/${meta.roundCap} 轮（核心上限 ${meta.roundLimit} 轮，v${meta.gameplayVersion}），序列 ${view.commandSeq}，${isYourTurn ? '轮到你行动' : meta.status === 'finished' ? '对局已结束' : meta.status === 'paused' ? '对局已暂停' : `等待座位 ${view.activePlayerId}`}`);
-  briefing.push(`概览：金币 ${player.gold}（净 ${netGoldPerRound >= 0 ? '+' : ''}${netGoldPerRound}/轮，收 ${goldIncome}/维 ${unitUpkeep}）· 城市 ${ownCities.length}（总人口 ${ownCities.reduce((s, c) => s + c.population, 0)}）· 单位 ${ownUnits.length}（可行动 ${ownUnits.filter(u => u.actionLeft).length}）· 科技 ${player.research.unlockedIds.length}/30（${era.current.name}）· 估分 ${estimateSelfScore(view, content)}`);
-  if (player.gold + netGoldPerRound < 0) {
-    briefing.push(`赤字预警：当前金币 ${player.gold} 加上本轮净收入 ${netGoldPerRound} 将跌破 0，换轮结算会自动解散高维护费单位！`);
-  }
-  if (legalActions?.urgent.length) {
-    briefing.push(`紧急待办（${legalActions.urgent.length} 项）：${legalActions.urgent.slice(0, 3).map(u => u.label).join('；')}`);
-  }
-  if (!player.research.techId && availableTechs.length) {
-    briefing.push(`待选研究：当前无研究项目，可选 ${availableTechs.slice(0, 4).map(t => `${t.name}(${t.id})`).join('、')}`);
-  }
-  if (pol && !pol.charterId && legalActions?.governance.charters.length) {
-    briefing.push(`待选规章：当前无推进规章，可选 ${legalActions.governance.charters.slice(0, 3).map(c => c.label).join('；')}`);
-  }
-  if (pol && pol.freeSwap && pol.slotted.length < (pol.slots.military + pol.slots.economic + pol.slots.wild)
-    && pol.unlockedPolicies.length > pol.slotted.length) {
-    briefing.push(`空闲政策槽：当前已装 ${pol.slotted.length}/${pol.slots.military + pol.slots.economic + pol.slots.wild} 槽且可免费调整方针`);
-  }
-  const idleCities = ownCities.filter(c => c.queue.length === 0);
-  if (idleCities.length) {
-    briefing.push(`空闲城市（需排产）：${idleCities.map(c => `#${c.id}`).join('、')}`);
-  }
-  const buildingHalls = ownCitiesCompact.filter(c => c.contestHall?.status === 'building');
-  if (buildingHalls.length) {
-    briefing.push(`华丽大赛馆建设中（分流 50% 产能）：${buildingHalls.map(c => {
-      const h = c.contestHall as { status: 'building'; progress: number; cost: number; prodDivertedPerRound: number; turnsLeft: number };
-      return `城#${c.id} ${h.progress}/${h.cost}(-${h.prodDivertedPerRound}产/轮, 约${h.turnsLeft}轮)`;
-    }).join('；')}`);
-  }
-  const lowBondCities = ownCitiesCompact.filter(c => !c.isHq && c.bond !== null && (c.bond < 50 || (c.bondTrend !== null && c.bondTrend < 0)));
-  if (lowBondCities.length) {
-    briefing.push(`羁绊预警：${lowBondCities.map(c => `城#${c.id} 羁绊 ${c.bond}(${c.bondTrend! >= 0 ? '+' : ''}${c.bondTrend}/轮)`).join('；')}`);
-  }
-  const wars = diplomacy.filter(d => !d.eliminated && d.status === 'war');
-  if (wars.length) {
-    briefing.push(`交战中：${wars.map(w => `文明 ${w.targetPlayerId}(${w.leaderName ?? '无领袖'})`).join('、')}`);
-  }
-  if (blockedByEliminatedWar) {
-    briefing.push('联盟大会提示：已与全部存活文明和平，但已淘汰文明仍残留 war 状态（核心规则已知限制），暂不可报名大会');
-  }
-  if (legalActions) {
-    const attackCount = legalActions.units.reduce((s, u) => s + u.attacks.length, 0);
-    const captureCount = legalActions.units.reduce((s, u) => s + u.captures.length, 0);
-    const foundCount = legalActions.units.filter(u => u.foundCity).length;
-    const ops: string[] = [];
-    if (attackCount) ops.push(`可攻击目标 ${attackCount} 个`);
-    if (captureCount) ops.push(`可捕捉野生 ${captureCount} 次`);
-    if (foundCount) ops.push(`开拓队可立即建城 ${foundCount} 处`);
-    if (ops.length) briefing.push(`本回合战术机会：${ops.join('，')}`);
+  if (player.eliminated) {
+    const elimRoundNote = options.eliminatedRound != null ? `（第 ${options.eliminatedRound} 轮）` : '';
+    briefing.push(
+      meta.status === 'finished'
+        ? `你已出局${elimRoundNote}，对局已结束（终局第 ${view.round}/${meta.roundCap} 轮，序列 ${view.commandSeq}）`
+        : `你已出局${elimRoundNote}（观战/等待终局，无需继续行动），当前第 ${view.round}/${meta.roundCap} 轮，序列 ${view.commandSeq}`,
+    );
+    briefing.push(`出局定格：估分 ${estimateSelfScore(view, content)} · 已解锁科技 ${player.research.unlockedIds.length}/30（${era.current.name}）· 历史登记物种 ${player.registeredSpeciesIds.length}`);
+  } else {
+    briefing.push(`第 ${view.round}/${meta.roundCap} 轮（核心上限 ${meta.roundLimit} 轮，v${meta.gameplayVersion}），序列 ${view.commandSeq}，${isYourTurn ? '轮到你行动' : meta.status === 'finished' ? '对局已结束' : meta.status === 'paused' ? '对局已暂停' : `等待座位 ${view.activePlayerId}`}`);
+    const completingNote = completingUnitsUpkeep > 0 ? `，含本轮完工新兵+${completingUnitsUpkeep}` : '';
+    briefing.push(`概览：金币 ${player.gold}（净 ${netGoldPerRound >= 0 ? '+' : ''}${netGoldPerRound}/轮，收 ${goldIncome}/维 ${unitUpkeep}${completingNote}）· 城市 ${ownCities.length}（总人口 ${ownCities.reduce((s, c) => s + c.population, 0)}）· 单位 ${ownUnits.length}（可行动 ${ownUnits.filter(u => u.actionLeft).length}）· 科技 ${player.research.unlockedIds.length}/30（${era.current.name}）· 估分 ${estimateSelfScore(view, content)}`);
+    if (player.gold + netGoldPerRound < 0) {
+      briefing.push(`赤字预警：当前金币 ${player.gold} 加上本轮净收入 ${netGoldPerRound} 将跌破 0，换轮结算会自动解散高维护费单位！`);
+    }
+    if (legalActions?.urgent.length) {
+      briefing.push(`紧急待办（${legalActions.urgent.length} 项）：${legalActions.urgent.slice(0, 3).map(u => u.label).join('；')}`);
+    }
+    if (!player.research.techId && availableTechs.length) {
+      briefing.push(`待选研究：当前无研究项目，可选 ${availableTechs.slice(0, 4).map(t => `${t.name}(${t.id})`).join('、')}`);
+    }
+    if (pol && !pol.charterId && legalActions?.governance.charters.length) {
+      briefing.push(`待选规章：当前无推进规章，可选 ${legalActions.governance.charters.slice(0, 3).map(c => c.label).join('；')}`);
+    }
+    if (pol && pol.freeSwap && pol.slotted.length < (pol.slots.military + pol.slots.economic + pol.slots.wild)
+      && pol.unlockedPolicies.length > pol.slotted.length) {
+      briefing.push(`空闲政策槽：当前已装 ${pol.slotted.length}/${pol.slots.military + pol.slots.economic + pol.slots.wild} 槽且可免费调整方针`);
+    }
+    const idleCities = ownCities.filter(c => c.queue.length === 0);
+    if (idleCities.length) {
+      briefing.push(`空闲城市（需排产）：${idleCities.map(c => `#${c.id}`).join('、')}`);
+    }
+    const buildingHalls = ownCitiesCompact.filter(c => c.contestHall?.status === 'building');
+    if (buildingHalls.length) {
+      briefing.push(`华丽大赛馆建设中（分流 50% 产能）：${buildingHalls.map(c => {
+        const h = c.contestHall as { status: 'building'; progress: number; cost: number; prodDivertedPerRound: number; turnsLeft: number };
+        return `城#${c.id} ${h.progress}/${h.cost}(-${h.prodDivertedPerRound}产/轮, 约${h.turnsLeft}轮)`;
+      }).join('；')}`);
+    }
+    const lowBondCities = ownCitiesCompact.filter(c => !c.isHq && c.bond !== null && (c.bond < 50 || (c.bondTrend !== null && c.bondTrend < 0)));
+    if (lowBondCities.length) {
+      briefing.push(`羁绊预警：${lowBondCities.map(c => `城#${c.id} 羁绊 ${c.bond}(${c.bondTrend! >= 0 ? '+' : ''}${c.bondTrend}/轮)`).join('；')}`);
+    }
+    const wars = diplomacy.filter(d => !d.eliminated && d.status === 'war');
+    if (wars.length) {
+      briefing.push(`交战中：${wars.map(w => `文明 ${w.targetPlayerId}(${w.leaderName ?? '无领袖'})`).join('、')}`);
+    }
+    if (blockedByEliminatedWar) {
+      briefing.push('联盟大会提示：已与全部存活文明和平，但已淘汰文明仍残留 war 状态（核心规则已知限制），暂不可报名大会');
+    }
+    if (legalActions) {
+      const attackCount = legalActions.units.reduce((s, u) => s + u.attacks.length, 0);
+      const captureCount = legalActions.units.reduce((s, u) => s + u.captures.length, 0);
+      const foundCount = legalActions.units.filter(u => u.foundCity).length;
+      const ops: string[] = [];
+      if (attackCount) ops.push(`可攻击目标 ${attackCount} 个`);
+      if (captureCount) ops.push(`可捕捉野生 ${captureCount} 次`);
+      if (foundCount) ops.push(`开拓队可立即建城 ${foundCount} 处`);
+      if (ops.length) briefing.push(`本回合战术机会：${ops.join('，')}`);
+    }
   }
   const alarms = exp?.victoryWatch ?? [];
   if (alarms.length) {
@@ -391,13 +437,19 @@ export function buildAgentStatePacket(
     self: {
       seatId: view.playerId,
       name: seatMeta?.name ?? `Seat-${view.playerId}`,
+      eliminated: player.eliminated,
       style: seatMeta?.controller === 'agent' ? seatMeta.style : null,
       leaderId: player.leaderId ?? null,
       leaderName: player.leaderId ? LEADERS[player.leaderId].name : null,
       leaderAbility: player.leaderId ? `${LEADERS[player.leaderId].ability}：${LEADERS[player.leaderId].description}` : null,
       starterId: player.starterId,
       gold: player.gold,
-      goldBreakdown: { income: goldIncome, upkeep: unitUpkeep, netPerRound: netGoldPerRound },
+      goldBreakdown: {
+        income: goldIncome,
+        upkeep: unitUpkeep,
+        netPerRound: netGoldPerRound,
+        ...(completingUnitsUpkeep > 0 ? { completingUpkeep: completingUnitsUpkeep } : {}),
+      },
       satisfaction: exp?.world.player?.satisfaction ?? null,
       offeringPoints: exp?.civilization.player.offeringPoints ?? null,
       lifetimeOfferings: exp?.civilization.player.lifetimeOfferings ?? null,
