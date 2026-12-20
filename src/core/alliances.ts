@@ -3,12 +3,63 @@ import type { CivilizationContent } from '../content/civilization-systems.ts';
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import { DIPLOMACY_V30_TUNING, isV30 } from '../content/pace-v30.ts';
 import { RELATION_ACTIONS, baseRelation, civilization, civilizationRelation, sortedPlayerIds } from './civilization-model.ts';
-import type { CivilizationAction, CivilizationEvent, CivilizationHost, CivilizationPlanningPolicy, CivilizationRelationView, CivilizationView } from './civilization-model.ts';
+import type { CallToArmsRequest, CivilizationAction, CivilizationEvent, CivilizationHost, CivilizationPlanningPolicy, CivilizationRelationView, CivilizationView } from './civilization-model.ts';
 import { clonePlain } from './clone.ts';
 import type { EventPayload } from './model.ts';
 
 type RelationAction = Extract<CivilizationAction, { type: (typeof RELATION_ACTIONS)[number] }>;
 type CallToArmsAction = Extract<CivilizationAction, { type: 'RespondCallToArms' }>;
+
+export type CallToArmsViewSlice = {
+  playerId: number;
+  civilizations: readonly { id: number; eliminated: boolean }[];
+  diplomacy: readonly { a: number; b: number; status: string }[];
+  expansion?: {
+    civilization: {
+      relations: readonly { targetPlayerId: number; allianceSinceRound: number | null; atPeace: boolean }[];
+      callToArms?: readonly CallToArmsRequest[];
+    };
+  };
+};
+
+/** W6 (v30+): true iff a pending call-to-arms still refers to a live alliance, active war, and peaceful ally-aggressor pair. */
+export function isCallToArmsActive(state: CivilizationHost, req: CallToArmsRequest): boolean {
+  if (state.players[req.allyId]?.eliminated
+    || state.players[req.defenderId]?.eliminated
+    || state.players[req.aggressorId]?.eliminated) return false;
+  const defenderRel = civilizationRelation(state, req.allyId, req.defenderId);
+  const allyDefenderPair = baseRelation(state, req.allyId, req.defenderId);
+  if (!defenderRel || defenderRel.allianceSinceRound === null || allyDefenderPair?.status !== 'peace') return false;
+  const warPair = baseRelation(state, req.aggressorId, req.defenderId);
+  const allyAggressor = baseRelation(state, req.allyId, req.aggressorId);
+  return warPair?.status === 'war' && allyAggressor?.status === 'peace';
+}
+
+/** W6 (v30+): view-side counterpart to `isCallToArmsActive` (for AI and UI). */
+export function isViewCallToArmsActive(view: CallToArmsViewSlice, req: CallToArmsRequest): boolean {
+  if (req.allyId !== view.playerId) return false;
+  if (view.civilizations.find(civ => civ.id === req.allyId)?.eliminated
+    || view.civilizations.find(civ => civ.id === req.defenderId)?.eliminated
+    || view.civilizations.find(civ => civ.id === req.aggressorId)?.eliminated) return false;
+  const defenderRel = view.expansion?.civilization.relations.find(rel => rel.targetPlayerId === req.defenderId);
+  if (!defenderRel || defenderRel.allianceSinceRound === null || !defenderRel.atPeace) return false;
+  const warPair = view.diplomacy.find(pair => pair.a === Math.min(req.aggressorId, req.defenderId) && pair.b === Math.max(req.aggressorId, req.defenderId));
+  const selfAggressor = view.diplomacy.find(pair => pair.a === Math.min(view.playerId, req.aggressorId) && pair.b === Math.max(view.playerId, req.aggressorId));
+  return warPair?.status === 'war' && selfAggressor?.status === 'peace';
+}
+
+/** W6 (v30+): all active pending call-to-arms requests addressed to `view.playerId`. */
+export function activeViewCallToArms(view: CallToArmsViewSlice): CallToArmsRequest[] {
+  return (view.expansion?.civilization.callToArms ?? []).filter(req => isViewCallToArmsActive(view, req));
+}
+
+function hasActiveCallToArmsFor(state: CivilizationHost, allyId: number, defenderId: number): boolean {
+  const civ = civilization(state);
+  if (!isV30(state) || !civ?.callToArms?.length) return false;
+  return civ.callToArms.some(
+    req => req.allyId === allyId && req.defenderId === defenderId && isCallToArmsActive(state, req),
+  );
+}
 
 export function validateRelationAction(state: CivilizationHost, actorId: number, action: RelationAction, content: CivilizationContent): string | null {
   const targetId = action.targetPlayerId;
@@ -27,6 +78,7 @@ export function validateRelationAction(state: CivilizationHost, actorId: number,
   }
   if (action.type === 'DissolveAlliance' || action.type === 'BetrayAlliance') {
     if (relation.allianceSinceRound === null) return 'alliance-inactive';
+    if (action.type === 'DissolveAlliance' && isV30(state) && hasActiveCallToArmsFor(state, actorId, targetId)) return 'call-pending';
     if (action.type === 'BetrayAlliance' && state.players[actorId].gold < content.diplomacy.betrayalGoldCost) return 'insufficient-gold';
     return null;
   }
@@ -138,7 +190,8 @@ export function planRelationAction(view: CivilizationView, content: Civilization
   const activeAlliances = view.relations.filter(relation => !relation.targetEliminated && relation.allianceSinceRound !== null);
   if (policy && policy.maximumAllies === 0 && view.relations.filter(relation => !relation.targetEliminated).length === 1) {
     const lastAlliance = activeAlliances[0];
-    if (lastAlliance) return { type: 'DissolveAlliance', targetPlayerId: lastAlliance.targetPlayerId };
+    const callPending = lastAlliance && view.callToArms?.some(req => req.allyId === view.playerId && req.defenderId === lastAlliance.targetPlayerId);
+    if (lastAlliance && !callPending) return { type: 'DissolveAlliance', targetPlayerId: lastAlliance.targetPlayerId };
   }
   const allianceResponse = view.relations.find(relation => relationEligible(relation)
     && relation.allianceProposal?.proposerId === relation.targetPlayerId);
@@ -225,35 +278,33 @@ function revokeCallToArmsForDirectWar(state: CivilizationHost, a: number, b: num
 export function issueCallToArmsOnWar(state: CivilizationHost, aggressorId: number, defenderId: number): EventPayload[] {
   const civ = civilization(state);
   if (!isV30(state) || !civ) return [];
-  const list = (civ.callToArms ??= []);
+  if (state.players[aggressorId]?.eliminated || state.players[defenderId]?.eliminated) return [];
   revokeCallToArmsForDirectWar(state, aggressorId, defenderId);
+  const list = (civ.callToArms ??= []);
   const events: EventPayload[] = [];
   for (const allyId of sortedPlayerIds(state)) {
     if (allyId === aggressorId || allyId === defenderId) continue;
     if (state.players[allyId]?.eliminated) continue;
     const allyDefender = civilizationRelation(state, allyId, defenderId);
-    if (!allyDefender || allyDefender.allianceSinceRound === null) continue;
+    const allyDefenderPair = baseRelation(state, allyId, defenderId);
+    if (!allyDefender || allyDefender.allianceSinceRound === null || allyDefenderPair?.status !== 'peace') continue;
     const allyAggressorPair = baseRelation(state, allyId, aggressorId);
     if (!allyAggressorPair || allyAggressorPair.status !== 'peace' || state.round < allyAggressorPair.cooldownUntilRound) continue;
-    if (civ.callToArms.some(req => req.allyId === allyId && req.aggressorId === aggressorId && req.defenderId === defenderId)) continue;
+    if (list.some(req => req.allyId === allyId && req.aggressorId === aggressorId && req.defenderId === defenderId)) continue;
     list.push({ allyId, aggressorId, defenderId, round: state.round });
     events.push({ type: 'CallToArmsIssued', playerId: allyId, defenderId, aggressorId });
   }
   return events;
 }
 
-/** W6 (v30+): validate a `RespondCallToArms` command against pending requests. */
+/** W6 (v30+): validate a `RespondCallToArms` command against active pending requests. */
 export function validateCallToArmsAction(state: CivilizationHost, actorId: number, action: CallToArmsAction): string | null {
   const civ = civilization(state);
   if (!isV30(state) || !civ?.callToArms) return 'call-unavailable';
   const req = civ.callToArms.find(
     item => item.allyId === actorId && item.defenderId === action.defenderId && item.aggressorId === action.aggressorId,
   );
-  if (!req) return 'call-unavailable';
-  if (state.players[action.defenderId]?.eliminated || state.players[action.aggressorId]?.eliminated) return 'call-unavailable';
-  const warPair = baseRelation(state, action.aggressorId, action.defenderId);
-  const allyAggressor = baseRelation(state, actorId, action.aggressorId);
-  if (!warPair || warPair.status !== 'war' || !allyAggressor || allyAggressor.status !== 'peace') return 'call-unavailable';
+  if (!req || !isCallToArmsActive(state, req)) return 'call-unavailable';
   return null;
 }
 
@@ -302,20 +353,30 @@ export function applyCallToArmsAction(state: CivilizationHost, actorId: number, 
   defenderRel.allianceSinceRound = null;
   defenderRel.allianceProposal = null;
   defenderRel.trust += DIPLOMACY_V30_TUNING.callToArmsRefuseTrust;
-  defenderRel.allianceLastRejectedRound = state.round;
+  defenderRel.allianceLastRejectedRound = state.round
+    + DIPLOMACY_V30_TUNING.callToArmsRefuseCooldownRounds
+    - content.diplomacy.rejectionCooldownRounds;
+  revokeCallToArmsBetween(state, actorId, defenderId);
   events.push({ type: 'AllianceChanged', public: true, playerIds: defenderIds, status: 'dissolved', proposerId: actorId });
   events.push({ type: 'CallToArmsResponded', public: true, playerId: actorId, defenderId, aggressorId, join: false });
   return events;
 }
 
-/** W6 (v30+): any pending call-to-arms unanswered when the invited ally ends its turn counts as a refusal. */
+/** W6 (v30+): any valid pending call-to-arms unanswered when the invited ally ends its turn counts as a refusal; stale entries are silently pruned. */
 export function expireCallToArms(state: CivilizationHost, actorId: number, content: CivilizationContent = CIVILIZATION_CONTENT): EventPayload[] {
   const civ = civilization(state);
   if (!isV30(state) || !civ?.callToArms?.length) return [];
   const pending = civ.callToArms.filter(req => req.allyId === actorId).map(req => ({ ...req }));
   const events: EventPayload[] = [];
   for (const req of pending) {
-    if (!civ.callToArms.some(item => item.allyId === actorId && item.defenderId === req.defenderId && item.aggressorId === req.aggressorId)) continue;
+    const currentIndex = civ.callToArms.findIndex(
+      item => item.allyId === actorId && item.defenderId === req.defenderId && item.aggressorId === req.aggressorId,
+    );
+    if (currentIndex < 0) continue;
+    if (!isCallToArmsActive(state, req)) {
+      civ.callToArms.splice(currentIndex, 1);
+      continue;
+    }
     events.push(...applyCallToArmsAction(state, actorId, { type: 'RespondCallToArms', defenderId: req.defenderId, aggressorId: req.aggressorId, join: false }, content));
   }
   return events;

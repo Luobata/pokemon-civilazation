@@ -40,6 +40,7 @@ import { GREAT_PEOPLE_BY_ID } from '../content/great-people.ts';
 import { NEST_TIER_NAMES } from '../core/nest-growth.ts';
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
+import { activeViewCallToArms } from '../core/alliances.ts';
 import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
@@ -397,9 +398,9 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
 
 /** Pending W6 call-to-arms requests as rail notifications (useful when loading a save with an open request). */
 export function callToArmsToasts(view: PlayerView): Toast[] {
+  if (!isV30(view)) return [];
   const me = view.playerId;
-  return (view.expansion?.civilization.callToArms ?? [])
-    .filter(req => req.allyId === me)
+  return activeViewCallToArms(view)
     .map(req => toastFor({ type: 'CallToArmsIssued', playerId: me, defenderId: req.defenderId, aggressorId: req.aggressorId }, view))
     .filter((item): item is Toast => item !== null);
 }
@@ -487,8 +488,8 @@ export function toastResolved(item: Toast, view: PlayerView): boolean {
   if (resolve?.kind === 'city-queued') { const city = view.economy.cities.find(candidate => candidate.id === resolve.cityId); return !city || city.queue.length > 0; }
   if (resolve?.kind === 'peace-answered') return !view.diplomacy.some(pair => pair.proposal?.recipientId === view.playerId && pair.proposal.proposerId === resolve.otherId);
   if (resolve?.kind === 'call-to-arms-answered') {
-    return !(view.expansion?.civilization.callToArms ?? []).some(
-      req => req.allyId === view.playerId && req.defenderId === resolve.defenderId && req.aggressorId === resolve.aggressorId,
+    return !activeViewCallToArms(view).some(
+      req => req.defenderId === resolve.defenderId && req.aggressorId === resolve.aggressorId,
     );
   }
   if (resolve?.kind === 'dedication') return !view.expansion?.eraHonors?.dedication?.pending;

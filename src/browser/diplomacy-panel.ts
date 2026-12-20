@@ -1,10 +1,11 @@
+import { activeViewCallToArms } from '../core/alliances.ts';
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES, viewCasusBelli } from '../core/grievances.ts';
 import type { CallToArmsRequest } from '../core/civilization-model.ts';
 import type { Command, PlayerView } from '../core/model.ts';
 import { LEADER_AGENDAS, STANDING_LABELS } from '../content/leader-agendas.ts';
 import { LEADERS } from '../content/leaders.ts';
 import { DIPLOMACY_V30_TUNING, isV30 } from '../content/pace-v30.ts';
-import { policyEffects } from '../core/policies.ts';
+import { viewPolicyEffects } from '../core/policies.ts';
 import { contentForView, unitDefinition } from '../content/units.ts';
 import { leaderArtPath } from './leader-panel.ts';
 import { civFlag, civName } from './civ-names.ts';
@@ -22,7 +23,7 @@ export function hasPendingPeace(view: PlayerView) {
 
 export function pendingCallToArms(view: PlayerView): CallToArmsRequest[] {
   if (!isV30(view) || view.activePlayerId !== view.playerId) return [];
-  return (view.expansion?.civilization.callToArms ?? []).filter(req => req.allyId === view.playerId);
+  return activeViewCallToArms(view);
 }
 
 export function reopenCallToArmsDialog(): void {
@@ -37,7 +38,7 @@ export function projectedNextRoundGold(view: PlayerView, goldDeltaNow = 0): numb
   const rawUpkeep = [...view.units, ...view.recoveringUnits]
     .filter(unit => unit.ownerId === view.playerId)
     .reduce((sum, unit) => sum + unitDefinition(unit, content).upkeep, 0);
-  const policyReduction = policyEffects(view.economy.player, view.expansion?.policies?.slotted, view.expansion?.policies?.government ?? null).upkeepReduction * activeCities.length;
+  const policyReduction = viewPolicyEffects(view).upkeepReduction * activeCities.length;
   const upkeep = Math.max(0, rawUpkeep - policyReduction);
   return view.economy.player.gold + goldDeltaNow + income - upkeep;
 }

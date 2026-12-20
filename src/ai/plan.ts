@@ -31,6 +31,7 @@ import type { AiThresholds } from './thresholds.ts';
 
 import { seekUnknownHeadquarters } from './targets.ts';
 import { AI_STRATEGIES } from './strategies.ts';
+import { activeViewCallToArms } from '../core/alliances.ts';
 import { DIPLOMACY_V30_TUNING, isV30 } from '../content/pace-v30.ts';
 import { campaignPlan, eraCivilizationPolicy, hasEraProgression, visibleOrRememberedCombatCount } from './war-plan.ts';
 import { captureRoleBonus, recruitResearchBonus, roleTrainingBonus, treeResearchBenefit } from './role-plan.ts';
@@ -137,16 +138,11 @@ export function siegeObjectives(view: PlayerView, ai: AiThresholds = AI_THRESHOL
 function withPreferredAllies<P extends { maximumAllies: number; blockedAllianceTargetPlayerIds: readonly number[] }>(policy: P | undefined, preferred: readonly number[]): P | undefined {
   return policy && preferred.length ? { ...policy, preferredAllianceTargetPlayerIds: preferred } : policy;
 }
-/** W6 (v30+): view-only decision for any pending defensive call-to-arms addressed to `view.playerId`. */
+/** W6 (v30+): view-only decision for any active pending defensive call-to-arms addressed to `view.playerId`. */
 function planCallToArmsAction(view: PlayerView, ai: AiThresholds): Command['action'] | null {
   if (!isV30(view)) return null;
-  const req = view.expansion?.civilization.callToArms?.find(item => item.allyId === view.playerId);
+  const req = activeViewCallToArms(view)[0];
   if (!req) return null;
-  if (view.civilizations.find(civ => civ.id === req.defenderId)?.eliminated
-    || view.civilizations.find(civ => civ.id === req.aggressorId)?.eliminated) return null;
-  const warPair = view.diplomacy.find(pair => pair.a === Math.min(req.aggressorId, req.defenderId) && pair.b === Math.max(req.aggressorId, req.defenderId));
-  const selfAggressor = view.diplomacy.find(pair => pair.a === Math.min(view.playerId, req.aggressorId) && pair.b === Math.max(view.playerId, req.aggressorId));
-  if (warPair?.status !== 'war' || selfAggressor?.status !== 'peace') return null;
 
   const ownCombat = visibleOrRememberedCombatCount(view, view.playerId);
   const aggressorCombat = visibleOrRememberedCombatCount(view, req.aggressorId);

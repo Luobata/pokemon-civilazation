@@ -5,7 +5,7 @@ import { contentFor } from '../../src/content/units.ts';
 import { createGame } from '../../src/core/game.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 import { step } from '../../src/core/step.ts';
-import { openScreen } from './ui.ts';
+import { closeScreen, openScreen } from './ui.ts';
 
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 
@@ -211,10 +211,30 @@ test('v30 call-to-arms modal, notification rail, defer/reopen, join, refuse, and
   expect(metrics.refuseHeight).toBeGreaterThanOrEqual(40);
   await page.screenshot({ path: `${reports}/w6-call-to-arms-mobile.png`, fullPage: true });
 
-  // Defer modal -> stays in notification rail -> click rail reopens modal
+  // Defer modal -> stays in notification rail -> World panel disables DissolveAlliance with clear hint -> click rail reopens modal
   await page.locator('#cta-defer').click();
   await expect(page.locator('#call-to-arms-dialog')).toBeHidden();
   await expect(page.locator('#toast-host')).toContainText('请求协防');
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openScreen(page, 'world');
+  const diplomacyCard = page.locator('#expansion-panel details[data-system="s28-deep-diplomacy"]');
+  await diplomacyCard.locator('summary').click();
+  const dissolveBtn = diplomacyCard.getByRole('button', { name: '解散同盟' });
+  await expect(dissolveBtn).toBeDisabled();
+  await expect(dissolveBtn).toHaveAttribute('title', /协防请求/);
+  await expect(diplomacyCard.locator('[data-cta-dissolve-blocked="1"]')).toContainText('请先回应');
+  await diplomacyCard.locator('[data-cta-dissolve-blocked="1"]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${reports}/w6-call-to-arms-dissolve-blocked-desktop.png`, fullPage: true });
+  // Even if the disabled button is bypassed via DOM, the direct DissolveAlliance command is rejected by core
+  await dissolveBtn.evaluate(button => { (button as HTMLButtonElement).disabled = false; });
+  await dissolveBtn.click();
+  await expect(page.locator('#action-notice')).toContainText('协防请求');
+  const afterBlockedDissolve = await state(page);
+  expect(afterBlockedDissolve.expansion!.civilization.relations['0:1'].allianceSinceRound).not.toBeNull();
+  expect(afterBlockedDissolve.expansion!.civilization.callToArms).toHaveLength(1);
+  await closeScreen(page);
+
   await page.locator('#toast-host .toast-icon').first().click();
   await expect(page.locator('#call-to-arms-dialog')).toBeVisible();
 

@@ -564,7 +564,10 @@ function issue(action: Command['action'], successNotice?: string) {
   const result = session.issue(action);
   if (!result.ok && isPreviewedChallenge(action)) challengeCardResult(view, null);
   if (!result.ok) {
-    const reason = result.reason === 'diplomacy-unavailable' ? '当前关系或冷却时机不允许该外交操作'
+    const callPendingDissolve = action.type === 'DissolveAlliance' && result.reason === 'invalid-command'
+      && pendingCallToArms(view).some(req => req.defenderId === action.targetPlayerId);
+    const reason = callPendingDissolve ? '有待处理的协防请求，请先回应后再解盟'
+      : result.reason === 'diplomacy-unavailable' ? '当前关系或冷却时机不允许该外交操作'
       : result.reason === 'reparations-unaffordable' ? '金币不足，无法支付该笔停战赔款'
       : result.reason === 'game-ended' ? '对局已结束'
       : result.reason === 'invalid-city-site' ? '此处不能建城：需要陆地，且距所有城市至少 4 格'

@@ -20,6 +20,7 @@ import { createMapUnit } from '../../src/core/unit.ts';
 import { eliminateCivilization } from '../../src/core/victory.ts';
 import { observe, projectEvents, refreshKnowledge } from '../../src/core/vision.ts';
 import { isCommandAction } from '../../src/network/contract.ts';
+import { projectedNextRoundGold } from '../../src/browser/diplomacy-panel.ts';
 import { toastFor, toastResolved } from '../../src/browser/notifications.ts';
 
 function threePlayerSetup(gameplayVersion: GameplayVersion = 30, controllers: ('human' | 'ai')[] = ['human', 'human', 'human']): GameSetup {
@@ -34,6 +35,21 @@ function threePlayerSetup(gameplayVersion: GameplayVersion = 30, controllers: ('
     players: controllers.map((controller, id) => controller === 'human'
       ? { id, controller: 'human', starterId: (['bulbasaur', 'charmander', 'squirtle'] as const)[id], leaderId: (['misty', 'lance', 'brock'] as const)[id] }
       : { id, controller: 'ai', personality: 'expansion', leaderId: (['misty', 'lance', 'brock'] as const)[id] }),
+  };
+}
+
+function fourPlayerSetup(gameplayVersion: GameplayVersion = 30, controllers: ('human' | 'ai')[] = ['human', 'human', 'human', 'human']): GameSetup {
+  return {
+    seed: 7701,
+    width: 24,
+    height: 16,
+    expansionVersion: 1,
+    eraProgression: 'simple-v1',
+    gameplayVersion,
+    multiplayer: true,
+    players: controllers.map((controller, id) => controller === 'human'
+      ? { id, controller: 'human', starterId: (['bulbasaur', 'charmander', 'squirtle', 'bulbasaur'] as const)[id], leaderId: (['misty', 'lance', 'brock', 'oak'] as const)[id] }
+      : { id, controller: 'ai', personality: 'expansion', leaderId: (['misty', 'lance', 'brock', 'oak'] as const)[id] }),
   };
 }
 
@@ -656,5 +672,306 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     const legacyLoaded = deserializeSave(legacyText);
     expect(legacyLoaded.state.setup.gameplayVersion).toBe(29);
     expect(legacyLoaded.state.expansion!.civilization.callToArms).toBeUndefined();
+  }, 30_000);
+
+  test('11. consecutive wars preserve all valid call-to-arms requests across same defender, independent wars, and distinct allies (1-to-1 with events)', () => {
+    // 11a. Two aggressors consecutively declare war on the SAME defender (P1 allied with P2)
+    let sameDef = createGame(fourPlayerSetup(30));
+    sameDef.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
+    sameDef = ok(sameDef, 0, { type: 'EndTurn' }).state;
+    sameDef = ok(sameDef, 1, { type: 'EndTurn' }).state;
+    sameDef = ok(sameDef, 2, { type: 'EndTurn' }).state;
+    const w1 = ok(sameDef, 3, { type: 'DeclareWar', targetPlayerId: 1 });
+    sameDef = ok(w1.state, 3, { type: 'EndTurn' }).state;
+    const w2 = ok(sameDef, 0, { type: 'DeclareWar', targetPlayerId: 1 });
+    sameDef = w2.state;
+
+    const issuedSameDef = [...w1.events, ...w2.events]
+      .map(e => e.payload)
+      .filter((p): p is Extract<typeof p, { type: 'CallToArmsIssued' }> => p.type === 'CallToArmsIssued');
+    expect(issuedSameDef).toEqual([
+      { type: 'CallToArmsIssued', playerId: 2, defenderId: 1, aggressorId: 3 },
+      { type: 'CallToArmsIssued', playerId: 2, defenderId: 1, aggressorId: 0 },
+    ]);
+    expect(sameDef.expansion!.civilization.callToArms).toEqual([
+      { allyId: 2, aggressorId: 3, defenderId: 1, round: 1 },
+      { allyId: 2, aggressorId: 0, defenderId: 1, round: 2 },
+    ]);
+    expect(observe(sameDef, 2).expansion!.civilization.callToArms).toEqual(sameDef.expansion!.civilization.callToArms);
+
+    // P2 can legally respond to the 2nd invitation (and still respond to the 1st after joining the 2nd)
+    sameDef = ok(sameDef, 0, { type: 'EndTurn' }).state;
+    sameDef = ok(sameDef, 1, { type: 'EndTurn' }).state;
+    sameDef = ok(sameDef, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true }).state;
+    expect(sameDef.diplomacy.find(p => p.a === 0 && p.b === 2)?.status).toBe('war');
+    expect(sameDef.expansion!.civilization.callToArms).toEqual([
+      { allyId: 2, aggressorId: 3, defenderId: 1, round: 1 },
+    ]);
+    sameDef = ok(sameDef, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 3, join: true }).state;
+    expect(sameDef.diplomacy.find(p => p.a === 2 && p.b === 3)?.status).toBe('war');
+    expect(sameDef.expansion!.civilization.callToArms).toEqual([]);
+
+    // 11b. Independent wars consecutively invite DIFFERENT allies (P3->P2 invites P1, then P0->P1 invites P2)
+    let indep = createGame(fourPlayerSetup(30));
+    indep.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
+    indep = ok(indep, 0, { type: 'EndTurn' }).state;
+    indep = ok(indep, 1, { type: 'EndTurn' }).state;
+    indep = ok(indep, 2, { type: 'EndTurn' }).state;
+    const iw1 = ok(indep, 3, { type: 'DeclareWar', targetPlayerId: 2 });
+    indep = ok(iw1.state, 3, { type: 'EndTurn' }).state;
+    const iw2 = ok(indep, 0, { type: 'DeclareWar', targetPlayerId: 1 });
+    indep = iw2.state;
+
+    expect(indep.expansion!.civilization.callToArms).toEqual([
+      { allyId: 1, aggressorId: 3, defenderId: 2, round: 1 },
+      { allyId: 2, aggressorId: 0, defenderId: 1, round: 2 },
+    ]);
+    expect(observe(indep, 1).expansion!.civilization.callToArms).toEqual([
+      { allyId: 1, aggressorId: 3, defenderId: 2, round: 1 },
+    ]);
+    expect(observe(indep, 2).expansion!.civilization.callToArms).toEqual([
+      { allyId: 2, aggressorId: 0, defenderId: 1, round: 2 },
+    ]);
+    indep = ok(indep, 0, { type: 'EndTurn' }).state;
+    indep = ok(indep, 1, { type: 'RespondCallToArms', defenderId: 2, aggressorId: 3, join: true }).state;
+    indep = ok(indep, 1, { type: 'EndTurn' }).state;
+    indep = ok(indep, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true }).state;
+    expect(indep.diplomacy.find(p => p.a === 1 && p.b === 3)?.status).toBe('war');
+    expect(indep.diplomacy.find(p => p.a === 0 && p.b === 2)?.status).toBe('war');
+    expect(indep.expansion!.civilization.callToArms).toEqual([]);
+
+    // 11c. Direct war revokes obsolete CTA while still recording new CTA for another ally without dropping it
+    let directRevoke = createGame(fourPlayerSetup(30));
+    directRevoke.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
+    directRevoke.expansion!.civilization.relations[relationKey(0, 2)].allianceSinceRound = 1;
+    directRevoke = ok(directRevoke, 0, { type: 'EndTurn' }).state;
+    directRevoke = ok(directRevoke, 1, { type: 'EndTurn' }).state;
+    directRevoke = ok(directRevoke, 2, { type: 'EndTurn' }).state;
+    // P3 wars P1 -> P2 invited against P3; then on same turn P3 also wars P2 -> old CTA for P2 vs P3 revoked, new CTA for P0 defending P2 recorded!
+    directRevoke = ok(directRevoke, 3, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+    expect(directRevoke.expansion!.civilization.callToArms).toEqual([
+      { allyId: 2, aggressorId: 3, defenderId: 1, round: 1 },
+    ]);
+    const dw2 = ok(directRevoke, 3, { type: 'DeclareWar', targetPlayerId: 2 });
+    directRevoke = dw2.state;
+    expect(dw2.events.filter(e => e.payload.type === 'CallToArmsIssued').map(e => e.payload)).toEqual([
+      { type: 'CallToArmsIssued', playerId: 0, defenderId: 2, aggressorId: 3 },
+    ]);
+    expect(directRevoke.expansion!.civilization.callToArms).toEqual([
+      { allyId: 0, aggressorId: 3, defenderId: 2, round: 1 },
+    ]);
+    expect(observe(directRevoke, 0).expansion!.civilization.callToArms).toEqual([
+      { allyId: 0, aggressorId: 3, defenderId: 2, round: 1 },
+    ]);
+    expect(observe(directRevoke, 2).expansion!.civilization.callToArms).toEqual([]);
+  }, 30_000);
+
+  test('12. refusing or timing out revokes other calls with same defender without affecting other allies/defenders, penalizes once, and blocks AI/manual stale join', () => {
+    // Helper: real consecutive wars P3->P1 and P0->P1, with P1 allied to P2 (trust 50)
+    const buildTwoCallsSameDefender = (controllers: ('human' | 'ai')[] = ['human', 'human', 'human', 'human']) => {
+      let s = createGame(fourPlayerSetup(30, controllers));
+      s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
+      s.expansion!.civilization.relations[relationKey(1, 2)].trust = 50;
+      s = ok(s, 0, { type: 'EndTurn' }).state;
+      s = ok(s, 1, { type: 'EndTurn' }).state;
+      s = ok(s, 2, { type: 'EndTurn' }).state;
+      s = ok(s, 3, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+      s = ok(s, 3, { type: 'EndTurn' }).state;
+      s = ok(s, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+      s = ok(s, 0, { type: 'EndTurn' }).state;
+      s = ok(s, 1, { type: 'EndTurn' }).state;
+      expect(s.expansion!.civilization.callToArms).toHaveLength(2);
+      return s;
+    };
+
+    // 12a. Refuse 1st call -> 2nd call with same defender immediately revoked; responding to 2nd rejected; EndTurn adds no extra penalty; 10-round cooldown enforced
+    {
+      let s = buildTwoCallsSameDefender();
+      const refuseRound = s.round;
+      const refused = ok(s, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 3, join: false });
+      s = refused.state;
+      expect(s.expansion!.civilization.callToArms).toEqual([]);
+      const rel12 = s.expansion!.civilization.relations[relationKey(1, 2)];
+      expect(rel12.allianceSinceRound).toBeNull();
+      expect(rel12.trust).toBe(25); // 50 - 25 once
+      expect(refused.events.filter(e => e.payload.type === 'AllianceChanged' && e.payload.status === 'dissolved')).toHaveLength(1);
+      expect(refused.events.filter(e => e.payload.type === 'CallToArmsResponded')).toHaveLength(1);
+      // Attempting to respond (join or refuse) to the 2nd call is rejected
+      expect(exec(s, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true }))
+        .toEqual({ ok: false, reason: 'invalid-command' });
+      expect(exec(s, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false }))
+        .toEqual({ ok: false, reason: 'invalid-command' });
+      // Ending turn emits no second dissolve/refusal and keeps trust at 25
+      const ended = ok(s, 2, { type: 'EndTurn' });
+      expect(ended.state.expansion!.civilization.relations[relationKey(1, 2)].trust).toBe(25);
+      expect(ended.events.filter(e => e.payload.type === 'AllianceChanged')).toHaveLength(0);
+      expect(ended.events.filter(e => e.payload.type === 'CallToArmsResponded')).toHaveLength(0);
+      // 10-round re-alliance cooldown
+      const cooldownCheck = ended.state;
+      cooldownCheck.round = refuseRound + DIPLOMACY_V30_TUNING.callToArmsRefuseCooldownRounds;
+      expect(validateCivilizationAction(cooldownCheck, 2, { type: 'ProposeAlliance', targetPlayerId: 1 })).toBe('proposal-unavailable');
+      cooldownCheck.round = refuseRound + DIPLOMACY_V30_TUNING.callToArmsRefuseCooldownRounds + 1;
+      expect(validateCivilizationAction(cooldownCheck, 2, { type: 'ProposeAlliance', targetPlayerId: 1 })).toBeNull();
+    }
+
+    // 12b. Simultaneous timeout on both calls from same defender -> single -25 trust, single dissolve, single CallToArmsResponded, 10-round cooldown
+    {
+      const s = buildTwoCallsSameDefender();
+      const timeoutRound = s.round;
+      const ended = ok(s, 2, { type: 'EndTurn' });
+      const rel12 = ended.state.expansion!.civilization.relations[relationKey(1, 2)];
+      expect(rel12.allianceSinceRound).toBeNull();
+      expect(rel12.trust).toBe(25);
+      expect(ended.state.expansion!.civilization.callToArms).toEqual([]);
+      expect(ended.events.filter(e => e.payload.type === 'AllianceChanged' && e.payload.status === 'dissolved')).toHaveLength(1);
+      expect(ended.events.filter(e => e.payload.type === 'CallToArmsResponded' && e.payload.join === false)).toHaveLength(1);
+      ended.state.round = timeoutRound + DIPLOMACY_V30_TUNING.callToArmsRefuseCooldownRounds;
+      expect(validateCivilizationAction(ended.state, 2, { type: 'ProposeAlliance', targetPlayerId: 1 })).toBe('proposal-unavailable');
+      ended.state.round = timeoutRound + DIPLOMACY_V30_TUNING.callToArmsRefuseCooldownRounds + 1;
+      expect(validateCivilizationAction(ended.state, 2, { type: 'ProposeAlliance', targetPlayerId: 1 })).toBeNull();
+    }
+
+    // 12c. Refusing/timing out by ally P2 does NOT affect another ally P3's call from the same defender P1
+    {
+      let s = createGame(fourPlayerSetup(30));
+      s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
+      s.expansion!.civilization.relations[relationKey(1, 3)].allianceSinceRound = 1;
+      s = ok(s, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+      expect(s.expansion!.civilization.callToArms).toEqual([
+        { allyId: 2, aggressorId: 0, defenderId: 1, round: 1 },
+        { allyId: 3, aggressorId: 0, defenderId: 1, round: 1 },
+      ]);
+      s = ok(s, 0, { type: 'EndTurn' }).state;
+      s = ok(s, 1, { type: 'EndTurn' }).state;
+      s = ok(s, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false }).state;
+      // P3's request must still be intact and joinable
+      expect(s.expansion!.civilization.callToArms).toEqual([
+        { allyId: 3, aggressorId: 0, defenderId: 1, round: 1 },
+      ]);
+      s = ok(s, 2, { type: 'EndTurn' }).state;
+      s = ok(s, 3, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true }).state;
+      expect(s.diplomacy.find(p => p.a === 0 && p.b === 3)?.status).toBe('war');
+      expect(s.expansion!.civilization.relations[relationKey(1, 3)].trust).toBe(15);
+      expect(s.expansion!.civilization.callToArms).toEqual([]);
+    }
+
+    // 12d. AI refuses strong aggressor P3 -> alliance dissolves & P0 call revoked -> AI never joins for ex-ally P1
+    {
+      let s = createGame(fourPlayerSetup(30, ['human', 'human', 'ai', 'human']));
+      s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
+      s.expansion!.civilization.relations[relationKey(1, 2)].trust = 50;
+      const hq2 = s.cities[s.players[2].headquartersCityId].position;
+      for (let i = 0; i < 10; i++) {
+        s.units[900 + i] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 900 + i, 3, { q: hq2.q + 1, r: hq2.r }, contentFor(s.setup));
+      }
+      s = ok(s, 0, { type: 'EndTurn' }).state;
+      s = ok(s, 1, { type: 'EndTurn' }).state;
+      s = ok(s, 2, { type: 'EndTurn' }).state;
+      s = ok(s, 3, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+      s = ok(s, 3, { type: 'EndTurn' }).state;
+      s = ok(s, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+      s = ok(s, 0, { type: 'EndTurn' }).state;
+      s = ok(s, 1, { type: 'EndTurn' }).state;
+      refreshKnowledge(s);
+
+      const cmd1 = planNext(observe(s, 2), { ...RULE_QUERIES, content: contentFor(s.setup), ai: AI_THRESHOLDS });
+      expect(cmd1.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 3, join: false });
+      s = ok(s, 2, cmd1.action).state;
+      expect(s.expansion!.civilization.relations[relationKey(1, 2)]).toMatchObject({ allianceSinceRound: null, trust: 25 });
+      expect(s.expansion!.civilization.callToArms).toEqual([]);
+      const cmd2 = planNext(observe(s, 2), { ...RULE_QUERIES, content: contentFor(s.setup), ai: AI_THRESHOLDS });
+      expect(cmd2.action.type).not.toBe('RespondCallToArms');
+      expect(s.diplomacy.find(p => p.a === 0 && p.b === 2)?.status).toBe('peace');
+    }
+
+    // 12e. Defensive test for stale/legacy state where a CTA lingered after alliance dissolution
+    {
+      let stale = createGame(fourPlayerSetup(30, ['human', 'human', 'ai', 'human']));
+      stale.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
+      stale.expansion!.civilization.relations[relationKey(1, 2)].trust = 40;
+      stale = ok(stale, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+      stale = ok(stale, 0, { type: 'EndTurn' }).state;
+      stale = ok(stale, 1, { type: 'EndTurn' }).state;
+      // Inject stale state: alliance dissolved while callToArms entry remained
+      stale.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = null;
+      expect(validateCivilizationAction(stale, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true }))
+        .toBe('call-unavailable');
+      expect(exec(stale, 2, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true }))
+        .toEqual({ ok: false, reason: 'invalid-command' });
+      expect(observe(stale, 2).expansion!.civilization.callToArms).toEqual([]);
+      // Even if a view directly carries a stale CTA while allianceSinceRound is null, AI ignores it
+      const mutatedView = observe(stale, 2);
+      mutatedView.expansion!.civilization.callToArms = [{ allyId: 2, aggressorId: 0, defenderId: 1, round: 1 }];
+      expect(planNext(mutatedView, { ...RULE_QUERIES, content: contentFor(stale.setup), ai: AI_THRESHOLDS }).action.type)
+        .not.toBe('RespondCallToArms');
+      // EndTurn silently prunes stale CTA with 0 trust penalty and 0 dissolve/refusal events
+      const ended = ok(stale, 2, { type: 'EndTurn' });
+      expect(ended.state.expansion!.civilization.callToArms).toEqual([]);
+      expect(ended.state.expansion!.civilization.relations[relationKey(1, 2)].trust).toBe(40);
+      expect(ended.events.filter(e => e.payload.type === 'AllianceChanged' || e.payload.type === 'CallToArmsResponded')).toHaveLength(0);
+    }
+  }, 30_000);
+
+  test('13. invited ally cannot bypass call-to-arms via DissolveAlliance, while normal/defender dissolve, betrayal, stale-CTA dissolve, and Golden Age gold projection work', () => {
+    // 13a. Invited ally blocked from DissolveAlliance while active CTA from target is pending
+    let s = createGame(fourPlayerSetup(30));
+    s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
+    s.expansion!.civilization.relations[relationKey(1, 2)].trust = 30;
+    s.expansion!.civilization.relations[relationKey(2, 3)].allianceSinceRound = 1;
+    s.round = 15;
+    s = ok(s, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+    s = ok(s, 0, { type: 'EndTurn' }).state;
+
+    // Defender P1 CAN still voluntarily dissolve alliance with P2 (revokes P2's CTA)
+    const defenderDissolved = ok(structuredClone(s), 1, { type: 'DissolveAlliance', targetPlayerId: 2 });
+    expect(defenderDissolved.state.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound).toBeNull();
+    expect(defenderDissolved.state.expansion!.civilization.callToArms).toEqual([]);
+
+    // On invited ally P2's turn: DissolveAlliance(1) is blocked
+    s = ok(s, 1, { type: 'EndTurn' }).state;
+    expect(validateCivilizationAction(s, 2, { type: 'DissolveAlliance', targetPlayerId: 1 })).toBe('call-pending');
+    expect(exec(s, 2, { type: 'DissolveAlliance', targetPlayerId: 1 })).toEqual({ ok: false, reason: 'invalid-command' });
+    expect(s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound).toBe(1);
+    expect(s.expansion!.civilization.callToArms).toHaveLength(1);
+
+    // P2 can STILL normally dissolve an UNRELATED alliance (P3, who has no pending CTA for P2)
+    const unrelatedDissolve = ok(structuredClone(s), 2, { type: 'DissolveAlliance', targetPlayerId: 3 });
+    expect(unrelatedDissolve.state.expansion!.civilization.relations[relationKey(2, 3)].allianceSinceRound).toBeNull();
+    expect(unrelatedDissolve.state.expansion!.civilization.callToArms).toHaveLength(1);
+
+    // P2 can STILL BetrayAlliance(1) (pays 20g, -50 trust, 10-round betrayal cooldown)
+    const betrayBranch = structuredClone(s);
+    betrayBranch.players[2].gold = 50;
+    const betrayed = ok(betrayBranch, 2, { type: 'BetrayAlliance', targetPlayerId: 1 });
+    expect(betrayed.state.players[2].gold).toBe(30);
+    expect(betrayed.state.expansion!.civilization.relations[relationKey(1, 2)].trust).toBe(-50);
+    expect(betrayed.state.expansion!.civilization.callToArms).toEqual([]);
+
+    // Defensive check: a STALE/invalid CTA (war already ended in peace) does NOT block normal DissolveAlliance
+    const staleDissolve = structuredClone(s);
+    staleDissolve.diplomacy.find(p => p.a === 0 && p.b === 1)!.status = 'peace';
+    expect(validateCivilizationAction(staleDissolve, 2, { type: 'DissolveAlliance', targetPlayerId: 1 })).toBeNull();
+    const dissolvedStale = ok(staleDissolve, 2, { type: 'DissolveAlliance', targetPlayerId: 1 });
+    expect(dissolvedStale.state.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound).toBeNull();
+    expect(dissolvedStale.state.expansion!.civilization.callToArms).toEqual([]);
+
+    // 13b. Suggestion 1: projectedNextRoundGold matches resolveEconomy under Golden Age wildExpedition upkeep reduction
+    let ga = createGame(fourPlayerSetup(30));
+    ga.players[0].gold = 100;
+    const hq0 = ga.cities[ga.players[0].headquartersCityId].position;
+    ga.units[950] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 950, 0, { q: hq0.q + 1, r: hq0.r }, contentFor(ga.setup));
+    ga.units[951] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 951, 0, { q: hq0.q, r: hq0.r + 1 }, contentFor(ga.setup));
+    ga.expansion!.eraHonors!.players[0].age = 'golden';
+    ga.expansion!.eraHonors!.players[0].dedication = { pending: 0, heroic: false, chosen: ['wildExpedition'], progress: {} };
+    const projected = projectedNextRoundGold(observe(ga, 0), -50);
+    ga.players[0].gold -= 50;
+    ga = ok(ga, 0, { type: 'EndTurn' }).state;
+    ga = ok(ga, 1, { type: 'EndTurn' }).state;
+    ga = ok(ga, 2, { type: 'EndTurn' }).state;
+    const settled = ok(ga, 3, { type: 'EndTurn' }).events.find(
+      e => e.payload.type === 'GoldSettled' && e.payload.playerId === 0,
+    )?.payload;
+    if (!settled || settled.type !== 'GoldSettled') throw new Error('Expected GoldSettled');
+    expect(projected).toBe(settled.goldAfter);
   }, 30_000);
 });

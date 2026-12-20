@@ -3,7 +3,7 @@ import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import type { CivilizationContent, PhantomCategory } from '../content/civilization-systems.ts';
 import { isV30 } from '../content/pace-v30.ts';
 import {
-  applyCallToArmsAction, applyRelationAction, planRelationAction, resolveRelationRound,
+  applyCallToArmsAction, applyRelationAction, isCallToArmsActive, planRelationAction, resolveRelationRound,
   validateCallToArmsAction, validateRelationAction,
 } from './alliances.ts';
 import { applyChampionshipAction, championshipNpcEntrants, resolveChampionshipRound, seasonNpcEntrants, validateChampionshipAction } from './championship.ts';
@@ -192,7 +192,7 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
           targetEliminated: state.players[otherId]?.eliminated ?? true,
         };
       }).sort((a, b) => a.targetPlayerId - b.targetPlayerId),
-    ...(isV30(state) ? { callToArms: clone((civilizationState.callToArms ?? []).filter(req => req.allyId === playerId)) } : {}),
+    ...(isV30(state) ? { callToArms: clone((civilizationState.callToArms ?? []).filter(req => req.allyId === playerId && isCallToArmsActive(state, req))) } : {}),
     planning: {
       playerId,
       gold: state.players[playerId]?.gold ?? 0,
