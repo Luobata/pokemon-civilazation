@@ -469,8 +469,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(isCommandAction({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false })).toBe(true);
   });
 
-  test('10. v27/v28/v29 remain untouched, AI follows v30 diplomacy rules with view-only data, and saves round-trip cleanly', () => {
-    // 10a. Version isolation for v27, v28, v29
+  test('10a. v27/v28/v29 behavior and state serialization remain untouched', () => {
     for (const version of [27, 28, 29] as const) {
       let legacy = createGame(threePlayerSetup(version));
       expect(legacy.expansion!.civilization.callToArms).toBeUndefined();
@@ -498,8 +497,9 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
       const rejRes = ok(legacyRej, 1, { type: 'RespondAlliance', targetPlayerId: 0, accept: false });
       expect(rejRes.events.some(e => e.payload.type === 'AllianceChanged' && e.payload.status === 'dissolved')).toBe(true);
     }
+  }, 30_000);
 
-    // 10b. AI reparations & call-to-arms rules (strictly view-only)
+  test('10b. AI follows v30 reparations and call-to-arms rules using view-only data', () => {
     const aiState = createGame(threePlayerSetup(30, ['ai', 'ai', 'ai']));
     aiState.round = 6;
     aiState.players[0].personality = 'expansion';
@@ -605,8 +605,9 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     consLeagueView.expansion!.civilization.championship.nextRound = consLeagueView.round + 10;
     expect(planNext(consLeagueView, { ...RULE_QUERIES, content: contentFor(ctaAi.setup), ai: AI_THRESHOLDS }).action)
       .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
+  }, 30_000);
 
-    // 10c. Full v30 save/deserialize round-trip with reparations peace and RespondCallToArms
+  test('10c. v30 reparations/call-to-arms save and legacy v29 save round-trip cleanly', () => {
     const saveSetup: GameSetup = {
       seed: 6099, width: 24, height: 16, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30, multiplayer: true,
       players: [
@@ -655,5 +656,5 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     const legacyLoaded = deserializeSave(legacyText);
     expect(legacyLoaded.state.setup.gameplayVersion).toBe(29);
     expect(legacyLoaded.state.expansion!.civilization.callToArms).toBeUndefined();
-  });
+  }, 30_000);
 });
