@@ -81,10 +81,10 @@ const DUEL_BLOCKERS: Record<string, string> = {
   'not-your-turn': '现在不是你的回合。', 'rival-duels-unavailable': '本局没有劲敌对决。',
 };
 /** The stake row and what each outcome pays (§3.1), from the viewer's own ledger. */
-function stakeMarkup(view: PlayerView, stake: RivalDuelStake, estimate: number | null): string {
+export function stakeMarkup(view: PlayerView, stake: RivalDuelStake, estimate: number | null): string {
   const rivals = view.expansion?.rivals, visit = Math.max(0, (rivals?.encounter ?? 1) - 1), reward = RIVAL_RULES_V24.rewards[visit] as { gold: number; pokeBalls?: number; research?: number; xp?: number };
   const tuning = depth26Tuning(contentForView(view)), half = (value = 0) => Math.round(value * tuning.sparRewardPercent / 100);
-  const prize = Math.min(Math.floor(view.economy.player.gold * tuning.prizePercent / 100), tuning.prizePerVisit * (visit + 1));
+  const prize = Math.max(0, Math.min(Math.floor(view.economy.player.gold * tuning.prizePercent / 100), tuning.prizePerVisit * (visit + 1)));
   const full = `金币 ${reward.gold}${reward.pokeBalls ? `、精灵球 ${reward.pokeBalls}` : ''}${reward.research ? `、科研 ${reward.research}` : ''}${reward.xp ? `、参战经验 ${reward.xp}` : ''}`;
   const spar = rivals?.sparRewarded ? '这次登场的切磋奖励已领过' : `金币 ${half(reward.gold)}${reward.pokeBalls ? `、精灵球 ${half(reward.pokeBalls)}` : ''}${reward.research ? `、科研 ${half(reward.research)}` : ''}`;
   return `<p class="lp-stakes" role="radiogroup" aria-label="赌注">`

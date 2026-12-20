@@ -145,6 +145,12 @@ export function step(state: GameState, command: Command, content: Content = cont
       knowledgeRefreshed = true;
       events.push(...recordExpansion(state, next, command, events, content));
       expansionRecorded = true;
+      // W3 (v30 §2.5 E1): at the full round-end settlement boundary, any civilization ending at
+      // gold >= 0 (including via round-end expansion income) clears both bankrupt and deficitRounds.
+      if (isV30(next)) for (const player of Object.values(next.players)) if (player.gold >= 0) {
+        delete player.deficitRounds;
+        delete player.bankrupt;
+      }
       if (!next.outcome && next.round >= (next.setup.roundLimit ?? 100)) events.push(...finishGame(next, 'score', undefined, content));
       else if (!next.outcome) next.round++;
       for (const unit of Object.values(next.units)) { unit.actionLeft = !next.outcome && isMapUnit(unit) ? 1 : 0; delete unit.movesSpent; }
@@ -157,8 +163,6 @@ export function step(state: GameState, command: Command, content: Content = cont
   else if (action.type !== 'Move' && action.type !== 'EndTurn') events.push(...applyEconomyAction(next, command.actorId, action, content));
   // v28 §1-A: any other order to a unit ends its standing order (no-op before v28).
   clearStanceAfter(next, command.actorId, action);
-  // W3 (v30 §2.5 E1): once gold recovers to ≥ 0 mid-turn, lift bankruptcy status immediately.
-  if (isV30(next)) for (const player of Object.values(next.players)) if (player.bankrupt && player.gold >= 0) delete player.bankrupt;
   next.commandSeq++;
   // Removal observed before the transaction must clear memory even when losing
   // that unit also removes the observer's last vision source (D19).
@@ -171,5 +175,8 @@ export function step(state: GameState, command: Command, content: Content = cont
   }
   if (!knowledgeRefreshed) refreshKnowledge(next, content);
   if (!expansionRecorded) events.push(...recordExpansion(state, next, command, events, content));
+  // W3 (v30 §2.5 E1): once gold recovers to ≥ 0 mid-turn, lift bankruptcy status immediately
+  // without resetting deficitRounds (only the round-end boundary clears consecutive deficit count).
+  if (isV30(next)) for (const player of Object.values(next.players)) if (player.bankrupt && player.gold >= 0) delete player.bankrupt;
   return { ok: true, state: next, events: events.map((payload, index) => ({ seq: next.commandSeq, index, payload })) };
 }

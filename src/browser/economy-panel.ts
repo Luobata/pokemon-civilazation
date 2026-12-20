@@ -145,7 +145,7 @@ function withEscort(item: LegacyProductionItem, root: HTMLElement, view: PlayerV
 }
 /** Playtest 2026-11b: up to two quick-fill suggestions for an idle city, from the options the list offers (so the authority accepts them). */
 type QuickFill = { item: LegacyProductionItem; name: string; rounds: number | null; why: string };
-function suggestProduction(view: PlayerView, city: PlayerView['economy']['cities'][number], options: readonly LegacyProductionItem[], rounds: (item: LegacyProductionItem) => number | null): QuickFill[] {
+export function suggestProduction(view: PlayerView, city: PlayerView['economy']['cities'][number], options: readonly LegacyProductionItem[], rounds: (item: LegacyProductionItem) => number | null): QuickFill[] {
   const content = contentForView(view), picks: QuickFill[] = [];
   const name = (item: LegacyProductionItem) => item.kind === 'building' ? content.buildings[item.defId].name : item.kind === 'legend' ? legendTitle(item.defId) : item.kind === 'project' ? CITY_PROJECT_INFO[item.defId].name : content.units[item.defId].name;
   const fastest = (list: LegacyProductionItem[]) => [...list].sort((a, b) => (rounds(a) ?? 99) - (rounds(b) ?? 99) || (a.defId < b.defId ? -1 : 1))[0];
@@ -159,11 +159,13 @@ function suggestProduction(view: PlayerView, city: PlayerView['economy']['cities
   const project = cityProjectCandidates(view, city.id, content)[0]?.item;
   if (project?.kind === 'project' && picks.length < 2 && options.some(item => item.kind === 'project' && item.defId === project.defId))
     picks.push({ item: project, name: name(project), rounds: rounds(project), why: `城市计划：${projectEffectText(view, project.defId, content)}。` });
+  const bankruptBlocked = isV30(view) && Boolean(view.economy.player.bankrupt);
   const strength = (item: LegacyProductionItem) => item.kind === 'pokemon' ? content.species[item.defId].attack + content.species[item.defId].defense : -1;
-  const pokemon = isV30(view) && view.economy.player.bankrupt ? undefined
+  const pokemon = bankruptBlocked ? undefined
     : [...options.filter(item => item.kind === 'pokemon')].sort((a, b) => strength(b) - strength(a) || (a.defId < b.defId ? -1 : 1))[0];
   if (pokemon?.kind === 'pokemon' && picks.length < 2) picks.push({ item: pokemon, name: name(pokemon), rounds: rounds(pokemon), why: `可训练的最强宝可梦（攻 ${content.species[pokemon.defId].attack} · 防 ${content.species[pokemon.defId].defense}）。` });
-  if (!picks.length && options[0]) picks.push({ item: options[0], name: name(options[0]), rounds: rounds(options[0]), why: '现在能生产的项目。' });
+  const fallback = bankruptBlocked ? options.find(item => item.kind !== 'pokemon') : options[0];
+  if (!picks.length && fallback) picks.push({ item: fallback, name: name(fallback), rounds: rounds(fallback), why: '现在能生产的项目。' });
   return picks.slice(0, 2);
 }
 function quickFillMarkup(picks: readonly QuickFill[], disabled: boolean): string {
