@@ -1,3 +1,4 @@
+import { isV30 } from '../content/eras.ts';
 import { clonePlain } from './clone.ts';
 import { BUILDER_RULES } from '../content/roles.ts';
 import { completeLegendWonder } from './legends.ts';
@@ -14,7 +15,7 @@ import { TREE_RULES } from '../content/tech-tree.ts';
 import { onTechTree, treeGateOpen } from './tech-tree.ts';
 import type { Content, UnitIdentity } from '../content/units.ts';
 import { hexToIndex, neighbors } from './hex.ts';
-import { besideStrikingWild, canEnterTile, usesDeploymentRulesV25 } from './movement.ts';
+import { besideStrikingWild, canDeployUnitOnTile, usesDeploymentRulesV25 } from './movement.ts';
 import { wanderersFor } from '../content/roster.ts';
 import { placementBlocked } from './stacking.ts';
 import { completeCityProject, stateProjectsDone } from './city-projects.ts';
@@ -32,7 +33,7 @@ function deploy(state: GameState, city: CityState, pending: PendingDeployment, c
   const occupied = new Set([...placementBlocked(state, identity, city.ownerId, content), ...Object.values(state.cities).map(entity => hexToIndex(entity.position, state.map))]);
   const free = neighbors(city.position, state.map).filter(hex => {
     const index = hexToIndex(hex, state.map);
-    return index !== null && !occupied.has(index) && canEnterTile(identity, state.map, index, content);
+    return index !== null && !occupied.has(index) && canDeployUnitOnTile(identity, state.map, index, content, isV30(state));
   }).sort((a, b) => hexToIndex(a, state.map)! - hexToIndex(b, state.map)!);
   // v25 fix 2: prefer a tile that no striking wild Pokémon stands beside (the lowest such tile), else the lowest free tile as before.
   const units = usesDeploymentRulesV25(state) ? Object.values(state.units).filter(isMapUnit) : [];

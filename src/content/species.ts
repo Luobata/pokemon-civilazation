@@ -84,7 +84,8 @@ export type SpeciesDefinition = {
   /** Gameplay v14: conditions on `evolution` itself (e.g. a cross-generation evolution). */
   evolutionCondition?: EvolutionCondition;
 };
-export type EvolutionCondition = { minGeneration?: number; time?: 'day' | 'night'; biome?: BiomeId };
+export type StoneAlternative = { stoneId: 'fireStone' | 'waterStone' | 'leafStone' | 'thunderStone' | 'moonStone'; since: number };
+export type EvolutionCondition = { minGeneration?: number; time?: 'day' | 'night'; biome?: BiomeId; stoneAlternative?: StoneAlternative };
 export type EvolutionOption = { speciesId: SpeciesId; xp: number; gold: number; requiresTraining: boolean } & EvolutionCondition;
 const land: BiomeId[] = ['grassland', 'forest', 'mountain', 'desert', 'snow'];
 const allTerrain: BiomeId[] = [...land, 'ocean', 'volcano'];

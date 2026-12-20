@@ -1,4 +1,5 @@
 // Sacred sanctuaries: continent-proportional placement, establishment, guardian challenge, and origin victory.
+import { isV30 } from '../content/eras.ts';
 import type { CivilizationContent } from '../content/civilization-systems.ts';
 import { battleRosterFromState, civilization, guardianFighter, isPokemon, relayFighters, tabletClaimed, teamPower } from './civilization-model.ts';
 import type { CivilizationAction, CivilizationHost, CivilizationView, SanctuarySite } from './civilization-model.ts';
@@ -46,6 +47,12 @@ export function selectSanctuarySites(state: CivilizationHost, content: Civilizat
   const cityIndexes = new Set(Object.values(state.cities)
     .map(city => hexToIndex(city.position, state.map))
     .filter((index): index is number => index !== null));
+  const blockedIndexes = new Set(cityIndexes);
+  if (isV30(state) && state.expansion?.world) {
+    for (const nest of Object.values(state.expansion.world.nests)) blockedIndexes.add(nest.tileIndex);
+    for (const overlord of Object.values(state.expansion.world.overlords)) blockedIndexes.add(overlord.tileIndex);
+    for (const resource of Object.values(state.expansion.world.resources)) blockedIndexes.add(resource.tileIndex);
+  }
   const chosen: number[] = [];
   const v24 = state.map.features ? sanctuaryAnchorsV24(state as CivilizationHost & { map: { features: MapFeatures } }, content.sanctuaries.definitions.length) : null;
   for (const definition of content.sanctuaries.definitions) {
@@ -54,18 +61,19 @@ export function selectSanctuarySites(state: CivilizationHost, content: Civilizat
       const continent = v24[content.sanctuaries.definitions.indexOf(definition)];
       const spread = (index: number) => Math.min(6, ...Object.values(state.cities).map(city => hexDistance(city.position, indexToHex(index, state.map), state.map))) * 16
         + Math.min(10, ...chosen.map(other => hexDistance(indexToHex(other, state.map), indexToHex(index, state.map), state.map)));
-      const options = continent.filter(index => !cityIndexes.has(index) && !chosen.includes(index) && edgeDistance(indexToHex(index, state.map), state.map) >= 1);
+      const options = continent.filter(index => !blockedIndexes.has(index) && !chosen.includes(index) && edgeDistance(indexToHex(index, state.map), state.map) >= 1);
       const best = options.sort((a, b) => spread(b) - spread(a) || a - b)[0];
       if (best !== undefined) { chosen.push(best); continue; }
     }
     const anchor = anchors[(content.sanctuaries.definitions.indexOf(definition)) % anchors.length];
-    const candidates = state.map.tiles.flatMap((biome, index) => biome === 'ocean' || cityIndexes.has(index) || chosen.includes(index)
+    const rankCandidates = (excluded: ReadonlySet<number>) => state.map.tiles.flatMap((biome, index) => biome === 'ocean' || excluded.has(index) || chosen.includes(index)
       || !worldSiteAllowed(state.map, index, 'land') ? [] : [index]).sort((a, b) => {
       const first = indexToHex(a, state.map), second = indexToHex(b, state.map);
       return hexDistance(first, anchor, state.map) - hexDistance(second, anchor, state.map)
         || edgeDistance(second, state.map) - edgeDistance(first, state.map) || a - b;
     });
-    const index = candidates[0];
+    const candidates = rankCandidates(blockedIndexes);
+    const index = candidates[0] ?? (isV30(state) ? rankCandidates(cityIndexes)[0] : undefined);
     if (index === undefined) throw new Error(`Map has fewer than four valid sanctuary tiles for ${definition.id}.`);
     chosen.push(index);
   }

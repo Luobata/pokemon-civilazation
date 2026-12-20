@@ -14,7 +14,7 @@ import { planWorldAction } from '../core/world-systems.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
 import { planLeaderAction } from '../core/leader-systems.ts';
 import type { Command, MapUnit, PlayerView, ProductionItem } from '../core/model.ts';
-import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
+import { hexDistance, hexToIndex, indexToHex } from '../core/hex.ts';
 import { workRadius } from '../core/city.ts';
 import { sightFrom } from '../core/vision-query.ts';
 import { usesV28 } from '../core/v28.ts';
@@ -64,7 +64,7 @@ import { exhaustAttackBonus } from './encounter-plan.ts';
 import { isExhausted, viewFirstBallUsed } from '../core/wild-encounters.ts';
 import { researchCaptureScore } from './research-plan.ts';
 import { embarkResearchBonus, isBoarding, moverOf, nearestTravel, safeToBoard, travelCloser, travelDistance, walkerTravel } from './travel.ts';
-import { canEnterTile, waterAccess } from '../core/movement.ts';
+import { deploymentTileExists, waterAccess } from '../core/movement.ts';
 import { wanderersFor } from '../content/roster.ts';
 import { featureVision, isEmbarked } from '../core/terrain.ts';
 import type { Goal } from './strategies.ts';
@@ -304,8 +304,8 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
         const species = content.species[id];
         if (species.role === 'fast' && !player.research.unlockedIds.includes('riding')) continue;
         if (classTrainingBlocker(view, player, view.eraProgression, badges, id, content)) continue;
-        // v24 AI: never a species with no tile next to the city it could be placed on (a water species inland would block the queue forever).
-        if (v24Ai && !neighbors(city.position, view.map).some(hex => { const tile = hexToIndex(hex, view.map); return tile !== null && canEnterTile({ kind: 'pokemon', speciesId: id }, view.map, tile, content); })) continue;
+        // v24 AI / v30 naval: never a species with no legal deployment tile next to the city (inland or lake-only for naval).
+        if (v24Ai && !deploymentTileExists(view.map, city.position, { kind: 'pokemon', speciesId: id }, content, view)) continue;
         queue({ kind: 'pokemon', defId: id }, 'military', species.attack + species.defense - species.trainCost
           + (preparingSiege && species.role === 'siege' && strategy.siegeTrainingBonus !== null ? ai[strategy.siegeTrainingBonus] : 0)
           + roleTrainingBonus(view, id, content, preparingSiege) + typeCounterBonus(view, id, content) + classTrainingBonus(view, id, content) + rivalTrainingBonus(view, id, content) + nemesisTrainingBonus(view, id, content), i);

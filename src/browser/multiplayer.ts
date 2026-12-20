@@ -1,4 +1,5 @@
 import type { SpeciesId } from '../content/species.ts';
+import type { StoneId } from '../content/world-systems.ts';
 import { bindEraPanel, renderEraPanel } from './era-panel.ts';
 import { LEADERS, LEADER_IDS, type LeaderId } from '../content/leaders.ts';
 import type { EraProgression } from '../content/eras.ts';
@@ -100,11 +101,11 @@ function updateOwnerControls(): void {
   }
 }
 
-const BASE_ACTIONS: Record<string, Record<string, 'id' | 'ids' | 'string' | 'boolean' | readonly string[] | 'hex' | 'target' | 'orders'>> = {
+const BASE_ACTIONS: Record<string, Record<string, 'id' | 'ids' | 'string' | 'boolean' | readonly string[] | 'hex' | 'target' | 'orders' | 'optionalStone'>> = {
   EndTurn: {}, Move: { unitId: 'id', to: 'hex' }, FoundCity: { unitId: 'id' }, SetResearch: { techId: 'string' },
   SetProductionQueue: { cityId: 'id', orders: 'orders' }, AssignWork: { cityId: 'id', workedTileIds: 'ids', lockedTileIds: 'ids' },
   BuyBall: { cityId: 'id', ballId: ['pokeBall', 'greatBall'], quantity: 'id' }, Attack: { unitId: 'id', target: 'target' },
-  Capture: { unitId: 'id', targetUnitId: 'id', ballId: ['pokeBall', 'greatBall'] }, Evolve: { unitId: 'id', intoSpeciesId: 'string' },
+  Capture: { unitId: 'id', targetUnitId: 'id', ballId: ['pokeBall', 'greatBall'] }, Evolve: { unitId: 'id', intoSpeciesId: 'string', stoneId: 'optionalStone' },
   DeclareWar: { targetPlayerId: 'id' }, MakePeace: { targetPlayerId: 'id' }, RespondPeace: { targetPlayerId: 'id', accept: 'boolean' },
 };
 
@@ -115,6 +116,7 @@ function defaultFor(rule: unknown): unknown {
   if (rule === 'hex') return { q: 0, r: 0 };
   if (rule === 'target') return { kind: 'unit', id: 0 };
   if (rule === 'orders') return [{ item: { kind: 'logistics', defId: 'settler' } }];
+  if (rule === 'optionalStone') return undefined;
   if (Array.isArray(rule)) return rule[0];
   return null;
 }
@@ -124,7 +126,10 @@ actionSelect.value = 'EndTurn';
 function actionForType(type: string): Record<string, unknown> {
   const action: Record<string, unknown> = { type };
   const fields = type in BASE_ACTIONS ? BASE_ACTIONS[type] : EXPANSION_ACTION_FIELDS[type as keyof typeof EXPANSION_ACTION_FIELDS] as Record<string, unknown>;
-  for (const [key, rule] of Object.entries(fields)) action[key] = defaultFor(rule);
+  for (const [key, rule] of Object.entries(fields)) {
+    const value = defaultFor(rule);
+    if (value !== undefined) action[key] = value;
+  }
   if (ui.selected !== null && 'unitId' in fields) action.unitId = ui.selected;
   if (ui.selectedCity !== null && 'cityId' in fields) action.cityId = ui.selectedCity;
   return action;
@@ -262,8 +267,8 @@ function confirmDistrictPlacement(): void {
   }
   void send(result.action);
 }
-function evolveSelected(intoSpeciesId?: SpeciesId): void {
-  const action = buildEvolveAction(view, ui.selected, intoSpeciesId);
+function evolveSelected(intoSpeciesId?: SpeciesId, stoneId?: StoneId): void {
+  const action = buildEvolveAction(view, ui.selected, intoSpeciesId, stoneId);
   if (!action) { say('当前单位没有可用的常规进化。', true); return; }
   issue(action);
 }

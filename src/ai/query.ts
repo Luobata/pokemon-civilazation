@@ -2,7 +2,7 @@ import type { AiThresholds } from './thresholds.ts';
 import { GAME_CONTENT, contentForView } from '../content/units.ts';
 import { openingTuning } from '../content/pace-v27.ts';
 import type { Content } from '../content/units.ts';
-import { canResearch } from '../core/economy-commands.ts';
+import { canResearch, viewSiteBlocksCity } from '../core/economy-commands.ts';
 import { reachablePaths } from '../core/movement.ts';
 import { previewAttack, previewCapture } from '../core/preview.ts';
 import { viewGymBlocksCity } from '../core/gym-circuit.ts';
@@ -30,6 +30,7 @@ function siteRadius(view: PlayerView, content?: Content): number {
 export function isCitySite(view: PlayerView, position: Hex, content?: Content): boolean {
   const index = hexToIndex(position, view.map);
   if (index === null || view.map.tiles[index] === null || view.map.tiles[index] === 'ocean' || isPeak(view.map, index) || isLandmarkTile(view.map, index) || viewGymBlocksCity(view, index)
+    || viewSiteBlocksCity(view, index) !== null
     || knownCities(view).some(city => hexDistance(city.position, position, view.map) < 4)) return false;
   // An unobserved tile inside the exclusion radius may contain an undiscovered city.
   // Explore it first; never query authoritative hidden city positions.

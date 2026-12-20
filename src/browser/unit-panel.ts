@@ -41,6 +41,7 @@ import { previewAttack, previewCapture } from '../core/preview.ts';
 import { MAX_RAID_REASONS, viewRaidDynamaxBlocker } from '../core/max-raids.ts';
 import { pokemonPortrait } from './sprites.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
+import type { StoneId } from '../content/world-systems.ts';
 import { civHint } from './civ-hint.ts';
 import { researchCardMarkup } from './research-card.ts';
 import { typeBadge, uiIcon } from './ui-icons.ts';
@@ -56,7 +57,7 @@ type Callbacks = {
   mode: (mode: ActionMode) => void;
   confirm: () => void;
   cancel: () => void;
-  evolve: (intoSpeciesId?: SpeciesId) => void;
+  evolve: (intoSpeciesId?: SpeciesId, stoneId?: StoneId) => void;
   ball: (ballId: BallId) => void;
   found: () => void;
   improve?: (tileIndex: number, kind: ImprovementId) => void;
@@ -218,9 +219,9 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
   root.querySelector('#move-unit')?.addEventListener('click', () => callbacks.mode(mode === 'move' ? null : 'move'));
   root.querySelector('#attack-unit')?.addEventListener('click', () => callbacks.mode(mode === 'attack' ? null : 'attack'));
   root.querySelector('#capture-unit')?.addEventListener('click', () => callbacks.mode(mode === 'capture' ? null : 'capture'));
-  root.querySelector('#evolve-unit')?.addEventListener('click', () => callbacks.evolve(CONTENT.roster && evolution ? evolution.speciesId : undefined));
+  root.querySelector('#evolve-unit')?.addEventListener('click', () => callbacks.evolve(CONTENT.roster && evolution ? evolution.speciesId : undefined, evolutionState(view, unit, CONTENT).stoneAlternativeId));
   if (callbacks.issue) bindGoldSinkButtons(root, callbacks.issue);
-  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-evolve]')) button.addEventListener('click', () => callbacks.evolve(button.dataset.evolve as SpeciesId));
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-evolve]')) button.addEventListener('click', () => callbacks.evolve(button.dataset.evolve as SpeciesId, (button.dataset.stone || undefined) as StoneId | undefined));
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-evolve-stone]')) button.addEventListener('click', () => {
     const [intoSpeciesId, stoneId] = button.dataset.evolveStone!.split(':');
     callbacks.issue?.({ type: 'UseEvolutionStone', unitId: unit.id, intoSpeciesId: intoSpeciesId as SpeciesId, stoneId: stoneId as never });

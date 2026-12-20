@@ -1,4 +1,5 @@
 // Civilization expansion coordinator: offerings/phantoms, sanctuaries, championship, and deep alliances.
+import { isV30 } from '../content/eras.ts';
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import type { CivilizationContent, PhantomCategory } from '../content/civilization-systems.ts';
 import { applyRelationAction, planRelationAction, resolveRelationRound, validateRelationAction } from './alliances.ts';
@@ -141,7 +142,11 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
     summonedPhantomIds: [], activePhantoms: [], hallOfFame: [], phantomNameLedger: {},
   };
   const ownedUnits = Object.values(state.units).filter(unit => unit.ownerId === playerId).sort((a, b) => a.id - b.id);
-  const visibleSanctuaries = civilizationState.sanctuaries.filter(site => visible(site.position));
+  const exploredTileIds = new Set(state.knowledge[playerId]?.exploredTileIds ?? []);
+  const sanctuaryKnown = isV30(state)
+    ? (position: Hex) => { const idx = hexToIndex(position, state.map); return idx !== null && (visibleTileIds.has(idx) || exploredTileIds.has(idx)); }
+    : visible;
+  const visibleSanctuaries = civilizationState.sanctuaries.filter(site => sanctuaryKnown(site.position));
   return {
     version: 1,
     playerId,

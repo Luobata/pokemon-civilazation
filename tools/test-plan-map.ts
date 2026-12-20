@@ -55,7 +55,7 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/audio/**', 'src/browser/music-director.ts'], specs: ['audio.spec.ts', 'combat-presentation.spec.ts'], why: 'audio' },
   { files: ['src/browser/battle-*.ts', 'src/browser/fx/**', 'src/browser/lineup-picker.ts', 'src/browser/matchup-grid.ts', 'src/browser/evolution-panel.ts',
     'src/browser/combat-preview.ts', 'src/browser/target-preview.ts', 'src/browser/attack-reason.ts', 'src/browser/capture-reason.ts',
-    'src/browser/action-targets.ts'], specs: BATTLE, why: 'battle presentation, game-kit FX adapter, and previews' },
+    'src/browser/action-targets.ts'], specs: [...BATTLE, 'w4-content-world.spec.ts'], why: 'battle presentation, game-kit FX adapter, and previews' },
   { files: ['src/browser/vendor/game-kit/**'], specs: [...MAP, ...BATTLE],
     why: 'vendored game-kit timeline/easing, camera, rng, and replay-hash modules' },
   { files: ['src/browser/unit-panel.ts', 'src/browser/unit-action-bar.ts', 'src/browser/selection-panel.ts', 'src/browser/promotion-panel.ts'],
@@ -118,6 +118,7 @@ export const SPEC_RULES: SpecRule[] = [
     'src/core/legend-favor.ts', 'src/core/max-raids.ts', 'src/core/raids.ts', 'src/core/opening-safety.ts', 'src/core/wild-encounters.ts', 'public/trainers/**'],
   specs: PACE_V27, why: 'gameplay v27 panels and the numbers they show' },
   { files: ['src/browser/render/**'], specs: ['pace-v27-events.spec.ts'], why: 'Max raid aura and shield pips in flat, 2.5D and painted' },
+  { files: ['src/content/pace-v30.ts'], specs: ['w4-content-world.spec.ts'], why: 'gameplay v30 tuning and W4 world/content UI' },
 ];
 
 /** Changed files that also need the production-build e2e (tests/browser-prod: CSS bundle order, overlay placement). */

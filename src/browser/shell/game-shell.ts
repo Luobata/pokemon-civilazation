@@ -1,5 +1,6 @@
 // Shared game-shell operations reused by single-player (main.ts) and multiplayer (multiplayer.ts).
 import type { SpeciesId } from '../../content/species.ts';
+import type { StoneId } from '../../content/world-systems.ts';
 import { GAME_CONTENT, contentForView } from '../../content/units.ts';
 import { previewDistrict } from '../../core/districts.ts';
 import { hexToIndex, indexToHex } from '../../core/hex.ts';
@@ -74,12 +75,12 @@ export function buildConfirmTargetAction(ui: UIState): Command['action'] | null 
 }
 
 /** Builds an Evolve command for the selected own Pokémon if an evolution target exists. */
-export function buildEvolveAction(view: PlayerView | null, unitId: number | null, intoSpeciesId?: SpeciesId): Command['action'] | null {
+export function buildEvolveAction(view: PlayerView | null, unitId: number | null, intoSpeciesId?: SpeciesId, stoneId?: StoneId): Command['action'] | null {
   const unit = view?.units.find(candidate => candidate.id === unitId && candidate.ownerId === view.playerId && candidate.kind === 'pokemon');
   const content = view ? contentForView(view) : GAME_CONTENT;
   const evolution = unit?.kind === 'pokemon' ? content.species[unit.speciesId].evolution : null;
   if (!view || !unit || !(intoSpeciesId ?? evolution)) return null;
-  return { type: 'Evolve', unitId: unit.id, intoSpeciesId: intoSpeciesId ?? evolution!.speciesId };
+  return { type: 'Evolve', unitId: unit.id, intoSpeciesId: intoSpeciesId ?? evolution!.speciesId, ...(stoneId ? { stoneId } : {}) };
 }
 
 /** Applies common UI selection / action-mode state updates after an accepted command. */

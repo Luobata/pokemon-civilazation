@@ -7,6 +7,8 @@ import { unitDefinition, contentFor } from '../content/units.ts';
 import type { SpeciesId } from '../content/units.ts';
 import { BALLS, BUILDINGS, TECHS } from '../content/economy.ts';
 import type { BallId, BuildingId, TechId } from '../content/economy.ts';
+import { STONE_IDS, WORLD_DEFINITIONS } from '../content/world-systems.ts';
+import type { StoneId } from '../content/world-systems.ts';
 import type { Command, ProductionItem, StepResult } from '../core/model.ts';
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -109,7 +111,8 @@ function renderFields() {
   if (type === 'BuyBall') fields += input('quantity', '数量', 1);
   if (type === 'Attack') fields += select('targetKind', '目标类型', [{ id: 'unit', label: '单位' }, { id: 'city', label: '城市' }]) + input('targetId', '目标 ID', 0);
   if (type === 'Capture') fields += input('targetId', '野生单位 ID', Object.values(state.units).find(unit => unit.ownerId === null)?.id ?? 0);
-  if (type === 'Evolve') fields += select('speciesId', '进化为', species);
+  if (type === 'Evolve') fields += select('speciesId', '进化为', species)
+    + select('stoneId', '替代进化石（可选）', [{ id: '', label: '不使用' }, ...STONE_IDS.map(id => ({ id, label: WORLD_DEFINITIONS.stones[id].name }))]);
   if (type === 'AssignWork') fields += input('worked', '工作地块 ID（逗号分隔）', '', false) + input('locked', '锁定地块 ID（逗号分隔）', '', false);
   if (type === 'SetProductionQueue') fields += select('production', '替换队列为一项', [
     { id: 'logistics:settler', label: '训练开拓队' },
@@ -150,7 +153,10 @@ function buildAction(): Command['action'] {
     }
     case 'Attack': return { type, unitId: number('unitId'), target: { kind: value('targetKind') as 'unit' | 'city', id: number('targetId') } };
     case 'Capture': return { type, unitId: number('unitId'), targetUnitId: number('targetId'), ballId: value('ballId') as BallId };
-    case 'Evolve': return { type, unitId: number('unitId'), intoSpeciesId: value('speciesId') as SpeciesId };
+    case 'Evolve': {
+      const stoneId = value('stoneId');
+      return { type, unitId: number('unitId'), intoSpeciesId: value('speciesId') as SpeciesId, ...(stoneId ? { stoneId: stoneId as StoneId } : {}) };
+    }
     case 'DeclareWar': case 'MakePeace': return { type, targetPlayerId: number('targetPlayerId') };
     case 'RespondPeace': return { type, targetPlayerId: number('targetPlayerId'), accept: value('accept') === 'true' };
     default: throw new Error('请选择系统支持的操作');

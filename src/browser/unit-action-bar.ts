@@ -14,7 +14,10 @@ import type { EvolutionOption, SpeciesId } from '../content/species.ts';
 import { stoneEvolutionsFor } from '../content/roster.ts';
 import { EVOLUTION_BLOCKER_TEXT, evolutionBlocker, evolutionOptions, playerGeneration, tileBiome } from '../core/roster.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
+import type { StoneId } from '../content/world-systems.ts';
 import { hexDistance, hexToIndex } from '../core/hex.ts';
+import { viewSiteBlocksCity } from '../core/economy-commands.ts';
+import { stoneAlternativeEvaluations } from './evolution-panel.ts';
 import type { Command, MapUnit, PlayerView, UnitStance } from '../core/model.ts';
 import { fortifyPercent } from '../core/stances.ts';
 import { usesV28 } from '../core/v28.ts';
@@ -45,22 +48,30 @@ export function evolutionState(view: PlayerView, unit: Pokemon, content: Content
   const branchContext = { generation: playerGeneration(player, view.eraProgression), round: view.round, biome: tileBiome(view, unit.position) };
   const branches = content.roster ? evolutionOptions(content, unit.speciesId).filter(option => !stonePaths.some(path => path.intoSpeciesId === option.speciesId)) : [];
   const branchReady = (option: EvolutionOption) => meets(option) && !evolutionBlocker(content, option, branchContext);
-  // Main button: a branch that can evolve now, else one whose conditions hold (only EXP / gold missing), else the first.
-  const evolution = content.roster ? branches.find(branchReady) ?? branches.find(option => !evolutionBlocker(content, option, branchContext)) ?? branches[0] ?? null : species.evolution;
+  // Main button: a branch that can evolve now, else one via v30 stone alternative, else one whose conditions hold (only EXP / gold missing), else the first.
+  const readyAlt = content.roster ? stoneAlternativeEvaluations(view, unit, content).find(item => item.ready) : undefined;
+  const naturalReady = content.roster ? branches.find(branchReady) : undefined;
+  const evolution = content.roster ? naturalReady ?? readyAlt?.option ?? branches.find(option => !evolutionBlocker(content, option, branchContext)) ?? branches[0] ?? null : species.evolution;
+  const stoneAlternativeId = content.roster && !naturalReady && readyAlt ? readyAlt.stoneId : undefined;
+  const stoneAlternativeNote = content.roster && !naturalReady && readyAlt ? readyAlt.note : undefined;
   const stoneEvolution = view.expansion && (content.roster ? !branches.length && stonePaths[0] : WORLD_DEFINITIONS.stoneEvolutions.find(path => path.fromSpeciesId === unit.speciesId));
-  const canEvolve = Boolean(evolution && !stoneEvolution && (content.roster ? branchReady(evolution as EvolutionOption) : meets(evolution)));
+  const canEvolve = Boolean(evolution && !stoneEvolution && (content.roster ? (Boolean(naturalReady) || Boolean(readyAlt)) : meets(evolution)));
   const blocker = content.roster && evolution && !canEvolve ? evolutionBlocker(content, evolution as EvolutionOption, branchContext) : null;
-  return { evolution, stoneEvolution, canEvolve, blocker, branches, branchContext, branchReady, candyPrice };
+  return { evolution, stoneEvolution, stoneAlternativeId, stoneAlternativeNote, canEvolve, blocker, branches, branchContext, branchReady, candyPrice };
 }
 
 /** Why the settler cannot found a city here (null when the known site rules hold). */
 export function foundingReason(view: PlayerView, unit: MapUnit): string | null {
   const nearest = [...view.cities, ...Object.values(view.knowledge.lastKnownCities)]
     .reduce((distance, city) => Math.min(distance, hexDistance(unit.position, city.position, view.map)), Infinity);
-  const biome = view.map.tiles[hexToIndex(unit.position, view.map)!];
+  const index = hexToIndex(unit.position, view.map)!;
+  const biome = view.map.tiles[index];
+  const siteBlock = viewSiteBlocksCity(view, index);
   return !unit.actionLeft ? '本回合已行动。结束回合后，开拓队恢复行动点。'
     : biome === 'ocean' ? '海洋上无法建城，请选择陆地。'
-    : viewGymBlocksCity(view, hexToIndex(unit.position, view.map)!) ? '巡回道馆所在的地块不能建城，请移到旁边的格子。'
+    : viewGymBlocksCity(view, index) ? '巡回道馆所在的地块不能建城，请移到旁边的格子。'
+    : siteBlock === 'nest' ? '暴走巢穴所在的地块不能建城，请先清剿或移到旁边的格子。'
+    : siteBlock === 'sanctuary' ? '圣所所在的地块不能建城，请移到旁边的格子。'
     : nearest < 4 ? `距最近已知城市 ${nearest} 格，至少需要 4 格。请继续向外探索。` : null;
 }
 
@@ -105,7 +116,7 @@ function actionIcon(name: IconName): string {
 
 export type UnitBarCallbacks = {
   mode: (mode: ActionMode) => void;
-  evolve: (intoSpeciesId?: SpeciesId) => void;
+  evolve: (intoSpeciesId?: SpeciesId, stoneId?: StoneId) => void;
   found: () => void;
   improve: (tileIndex: number, kind: ImprovementId) => void;
   /** v23: pillage / repair orders (any other command the bar issues directly). */
@@ -125,7 +136,7 @@ export type UnitBarGoTo = { mode: boolean; turns: number | null; arrived: boolea
 type BarAction = {
   id: string; action: string; icon?: IconName; kit?: UiIconName; label: string; hotkey: string; key: string;
   /** Full description (title line of the hover card, accessible name). */
-  title: string; reason: string | null; detail: string; selected?: boolean; tone?: 'attack' | 'primary'; data?: string; attention?: boolean;
+  title: string; reason: string | null; detail: string; selected?: boolean; tone?: 'attack' | 'primary'; data?: string; stoneId?: StoneId; attention?: boolean;
   /** U6: a small count on the button (the capture button shows the balls in stock). */
   count?: number;
 };
@@ -187,8 +198,9 @@ function barActions(view: PlayerView, unit: MapUnit, mode: ActionMode, lock: str
       id: 'evolve-unit', action: 'evolve', icon: 'evolve', label: '进化', hotkey: 'E', key: UNIT_BAR_HOTKEYS.evolve,
       title: evolution ? `${candy !== null ? `神奇糖果 · ${candy} 金 → ` : '进化→'}${content.species[evolution.speciesId].name}`
         : state.stoneEvolution ? `进化石进化→${content.species[state.stoneEvolution.intoSpeciesId]?.name ?? ''}` : '不可进化',
-      reason: blocked(evolveReason), data: content.roster && evolution ? evolution.speciesId : '',
-      detail: evolution ? `进化条件：EXP ${evolution.xp} + ${evolution.gold} 金币${evolution.requiresTraining ? ' + 特训法' : ''}。` : '',
+      reason: blocked(evolveReason), data: content.roster && evolution ? evolution.speciesId : '', stoneId: state.stoneAlternativeId,
+      detail: state.stoneAlternativeNote ? `${state.stoneAlternativeNote}。进化条件：EXP ${evolution!.xp} + ${evolution!.gold} 金币${evolution!.requiresTraining ? ' + 特训法' : ''}。`
+        : evolution ? `进化条件：EXP ${evolution.xp} + ${evolution.gold} 金币${evolution.requiresTraining ? ' + 特训法' : ''}。` : '',
     });
   }
   if (unit.kind === 'logistics' && unit.role !== 'builder' && unit.role !== 'trader') {
@@ -299,7 +311,7 @@ export function renderUnitActionBar(view: PlayerView, selected: number | null, m
   if (menuOpen && (lock || options.length < 2)) menuOpen = false;
   const name = unitDefinition(unit, contentForView(view)).name;
   const markup = `<span class="unit-action-name">${escapeHtml(name)}</span>${actions.map(item => `<span class="unit-action-slot">
-    <button type="button" id="${item.id}" class="unit-action${item.selected ? ' selected' : ''}${item.tone ? ` ${item.tone}` : ''}${item.attention ? ' attention' : ''}" data-action="${item.action}" data-hotkey="${escapeHtml(item.key)}"${item.data ? ` data-species="${item.data}"` : ''}
+    <button type="button" id="${item.id}" class="unit-action${item.selected ? ' selected' : ''}${item.tone ? ` ${item.tone}` : ''}${item.attention ? ' attention' : ''}" data-action="${item.action}" data-hotkey="${escapeHtml(item.key)}"${item.data ? ` data-species="${item.data}"` : ''}${item.stoneId ? ` data-stone="${item.stoneId}"` : ''}
       aria-label="${escapeHtml(item.title)}" aria-keyshortcuts="${item.key === ' ' ? 'Space' : item.key === 'backspace' ? 'Backspace' : item.hotkey}" aria-describedby="${item.id}-tip"${item.selected ? ' aria-pressed="true"' : ''}
       title="${escapeHtml(item.reason ? `${item.title}：${item.reason}` : `${item.title}（${item.hotkey}）`)}"${item.reason ? ` data-reason="${escapeHtml(item.reason)}" disabled` : ''}>
       <span class="unit-action-icon">${item.kit ? uiIcon(item.kit, { size: actionIconSize() }) : actionIcon(item.icon!)}</span><span class="unit-action-label">${item.label}</span><kbd>${item.hotkey}</kbd>${item.count !== undefined ? `<span class="unit-action-count${item.count ? '' : ' empty'}" aria-hidden="true">${item.count}</span>` : ''}</button>
@@ -317,7 +329,7 @@ function run(button: HTMLButtonElement) {
       const mode = button.dataset.action as Exclude<ActionMode, null>;
       callbacks.mode(button.classList.contains('selected') ? null : mode); return;
     }
-    case 'evolve': callbacks.evolve((button.dataset.species || undefined) as SpeciesId | undefined); return;
+    case 'evolve': callbacks.evolve((button.dataset.species || undefined) as SpeciesId | undefined, (button.dataset.stone || undefined) as StoneId | undefined); return;
     case 'found': callbacks.found(); return;
     case 'improve':
       if (options.length === 1) { menuOpen = false; callbacks.improve(options[0].tileIndex, options[0].kind); return; }

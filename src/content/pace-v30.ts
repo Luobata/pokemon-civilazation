@@ -16,8 +16,13 @@ export type LeagueV30Tuning = Record<string, never>;
 export const LEAGUE_V30_TUNING: LeagueV30Tuning = {};
 
 // ---------- World section (W3 / W4) ----------
-export type WorldV30Tuning = Record<string, never>;
-export const WORLD_V30_TUNING: WorldV30Tuning = {};
+export type WorldV30Tuning = {
+  /** v30 §2.3: leagueRules score multiplier permille (1080 = ×1.08; v27–v29 stay 1200 in balance.ts). */
+  leagueScoreMultiplier: number;
+};
+export const WORLD_V30_TUNING: WorldV30Tuning = {
+  leagueScoreMultiplier: 1080,
+};
 
 // ---------- Diplomacy section (W6) ----------
 export type DiplomacyV30Tuning = Record<string, never>;

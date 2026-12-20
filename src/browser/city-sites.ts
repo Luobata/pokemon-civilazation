@@ -11,6 +11,7 @@ import type { EssenceId } from '../content/essences.ts';
 import { contentForView } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { knownCities } from '../ai/query.ts';
+import { viewSiteBlocksCity } from '../core/economy-commands.ts';
 import { viewGymBlocksCity } from '../core/gym-circuit.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
 import type { Hex } from '../core/hex.ts';
@@ -48,11 +49,12 @@ function siteContext(view: PlayerView): SiteContext {
     essenceBiomes: new Map((Object.keys(ESSENCES) as EssenceId[]).map(id => [ESSENCES[id].biome, id])) };
 }
 /** Why a known land tile cannot take a city on what the player knows (null: it can). Water and unknown tiles are not asked. */
-type SiteBlock = 'peak' | 'landmark' | 'gym' | 'near-city' | 'unexplored-ring';
+type SiteBlock = 'peak' | 'landmark' | 'gym' | 'site' | 'near-city' | 'unexplored-ring';
 function siteBlock(view: PlayerView, context: SiteContext, index: number, position: Hex): SiteBlock | null {
   if (isPeak(view.map, index)) return 'peak';
   if (isLandmarkTile(view.map, index)) return 'landmark';
   if (viewGymBlocksCity(view, index)) return 'gym';
+  if (viewSiteBlocksCity(view, index) !== null) return 'site';
   if (context.cities.some(city => hexDistance(city, position, view.map) < 4)) return 'near-city';
   if (within(view, position, 1).some(tile => view.map.tiles[tile] === null)) return 'unexplored-ring';
   return null;
