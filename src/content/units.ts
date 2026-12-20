@@ -26,6 +26,7 @@ import { ROSTER_V26_EVOLUTIONS, ROSTER_V26_SPECIES, ROSTER_V26_TAGS } from './ro
 import type { Depth26Tuning } from './depth-v26.ts';
 import { PACE27_TUNING } from './pace-v27.ts';
 import type { Pace27Tuning } from './pace-v27.ts';
+import type { Pace30Tuning } from './pace-v30.ts';
 
 export const STARTER_IDS = ['bulbasaur', 'charmander', 'squirtle'] as const;
 export type StarterId = (typeof STARTER_IDS)[number];
@@ -72,6 +73,7 @@ export type Content = {
   world24: World24Tuning;
   depth26: Depth26Tuning;
   pace27: Pace27Tuning;
+  pace30?: Pace30Tuning;
 };
 
 const land: BiomeId[] = ['grassland', 'forest', 'mountain', 'desert', 'snow'];

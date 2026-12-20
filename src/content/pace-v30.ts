@@ -44,12 +44,31 @@ export const FAITH_V30_TUNING: FaithV30Tuning = {
 };
 
 // ---------- League section (W3 / W4) ----------
-export type LeagueV30Tuning = Record<string, never>;
-export const LEAGUE_V30_TUNING: LeagueV30Tuning = {};
+export type LeagueV30Tuning = {
+  /** W3 (§2.3): NPC total team power multiplier (permille) by team size (4 / 5 / 6 Pokémon in seasons 1–2 / 3–4 / 5+). */
+  npcTeamSizePermille: { 4: number; 5: number; 6: number };
+  /** W3 (§2.3): conference matches are exhibitions — map units keep their HP and actionLeft afterwards. */
+  exhibition: boolean;
+};
+export const LEAGUE_V30_TUNING: LeagueV30Tuning = {
+  npcTeamSizePermille: { 4: 850, 5: 920, 6: 1000 },
+  exhibition: true,
+};
 
 // ---------- World section (W3 / W4) ----------
-export type WorldV30Tuning = Record<string, never>;
-export const WORLD_V30_TUNING: WorldV30Tuning = {};
+export type WorldV30Tuning = {
+  /** W3 (§2.5 E1): overworld attack multiplier (permille) while a civilization is bankrupt (−15%). */
+  bankruptAttackPermille: number;
+  /** W3 (§2.5 E1): consecutive deficit rounds buffered before unit disbanding starts. */
+  deficitGraceRounds: number;
+  /** W3 (§2.5 E1): maximum units disbanded per round once past the grace buffer. */
+  deficitMaxDisbandPerRound: number;
+};
+export const WORLD_V30_TUNING: WorldV30Tuning = {
+  bankruptAttackPermille: 850,
+  deficitGraceRounds: 1,
+  deficitMaxDisbandPerRound: 1,
+};
 
 // ---------- Diplomacy section (W6) ----------
 export type DiplomacyV30Tuning = Record<string, never>;

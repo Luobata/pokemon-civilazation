@@ -11,6 +11,7 @@ import { TRAINER_ARCHETYPES, trainerArchetype } from '../content/conference.ts';
 import type { TrainerArchetype, TrainerArchetypeId } from '../content/conference.ts';
 import { depth26Tuning } from '../content/depth-v26.ts';
 import { trainersTuning } from '../content/pace-v27.ts';
+import { pace30Tuning } from '../content/pace-v30.ts';
 import { regionalSpeciesIds, stoneEvolutionsFor } from '../content/roster.ts';
 import type { TypeId } from '../content/species.ts';
 import { stableSeed } from '../content/stable-seed.ts';
@@ -159,16 +160,20 @@ export function leagueSeasonTrainers(seed: number, season: number, content: Cont
   const order = (trainer: LeagueTrainer) => stableSeed(seed, season, trainer.id, 'league-order');
   return [...leagueRoster(seed, content)].sort((a, b) => Number(previous.has(a.entrantId)) - Number(previous.has(b.entrantId)) || order(a) - order(b) || (a.id < b.id ? -1 : 1));
 }
-/** The power of the NPC team in this slot (v26's season and slot steps, the trainers' base). */
-export function leagueTeamPower(season: number, slot: number, content: Content): number {
+/** The power of the NPC team in this slot (v26's season and slot steps, the trainers' base; v30 scales by team size). */
+export function leagueTeamPower(season: number, slot: number, content: Content, v30 = false): number {
   const tuning = depth26Tuning(content);
-  return trainersTuning(content).npcBasePower + season * tuning.npcSeasonPower + slot * tuning.npcSlotPower;
+  const base = trainersTuning(content).npcBasePower + season * tuning.npcSeasonPower + slot * tuning.npcSlotPower;
+  if (!v30) return base;
+  const size = leagueTeamSize(season) as 4 | 5 | 6;
+  const permille = pace30Tuning(content).league.npcTeamSizePermille[size] ?? 1000;
+  return Math.floor(base * permille / 1000);
 }
 
 /** The season's NPC entrants from the league roster (slot order), or null for the v26 per-season draw. Public setup and history only. */
-export function leagueRosterEntrants(seed: number, season: number, content: Content, history: readonly ChampionshipSeason[] = []): ChampionshipNpc[] | null {
+export function leagueRosterEntrants(seed: number, season: number, content: Content, history: readonly ChampionshipSeason[] = [], v30 = false): ChampionshipNpc[] | null {
   return leagueSeasonTrainers(seed, season, content, history).slice(0, CIVILIZATION_CONTENT.championship.entrantCount).map((trainer, index) => ({
-    entrantId: trainer.entrantId, name: trainer.name, roster: leagueTeam(trainer, season, leagueTeamPower(season, index + 1, content), content),
+    entrantId: trainer.entrantId, name: trainer.name, roster: leagueTeam(trainer, season, leagueTeamPower(season, index + 1, content, v30), content),
   }));
 }
 
