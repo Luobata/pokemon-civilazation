@@ -35,7 +35,7 @@ const KNOWLEDGE_INVARIANT_ACTIONS = new Set<string>([
   'ProposeAlliance', 'RespondAlliance', 'DissolveAlliance', 'BetrayAlliance', 'ProposeTrade', 'RespondTrade',
   'MakeOffering', 'SummonPhantom', 'RegisterChampionshipTeam',
   'BuildContestHall', 'HoldContest', 'EnterContest', 'GiftBerry',
-  'FoundFaith', 'SpreadFaith', 'PromoteUnit',
+  'FoundFaith', 'SpreadFaith', 'PurifyCity', 'PromoteUnit',
   'RushProduction', 'SpecialTraining', 'TeachMove', 'RaidDynamax',
   'SetStance', 'AppointGovernor', 'PromoteGovernor', 'Denounce', 'RenameCity', 'RecruitGreatPerson', 'PassGreatPerson',
 ]);

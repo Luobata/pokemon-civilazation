@@ -39,6 +39,8 @@ import { GOVERNORS } from '../content/governors.ts';
 import { GREAT_PEOPLE_BY_ID } from '../content/great-people.ts';
 import { NEST_TIER_NAMES } from '../core/nest-growth.ts';
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
+import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
+import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
 export type ToastTarget = { kind: 'screen'; screen: 'research' | 'legends' | 'era' | 'diplomacy' | 'world' | 'log' } | { kind: 'city'; cityId: number } | { kind: 'unit'; unitId: number }
@@ -46,7 +48,7 @@ export type ToastTarget = { kind: 'screen'; screen: 'research' | 'legends' | 'er
 export type ToastTone = 'research' | 'production' | 'growth' | 'wonder' | 'war' | 'info';
 /** When a persistent notification has been handled without clicking it (the player made the choice elsewhere). */
 export type ToastResolve = { kind: 'research' } | { kind: 'city-queued'; cityId: number } | { kind: 'peace-answered'; otherId: number }
-  | { kind: 'unit-recovered'; unitId: number } | { kind: 'dedication' };
+  | { kind: 'unit-recovered'; unitId: number } | { kind: 'dedication' } | { kind: 'faith-pressure'; cityId: number };
 export type Toast = { id: number; tone: ToastTone; icon: string; title: string; detail: string; action?: string; target: ToastTarget;
   persistent: boolean; resolve?: ToastResolve; /** A newer notification with the same key replaces the older one. */ key?: string;
   /** Playtest 2026-11 U8: a strategic event (war, a city lost or taken, a legend clue, the rival, the league, a wonder lost) is drawn apart from routine pings. */
@@ -326,6 +328,18 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
     }
     case 'CivilizationEliminated':
       return strategic(toast('war', '☠', `${civName(view, payload.eliminatedPlayerId)}出局`, '', null));
+    case 'CityPurified':
+      if (payload.playerId === me) {
+        return toast('growth', '☀', `${cityName(view, payload.cityId)}净化完成`,
+          payload.detached && payload.previousLegend
+            ? `外来信仰压力 −${FAITH_V30_TUNING.purifyPressureReduction}，已脱离${LEGENDS[payload.previousLegend].name}信仰（冷却 ${FAITH_V30_TUNING.purifyCooldownRounds} 轮）。`
+            : `外来信仰压力 −${FAITH_V30_TUNING.purifyPressureReduction}（冷却 ${FAITH_V30_TUNING.purifyCooldownRounds} 轮）。`,
+          { kind: 'city', cityId: payload.cityId }, '查看城市');
+      }
+      return payload.detached && payload.previousLegend
+        ? toast('info', '☀', `${cityName(view, payload.cityId)}脱离了${LEGENDS[payload.previousLegend].name}信仰`,
+          `${civName(view, payload.playerId)}净化了该城的外来信仰。`, { kind: 'screen', screen: 'world' }, '查看')
+        : null;
     default: {
       // v26 late game: contest seasons, raids, the near-victory warning, the legend race, the opening gift (late-game-ui.ts).
       // v27 ① ②: the startled civilian and the first exhaustion of a species (encounter-ui.ts).
@@ -341,6 +355,54 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
 export function leagueCountdownToast(view: PlayerView): Toast | null {
   const note = leagueCountdown(view);
   return note && toast('info', '♚', note.title, note.detail, { kind: 'screen', screen: 'world' }, note.registered ? '查看' : '去报名', { key: 'league-countdown' });
+}
+
+/** v30 (F6): notifications when an own city has foreign faith pressure >= 50 or any faith reaches >= 75% victory progress. */
+export function faithWarningToasts(view: PlayerView): Toast[] {
+  if (!isV30(view)) return [];
+  const faith = view.expansion?.faith;
+  if (!faith) return [];
+  const out: Toast[] = [];
+  const threshold = FAITH_V30_TUNING.pressureWarnThreshold;
+  for (const city of view.economy.cities) {
+    const foreign = (faith.ownCityForeignPressure?.[city.id] ?? []).filter(entry => entry.pressure >= threshold);
+    if (!foreign.length) continue;
+    const top = foreign[0]!;
+    const legend = LEGENDS[top.legend];
+    const converted = faith.cityFaith[city.id] === top.founderId;
+    out.push(strategic(toast(
+      'war', '☀',
+      `${cityName(view, city.id)}外来信仰压力预警（${top.pressure}/${FAITH_RULES.convertAt}）`,
+      `${civName(view, top.founderId)}的${legend.name}信仰${converted ? '已使本城改宗' : '正在渗透本城'}，可在城市面板花 ${FAITH_V30_TUNING.purifyGoldCost} 金净化。`,
+      { kind: 'city', cityId: city.id },
+      '查看城市',
+      decision({ kind: 'faith-pressure', cityId: city.id }, `faith-pressure:${city.id}`),
+    ))!);
+  }
+  for (const item of faith.faiths) {
+    const percent = faith.faithProgress?.[item.founderId] ?? 0;
+    if (percent < 75) continue;
+    if (item.founderId === view.playerId) {
+      out.push(toast(
+        'growth', '☀',
+        `你的信仰胜利已达 ${percent}%`,
+        `${LEGENDS[item.legend].name}信仰已覆盖 ${item.followers}/${faith.totalCities} 座城市。`,
+        { kind: 'screen', screen: 'world' },
+        '查看信仰',
+        { key: `alarm:${item.founderId}:faith` },
+      ));
+    } else {
+      out.push(strategic(toast(
+        'war', '☀',
+        `接近胜利：${civName(view, item.founderId)}的信仰已达 ${percent}%`,
+        `${LEGENDS[item.legend].name}信仰已覆盖 ${item.followers}/${faith.totalCities} 座城市，可净化己方城市或宣战提高其传教费用。`,
+        { kind: 'screen', screen: 'world' },
+        '查看信仰',
+        decision(undefined, `alarm:${item.founderId}:faith`),
+      ))!);
+    }
+  }
+  return out;
 }
 
 /** Battles that hurt the viewer: an own city attacked or taken, an own settler/builder/trader defeated. Knocked-out Pokémon are `UnitRecovering`. */
@@ -373,6 +435,12 @@ export function toastResolved(item: Toast, view: PlayerView): boolean {
   if (resolve?.kind === 'peace-answered') return !view.diplomacy.some(pair => pair.proposal?.recipientId === view.playerId && pair.proposal.proposerId === resolve.otherId);
   if (resolve?.kind === 'dedication') return !view.expansion?.eraHonors?.dedication?.pending;
   if (resolve?.kind === 'unit-recovered') return !view.recoveringUnits.some(unit => unit.id === resolve.unitId);
+  if (resolve?.kind === 'faith-pressure') {
+    const city = view.economy.cities.find(candidate => candidate.id === resolve.cityId);
+    if (!city) return true;
+    const foreign = view.expansion?.faith?.ownCityForeignPressure?.[resolve.cityId] ?? [];
+    return !foreign.some(entry => entry.pressure >= FAITH_V30_TUNING.pressureWarnThreshold);
+  }
   const target = item.target;
   return target?.kind === 'unit' && !view.units.some(unit => unit.id === target.unitId);
 }

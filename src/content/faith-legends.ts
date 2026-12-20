@@ -29,6 +29,6 @@ export const FAITH_RULES = {
   passiveRange: 4, passivePressure: 3,
   /** A city converts once pressure for a faith reaches this, and is held while it leads. */
   convertAt: 100, pressureCap: 150,
-  /** Faith victory: the founding faith is the majority in every living civilization's capital... simplified to share of all cities. */
-  winShare: 0.6, winMinimumCities: 6,
+  /** Minimum city count fallback; active faith win share is 65% in `pace27.opening.faithWinSharePercent` (legacy v26 0.6 removed in v30 W2 F7). */
+  winMinimumCities: 6,
 } as const;

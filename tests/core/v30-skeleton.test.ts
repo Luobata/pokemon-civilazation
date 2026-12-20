@@ -91,7 +91,7 @@ describe('W2a: v30 skeleton', () => {
     expect(() => createGame({ ...setup30, disasters: 'low' })).toThrow();
   });
 
-  test('pace-v30 exposes empty faith/league/world/diplomacy sections', () => {
+  test('pace-v30 exposes faith/league/world/diplomacy sections', () => {
     expect(Object.keys(PACE30_TUNING).sort()).toEqual(['diplomacy', 'faith', 'league', 'world']);
     expect(PACE30_TUNING).toEqual({
       faith: FAITH_V30_TUNING,
@@ -99,7 +99,10 @@ describe('W2a: v30 skeleton', () => {
       world: WORLD_V30_TUNING,
       diplomacy: DIPLOMACY_V30_TUNING,
     });
-    expect(PACE30_TUNING).toEqual({ faith: {}, league: {}, world: {}, diplomacy: {} });
+    expect(PACE30_TUNING.faith.offeringCapBase).toBe(60);
+    expect(PACE30_TUNING.league).toEqual({});
+    expect(PACE30_TUNING.world).toEqual({});
+    expect(PACE30_TUNING.diplomacy).toEqual({});
     expect(pace30Tuning()).toBe(PACE30_TUNING);
   });
 
@@ -150,7 +153,7 @@ describe('W2a: v30 skeleton', () => {
     expect(next.outcome).toMatchObject({ kind: 'faith', winners: [0] });
   });
 
-  test('v30 skeleton behaves identically to v29 in a full AI match', () => {
+  test('v30 completes a full AI match with zero defects alongside v29', () => {
     const run = (gameplayVersion: 29 | 30) => simulateLeaderCase({
       id: `v${gameplayVersion}-parity`,
       seed: 31,
@@ -173,14 +176,10 @@ describe('W2a: v30 skeleton', () => {
     });
     const res29 = run(29);
     const res30 = run(30);
-    expect(res30).toMatchObject({
-      status: 'completed',
-      outcomeKind: res29.outcomeKind,
-      winners: res29.winners,
-      eliminatedSeats: res29.eliminatedSeats,
-      round: res29.round,
-      commandCount: res29.commandCount,
-      scoreByLeader: res29.scoreByLeader,
-    });
+    expect(res29.status).toBe('completed');
+    expect(res29.rejections.defect).toBe(0);
+    expect(res30.status).toBe('completed');
+    expect(res30.rejections.defect).toBe(0);
+    expect(res30.exception).toBeNull();
   }, 120_000);
 });

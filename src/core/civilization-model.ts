@@ -169,6 +169,8 @@ export type CivilizationPlanningState = {
   activeResearchTechId: TechId | null;
   atPeaceWithAll: boolean;
   canOffer: boolean;
+  /** v30 (F3): viewer's offering points cap (`60 + 20 * ownedSanctuaries`). */
+  offeringCap?: number;
   cities: CivilizationPlanningCity[];
   units: CivilizationPlanningUnit[];
 };

@@ -43,7 +43,11 @@ import { installDataTips } from './ui-tip.ts';
 import { viewLegendCost } from '../core/legend-favor.ts';
 import type { UiIconName } from './ui-icons.ts';
 import { CITY_NAME_MAX_LENGTH } from '../content/city-names.ts';
+import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
+import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { viewPurifyStatus } from '../core/faith-legends.ts';
 import { canRenameCities, cityName, cityNameHtml, escapeHtml, formatCityIdsInText } from './city-names.ts';
+import { civName } from './civ-names.ts';
 
 let rendered = '';
 let renamingCityId: number | null = null;
@@ -187,13 +191,78 @@ function governorSection(view: PlayerView, cityId: number, disabled: boolean): s
   return `<section id="city-governor" class="improvement-box"><p class="section-label">馆主 · 任命点 ${ledger.points}（已获得 ${ledger.earned}）</p>${body}
     ${here ? '' : `<p class="unit-note">一城一位；新任 2 轮到任，改派按距离。到任后生效，并让羁绊每轮 +${GOVERNOR_RULES.seatedBond}。</p>`}<div class="governor-options">${here ? '' : options}</div></section>`;
 }
+/** v30 (F4/F6): foreign faith pressure bars and PurifyCity button for an owned city. */
+function cityFaithSection(view: PlayerView, cityId: number, disabled: boolean): { banner: string; headerAlert: string; detailsNote: string } {
+  const faith = view.expansion?.faith;
+  if (!isV30(view) || !faith) return { banner: '', headerAlert: '', detailsNote: '' };
+  const foreign = faith.ownCityForeignPressure?.[cityId] ?? [];
+  const followerId = faith.cityFaith[cityId];
+  const followerFaith = followerId !== undefined ? faith.faiths.find(item => item.founderId === followerId) : undefined;
+  const purify = viewPurifyStatus(view, cityId);
+  const topForeign = foreign[0];
+  const hasHighPressure = Boolean(topForeign && topForeign.pressure >= FAITH_V30_TUNING.pressureWarnThreshold);
+  const followsForeign = followerId !== undefined && followerId !== view.playerId;
+  const onCooldown = !purify.ok && purify.reason === 'purify-cooldown';
+  const showBanner = foreign.length > 0 || followsForeign || onCooldown;
+  const followerLabel = followerFaith
+    ? `${followerId === view.playerId ? '己方' : '外来'}${LEGENDS[followerFaith.legend].name}信仰`
+    : '未改宗';
+  if (!showBanner) {
+    return {
+      banner: '',
+      headerAlert: '',
+      detailsNote: `<section id="city-faith-empty" class="city-faith"><p class="section-label">城市信仰 · ${escapeHtml(followerLabel)}</p><p class="unit-note">当前无外来信仰压力。</p></section>`,
+    };
+  }
+  const purifyLabel = purify.ok
+    ? `净化 · ${purify.gold} 金（外来压力 −${FAITH_V30_TUNING.purifyPressureReduction}）`
+    : purify.reason === 'purify-cooldown'
+      ? `净化 · 冷却 ${purify.wait} 轮`
+      : purify.reason === 'purify-gold'
+        ? `净化 · ${FAITH_V30_TUNING.purifyGoldCost} 金（金币不足）`
+        : '净化 · 无外来压力';
+  const purifyTitle = purify.ok
+    ? `花 ${purify.gold} 金使本城每种外来信仰压力 −${FAITH_V30_TUNING.purifyPressureReduction}（冷却 ${FAITH_V30_TUNING.purifyCooldownRounds} 轮）`
+    : purify.reason === 'purify-cooldown'
+      ? `净化冷却中：第 ${purify.readyAtRound} 轮可再次净化（同一城冷却 ${FAITH_V30_TUNING.purifyCooldownRounds} 轮）`
+      : purify.reason === 'purify-gold'
+        ? `金币不足：净化需要 ${FAITH_V30_TUNING.purifyGoldCost} 金`
+        : '本城没有外来信仰压力';
+  const rows = foreign.map(entry => {
+    const legend = LEGENDS[entry.legend];
+    const high = entry.pressure >= FAITH_V30_TUNING.pressureWarnThreshold;
+    return `<div class="faith-pressure-row${high ? ' is-high' : ''}" data-foreign-faith="${entry.founderId}">
+      <span class="faith-pressure-label" style="--legend:${legend.color}"><b>${legend.mark}</b>${escapeHtml(legend.name)} · ${escapeHtml(civName(view, entry.founderId))}</span>
+      <span class="faith-pressure-bar" role="progressbar" aria-label="${escapeHtml(`${legend.name}压力 ${entry.pressure}/${FAITH_RULES.convertAt}`)}" aria-valuemin="0" aria-valuemax="${FAITH_RULES.convertAt}" aria-valuenow="${entry.pressure}">
+        <span style="width:${Math.min(100, entry.pressure)}%;background:${legend.color}"></span>
+        <i class="threshold" style="left:${FAITH_V30_TUNING.purifyDetachBelow}%" aria-hidden="true"></i>
+      </span>
+      <b class="num faith-pressure-val">${entry.pressure}/${FAITH_RULES.convertAt}</b>
+    </div>`;
+  }).join('');
+  const banner = `<section id="city-faith" class="city-faith${hasHighPressure ? ' danger' : ''}" aria-label="外来信仰压力">
+    <div class="city-faith-head">
+      <p class="section-label">外来信仰压力 · ${escapeHtml(followerLabel)}</p>
+      ${hasHighPressure ? `<span class="faith-warn-badge">压力 ≥ ${FAITH_V30_TUNING.pressureWarnThreshold} 预警</span>` : ''}
+    </div>
+    ${rows ? `<div class="faith-pressure-list">${rows}</div>` : '<p class="unit-note">当前无外来信仰压力。</p>'}
+    <div class="city-faith-actions">
+      <button type="button" id="purify-city" class="purify-btn" data-purify-city="${cityId}" title="${escapeHtml(purifyTitle)}"${disabled || !purify.ok ? ' disabled' : ''}>${escapeHtml(purifyLabel)}</button>
+    </div>
+    <p class="unit-note">净化花 ${FAITH_V30_TUNING.purifyGoldCost} 金，每种外来压力 −${FAITH_V30_TUNING.purifyPressureReduction}；若当前外来信仰降到 ${FAITH_V30_TUNING.purifyDetachBelow} 以下则脱离（冷却 ${FAITH_V30_TUNING.purifyCooldownRounds} 轮）。</p>
+  </section>`;
+  const headerAlert = hasHighPressure && topForeign
+    ? ` · <span class="city-alert danger" data-city-faith-alert title="外来信仰压力达到预警阈值，可在下方净化">信仰压力 <b class="num">${topForeign.pressure}</b></span>`
+    : '';
+  return { banner, headerAlert, detailsNote: '' };
+}
 export function renderEconomyPanel(view: PlayerView, selectedCity: number | null,
   issue: (action: Command['action']) => void, disabled = false,
   onDistrictPlacement?: (cityId: number, kind: DistrictId) => void): void {
   const CONTENT = contentForView(view);
   if (selectedCity !== previousCity) { productionKind = 'building'; kindChosen = false; citySection = 'production'; selectedBuilding = null; renamingCityId = null; previousCity = selectedCity; }
   const currentCityName = selectedCity !== null ? cityName(view, selectedCity) : '';
-  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, renamingCityId, disabled, productionKind, selectedBuilding, citySection, view.expansion?.governors, view.expansion?.cityNames]);
+  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, renamingCityId, disabled, productionKind, selectedBuilding, citySection, view.expansion?.governors, view.expansion?.cityNames, view.expansion?.faith]);
   if (signature === rendered) return;
   rendered = signature;
   const root = document.querySelector<HTMLElement>('#economy')!;
@@ -243,6 +312,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   const isHq = city.id === player.headquartersCityId;
   const bondMarkup = bondInfo && isHq ? `<section id="city-bond" class="city-bond"><p class="section-label">城市羁绊 · 联盟总部始终稳定 ${civHint('bond')}</p></section>` : bondInfo ? `<section id="city-bond" class="city-bond ${bondInfo.bond < 30 ? 'danger' : bondInfo.pressure.total < 0 ? 'warn' : ''}"><p class="section-label">城市羁绊 ${bondInfo.bond}/100 · 每轮 ${bondInfo.pressure.total >= 0 ? '+' : ''}${bondInfo.pressure.total} ${civHint('bond')}</p><div class="bond-bar" aria-hidden="true"><span style="width:${bondInfo.bond}%"></span></div><p class="unit-note">${bondInfo.pressure.parts.map(part => `${part.label} ${part.value >= 0 ? '+' : ''}${part.value}`).join(' · ')}${bondInfo.pressure.total < 0 ? '。降到 0 时城市会脱离成为中立营地；驻军、宝可梦中心和属性道馆可稳住羁绊。' : ''}</p></section>` : '';
   const governorMarkup = governorSection(view, city.id, disabled);
+  const faithSection = cityFaithSection(view, city.id, disabled);
   // The bond lives in 详情, so a falling bond is flagged in the header where it cannot be missed.
   const bondAlert = bondInfo && !isHq && (bondInfo.bond < 30 || bondInfo.pressure.total < 0)
     ? ` · <button type="button" class="city-alert ${bondInfo.bond < 30 ? 'danger' : ''}" data-city-section="details" title="城市羁绊正在下降，详见「详情」">羁绊 ${bondInfo.bond} ↓</button>` : '';
@@ -282,11 +352,12 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     ? `<form id="rename-city-form" class="rename-city-form"><input id="rename-city-input" type="text" maxlength="${CITY_NAME_MAX_LENGTH}" value="${cityNameHtml(view, city.id)}" aria-label="城市新名字" autocomplete="off"><button type="submit" id="rename-city-save" class="primary" ${disabled ? 'disabled' : ''}>保存</button><button type="button" id="rename-city-cancel">取消</button></form>`
     : `<h2 class="economy-title"><span id="city-display-name">${cityNameHtml(view, city.id)}</span>${renameAllowed ? `<button type="button" id="rename-city-btn" class="quiet-button rename-city-btn" title="给这座城市改名（最多 ${CITY_NAME_MAX_LENGTH} 字）" ${disabled ? 'disabled' : ''}>改名</button>` : ''}<span class="civ-badge">文明 ${view.playerId + 1}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>`;
   root.innerHTML = `<div class="economy-head"><div id="city-summary" class="city-summary">${titleMarkup}
-    <p class="city-meta">人口 <b>${city.population}</b> · HP ${city.hp}/${maxCityHp(city, CONTENT)} · 观测者 ${city.population - city.workedTileIds.length} · <span id="city-growth-turns" class="${net > 0 ? '' : 'stalled'}">${growthText}</span>${bondAlert}</p></div>
+    <p class="city-meta">人口 <b>${city.population}</b> · HP ${city.hp}/${maxCityHp(city, CONTENT)} · 观测者 ${city.population - city.workedTileIds.length} · <span id="city-growth-turns" class="${net > 0 ? '' : 'stalled'}">${growthText}</span>${bondAlert}${faithSection.headerAlert}</p></div>
     <div class="yield-grid" aria-label="城市产出">${yieldCell('food')}${yieldCell('production')}${yieldCell('gold')}${yieldCell('research')}</div>
     <p id="city-yields">产出：食物 ${city.yields.food} / 生产 ${city.yields.production} / 金币 ${city.yields.gold} / 科研 ${city.yields.research}</p></div>
     <div id="city-panel"><div class="city-content">
     <div class="city-navigation" role="group" aria-label="城市管理">${CITY_SECTIONS.map(([section, label]) => `<button data-city-section="${section}" aria-pressed="${citySection === section}">${label}</button>`).join('')}</div>
+    ${faithSection.banner}
     ${selectedBuilding ? `<div class="building-context"><div class="building-detail-head"><img class="building-art" src="${buildingArtPath(selectedBuilding)}" width="48" height="40" alt="${CONTENT.buildings[selectedBuilding].name}像素插画"><strong>${CONTENT.buildings[selectedBuilding].name}</strong><button id="building-action">${buildingActions[selectedBuilding].label}</button></div><p id="building-detail">${buildingEffect(selectedBuilding)}</p></div>` : ''}
     ${citySection === 'research' ? '<p class="production-help">这座城市的科研汇入文明研究。在「研究」页面选择课题，所有城市共同推进。</p>' : ''}
     <div class="city-columns"><section class="work-management" ${citySection !== 'citizens' ? 'hidden' : ''}><p class="section-label">工作地块 ${city.workedTileIds.length}/${city.population} · 取消工作可改为观测者，提供科研。</p>
@@ -316,6 +387,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     <p id="city-growth"><strong>食物消耗 ${city.population * 2} → 盈余 ${net >= 0 ? '+' : ''}${net}</strong><br>库存 ${city.food}/${growthThreshold(city)} · ${growthText}</p>
     ${governorMarkup}
     ${bondMarkup}
+    ${faithSection.detailsNote}
     <div class="city-buildings"><p class="section-label">城市建筑 · 点击进入</p><div class="building-list"><button id="city-overview" aria-pressed="${selectedBuilding === null}">城市中心</button>${city.buildingIds.map(id => `<button class="building-entry" data-building="${id}" aria-pressed="${id === selectedBuilding}"><img class="building-art building-entry-art" src="${buildingArtPath(id)}" width="48" height="40" alt="" aria-hidden="true"><span>${CONTENT.buildings[id].name}</span></button>`).join('')}</div></div>
     ${networkMarkup(view, city.id)}
     ${essenceMarkup}
@@ -365,6 +437,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   const weatherSelect = root.querySelector<HTMLSelectElement>('#weather-kind');
   if (weatherSelect && essences) { const first = WEATHER_IDS.find(id => essences.stock[WEATHERS[id].essence] >= ERA_ABILITY_RULES.weatherCost); if (first) weatherSelect.value = first; }
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-governor-action]')) button.addEventListener('click', () => issue(JSON.parse(button.dataset.governorAction!) as Command['action']));
+  root.querySelector<HTMLButtonElement>('#purify-city')?.addEventListener('click', () => issue({ type: 'PurifyCity', cityId: city.id }));
   root.querySelector('#summon-weather')?.addEventListener('click', () => { if (weatherSelect) issue({ type: 'SummonWeather', cityId: city.id, weather: weatherSelect.value as WeatherId }); });
   root.querySelector('#build-gym')?.addEventListener('click', () => { if (gymSelect) issue({ type: 'BuildGym', cityId: city.id, essence: gymSelect.value as EssenceId }); });
   const updateShop = () => {

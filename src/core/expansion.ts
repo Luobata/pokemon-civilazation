@@ -156,7 +156,7 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
   {
     id: 'faith', initOrder: 12, roundOrder: 16,
     init: state => initializeFaith(state),
-    action: actionHandler(isFaithAction, (s, a, act) => validateFaithAction(s, a, act), (s, a, act) => applyFaithAction(s, a, act)),
+    action: actionHandler(isFaithAction, (s, a, act, c) => validateFaithAction(s, a, act, c), (s, a, act) => applyFaithAction(s, a, act)),
     resolveRound: (state, content) => resolveFaithRound(state, content),
   },
   {
