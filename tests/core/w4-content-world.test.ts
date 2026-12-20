@@ -347,7 +347,7 @@ describe('W4 §2.7 P1/P3: Eevee stone alternative, audit whitelist, and Pokédex
 });
 
 describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored sanctuaries, overlord cap, and AI', () => {
-  test('seeds 2027–2034 (24x16) place nests, overlords, resources, sanctuaries, cities, and gyms on pairwise disjoint tiles; pve-faith sky-shrine no longer overlaps nest #24', () => {
+  test('seeds 2027–2034 (24x16) place nests, overlords, resources, sanctuaries, and gyms on pairwise disjoint tiles (sanctuaries and gyms off cities); pve-faith sky-shrine no longer overlaps nest #24', () => {
     for (let seed = 2027; seed <= 2034; seed++) {
       const setup = makeSetup({ seed, gameplayVersion: 30 });
       const state = createGame(setup, contentFor(setup));
@@ -381,7 +381,7 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
     const sky30 = faith30.expansion!.civilization.sanctuaries.find(s => s.id === 'sky-shrine')!;
     const nest24_29 = Object.values(faith29.expansion!.world.nests).find(n => n.tileIndex === hexToIndex(sky29.position, faith29.map));
     const nestOnSky30 = Object.values(faith30.expansion!.world.nests).find(n => n.tileIndex === hexToIndex(sky30.position, faith30.map));
-    expect(nest24_29).toBeDefined();
+    expect(nest24_29?.id).toBe(24);
     expect(nestOnSky30).toBeUndefined();
   });
 
@@ -612,6 +612,94 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       } else {
         expect(seenIds).not.toContain(exploredSite.id);
       }
+    }
+  });
+
+  test('v30 fogged explored sanctuary exposes static fields only and never leaks rival ownerId, guardianDefeated, or tabletOwners', () => {
+    for (const gv of [29, 30] as const) {
+      const setup = makeSetup({ seed: 2027, gameplayVersion: gv });
+      const content = contentFor(setup);
+      const state = createGame(setup, content);
+      const initialVis = new Set(observe(state, 0, content).visibleTileIds);
+      const site = state.expansion!.civilization.sanctuaries.find(s => !initialVis.has(hexToIndex(s.position, state.map)!))!;
+      const idx = hexToIndex(site.position, state.map)!;
+
+      // Mark the sanctuary tile as explored-but-fogged for P0
+      state.knowledge[0].exploredTileIds = [...new Set([...state.knowledge[0].exploredTileIds, idx])].sort((a, b) => a - b);
+      state.knowledge[0].rememberedTiles[idx] = { biomeId: state.map.tiles[idx] };
+
+      const beforeView = observe(state, 0, content);
+      const beforeSite = beforeView.expansion!.civilization.sanctuaries.find(s => s.id === site.id);
+      expect(beforeView.expansion!.civilization.tabletOwners).toEqual({});
+
+      // Rival P1 establishes the sanctuary and defeats its guardian while P0 cannot see the tile
+      site.ownerId = 1;
+      site.guardianDefeated = true;
+      state.expansion!.civilization.tabletOwners[site.tabletId] = 1;
+
+      const afterView = observe(state, 0, content);
+      expect(new Set(afterView.visibleTileIds).has(idx)).toBe(false);
+      const afterSite = afterView.expansion!.civilization.sanctuaries.find(s => s.id === site.id);
+      expect(afterView.expansion!.civilization.tabletOwners).toEqual({});
+
+      if (gv === 29) {
+        expect(beforeSite).toBeUndefined();
+        expect(afterSite).toBeUndefined();
+        continue;
+      }
+
+      // v30: static fields remain present while live ownerId / guardianDefeated / tabletOwners stay unchanged in fog
+      expect(beforeSite).toMatchObject({
+        id: site.id,
+        name: site.name,
+        position: site.position,
+        guardianSpeciesId: site.guardianSpeciesId,
+        challengePower: site.challengePower,
+        ownerId: null,
+        guardianDefeated: false,
+      });
+      expect(afterSite).toEqual(beforeSite);
+
+      // Map scene keeps the dimmed 'sanctuary' icon and does NOT switch to 'tablet' in fog
+      const fogScene = buildScene({
+        view: afterView,
+        selected: null,
+        selectedCity: null,
+        reachable: [],
+        cursorIndex: null,
+        actionMode: null,
+        actionTargets: [],
+        debugOverlay: 'none',
+        layers: { yields: false, lens: null },
+      });
+      const fogBadge = fogScene.badges.find(b => b.kind === 'icon' && b.index === idx && (b.icon === 'sanctuary' || b.icon === 'tablet'));
+      expect(fogBadge).toMatchObject({ kind: 'icon', index: idx, icon: 'sanctuary', dim: true });
+
+      // Once P0 regains direct vision of the tile, real ownerId, guardianDefeated, tabletOwners, and 'tablet' icon appear
+      const scoutId = state.nextEntityId++;
+      state.units[scoutId] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, scoutId, 0, site.position, content, 0, 1);
+      refreshKnowledge(state, content);
+      const seenView = observe(state, 0, content);
+      expect(new Set(seenView.visibleTileIds).has(idx)).toBe(true);
+      expect(seenView.expansion!.civilization.sanctuaries.find(s => s.id === site.id)).toMatchObject({
+        id: site.id,
+        ownerId: 1,
+        guardianDefeated: true,
+      });
+      expect(seenView.expansion!.civilization.tabletOwners).toEqual({ [site.tabletId]: 1 });
+      const seenScene = buildScene({
+        view: seenView,
+        selected: null,
+        selectedCity: null,
+        reachable: [],
+        cursorIndex: null,
+        actionMode: null,
+        actionTargets: [],
+        debugOverlay: 'none',
+        layers: { yields: false, lens: null },
+      });
+      const seenBadge = seenScene.badges.find(b => b.kind === 'icon' && b.index === idx && (b.icon === 'sanctuary' || b.icon === 'tablet'));
+      expect(seenBadge).toMatchObject({ kind: 'icon', index: idx, icon: 'tablet', dim: false });
     }
   });
 });

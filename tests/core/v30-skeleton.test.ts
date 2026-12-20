@@ -174,7 +174,11 @@ describe('W2a: v30 skeleton', () => {
     const res29 = run(29);
     const res30 = run(30);
     expect(res29.status).toBe('completed');
+    expect(res29.exception).toBeNull();
+    expect(res29.rejections.defect).toBe(0);
     expect(res30.status).toBe('completed');
+    expect(res30.exception).toBeNull();
+    expect(res30.rejections.defect).toBe(0);
     expect(res30.outcomeKind).not.toBeNull();
   }, 120_000);
 });

@@ -17,6 +17,7 @@ import type { Command, MapUnit, PlayerView, ProductionItem } from '../core/model
 import { hexDistance, hexToIndex, indexToHex } from '../core/hex.ts';
 import { workRadius } from '../core/city.ts';
 import { sightFrom } from '../core/vision-query.ts';
+import { isV30 } from '../content/eras.ts';
 import { usesV28 } from '../core/v28.ts';
 import { shouldFortify } from './stance-plan.ts';
 import { GAME_CONTENT, unitDefinition, contentForView } from '../content/units.ts';
@@ -184,10 +185,16 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   if (leaderAction) return result(leaderAction);
   const worldAction = planWorldAction(view, { base: content, world: WORLD_DEFINITIONS });
   if (worldAction) return result(worldAction);
+  const visible = new Set(view.visibleTileIds);
+  const civView = view.expansion
+    ? (isV30(view)
+      ? { ...view.expansion.civilization, sanctuaries: view.expansion.civilization.sanctuaries.filter(site => visible.has(hexToIndex(site.position, view.map)!)) }
+      : view.expansion.civilization)
+    : null;
   const civPolicy = withPreferredAllies(eraCivilizationPolicy(view), preferredAllies(view));
-  const civilizationAction = view.expansion
-    ? planCivilizationAction(view.expansion.civilization, { ...CIVILIZATION_CONTENT, world: content },
-      view.expansion.greatPeople
+  const civilizationAction = civView
+    ? planCivilizationAction(civView, { ...CIVILIZATION_CONTENT, world: content },
+      view.expansion!.greatPeople
         ? { maximumAllies: civPolicy?.maximumAllies ?? 2, blockedAllianceTargetPlayerIds: civPolicy?.blockedAllianceTargetPlayerIds ?? [], ...(civPolicy?.preferredAllianceTargetPlayerIds ? { preferredAllianceTargetPlayerIds: civPolicy.preferredAllianceTargetPlayerIds } : {}), disablePhantoms: true }
         : civPolicy,
       view.map)
@@ -203,7 +210,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   const combat = units.filter(unit => unit.kind === 'pokemon');
   const cities = [...view.economy.cities].sort((a, b) => a.id - b.id), known = knownCities(view);
   // Send a small team using only currently visible sanctuary information.
-  const sanctuary = view.expansion?.civilization.sanctuaries
+  const sanctuary = civView?.sanctuaries
     .filter(site => site.ownerId === null || (site.ownerId === actorId && !site.guardianDefeated))
     .sort((a, b) => Number(a.ownerId !== null) - Number(b.ownerId !== null)
       || Math.min(...combat.map(unit => hexDistance(unit.position, a.position, view.map)))
@@ -319,7 +326,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     && player.ballInventory.pokeBall + player.ballInventory.greatBall === 0 && player.research.unlockedIds.includes('domestication') && player.gold >= content.balls.pokeBall.goldCost) {
     add({ type: 'BuyBall', cityId: cities[0].id, ballId: 'pokeBall', quantity: 1 }, 'capture', 20, cities[0].id);
   }
-  const visible = new Set(view.visibleTileIds), explored = new Set(view.knowledge.exploredTileIds);
+  const explored = new Set(view.knowledge.exploredTileIds);
   // v24: the polar sea rows hold nothing to find; exploring them only strands units on the ice.
   const polarRow = (tile: number) => view.map.features !== undefined && (Math.floor(tile / view.map.width) < 2 || Math.floor(tile / view.map.width) >= view.map.height - 2);
   const atWar = view.diplomacy.some(pair => pair.status === 'war' && (pair.a === actorId || pair.b === actorId));
