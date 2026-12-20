@@ -4,6 +4,7 @@ import { playerPolicyEffects } from './policies.ts';
 import { promotionHealing } from './promotions.ts';
 import { doctrineEffects } from './leader-doctrines.ts';
 import { contentFor } from '../content/units.ts';
+import { isV30 } from '../content/eras.ts';
 import { leaderEffects } from '../content/leaders.ts';
 import type { Content } from '../content/units.ts';
 import { hexDistance, hexToIndex, neighbors } from './hex.ts';
@@ -36,9 +37,12 @@ export function resolveRecovery(state: GameState, content: Content = contentFor(
     state.units[unit.id] = { ...createMapUnit(unit, unit.id, unit.ownerId, position, content, unit.xp), hp: unit.hp, enraged: unit.enraged };
     events.push({ type: 'UnitRecovered', playerId: unit.ownerId!, unitId: unit.id, position: { ...position } });
   }
+  const v30 = isV30(state);
   for (const unit of Object.values(state.units).filter(isMapUnit)) {
     if (unit.ownerId === null) continue;
     const player = state.players[unit.ownerId];
+    // W3 (v30 §2.5 E1): bankrupt civilizations' overworld units do not heal naturally (recovering countdowns stay unaffected).
+    if (v30 && player.bankrupt) continue;
     const inTerritory = Object.values(state.cities).some(city => city.ownerId === unit.ownerId
       && hexDistance(city.position, unit.position, state.map) <= workRadius(city));
     const doctrine = doctrineEffects(player, state.setup.eraProgression, unit, content);

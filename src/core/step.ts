@@ -13,6 +13,7 @@ import { isMapUnit } from './model.ts';
 import { applyEconomyAction, validateEconomyAction } from './economy-commands.ts';
 import { resolveEconomy } from './economy.ts';
 import { contentFor } from '../content/units.ts';
+import { isV30 } from '../content/eras.ts';
 import type { Content } from '../content/units.ts';
 import { hexToIndex } from './hex.ts';
 import { canEnterTile, harborTiles, movementBudget, pathCost, reachablePaths, usesMovementPoints, waterAccess } from './movement.ts';
@@ -156,6 +157,8 @@ export function step(state: GameState, command: Command, content: Content = cont
   else if (action.type !== 'Move' && action.type !== 'EndTurn') events.push(...applyEconomyAction(next, command.actorId, action, content));
   // v28 §1-A: any other order to a unit ends its standing order (no-op before v28).
   clearStanceAfter(next, command.actorId, action);
+  // W3 (v30 §2.5 E1): once gold recovers to ≥ 0 mid-turn, lift bankruptcy status immediately.
+  if (isV30(next)) for (const player of Object.values(next.players)) if (player.bankrupt && player.gold >= 0) delete player.bankrupt;
   next.commandSeq++;
   // Removal observed before the transaction must clear memory even when losing
   // that unit also removes the observer's last vision source (D19).

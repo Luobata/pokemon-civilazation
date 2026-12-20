@@ -18,6 +18,7 @@ import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
 import { workRadius } from '../core/city.ts';
 import { sightFrom } from '../core/vision-query.ts';
 import { usesV28 } from '../core/v28.ts';
+import { isV30 } from '../content/eras.ts';
 import { shouldFortify } from './stance-plan.ts';
 import { GAME_CONTENT, unitDefinition, contentForView } from '../content/units.ts';
 import type { BallId, BuildingId, TechId } from '../content/economy.ts';
@@ -298,7 +299,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
       queue({ kind: 'building', defId: id }, 'economy', (y.food + y.production * 2 + y.gold * 2 + y.research * 2) * 100 - building.cost
         + (id === 'trainingGround' && bondThreatened.has(city.id) ? 1000 : 0), i);
     }
-    if (combat.length < Math.max(4, cities.length * 2) && (income > upkeep || player.gold >= 80)) {
+    if (!(isV30(view) && player.bankrupt) && combat.length < Math.max(4, cities.length * 2) && (income > upkeep || player.gold >= 80)) {
       const badges = viewBadges(view);
       for (const [i, id] of trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression).entries()) {
         const species = content.species[id];

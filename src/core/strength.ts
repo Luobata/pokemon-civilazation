@@ -2,11 +2,14 @@
 // strength number, every modifier is a labelled flat bonus, and damage depends only on the gap. Integer table lookups
 // only, so browser and Node replays stay byte-identical.
 import { FULL_TYPE_CHART } from '../content/combat.ts';
+import { isV30, pace30Tuning } from '../content/pace-v30.ts';
+import type { GameplayVersionSource } from '../content/eras.ts';
 import type { TypeId } from '../content/species.ts';
 import { TYPE_NAMES } from '../content/type-names.ts';
 import type { BiomeId } from '../content/rules.ts';
 import type { Content } from '../content/units.ts';
-import type { MapUnit } from './model.ts';
+import { bestAttackType, speciesAttackTypes } from './combat-math.ts';
+import type { MapUnit, PlayerState } from './model.ts';
 
 /** round(1000 × e^(gap / 25)) for gap −50 … +50. */
 const EXP = [135, 141, 147, 153, 159, 165, 172, 179, 186, 194, 202, 210, 219, 228, 237, 247, 257, 267, 278, 289, 301, 313, 326, 340, 353, 368, 383, 399, 415, 432,
@@ -63,18 +66,26 @@ const converted = (extra: readonly StrikeFactor[]): StrengthFactor[] => extra.ma
   return factor.defense ? { side: 'defense', label: factor.label, value: -value } : { side: 'attack', label: factor.label, value };
 });
 
+/** W3 (v30 §2.5 E1): overworld attack multiplier (permille) while a civilization is bankrupt (1000 otherwise). */
+export function bankruptAttackPermille(source: GameplayVersionSource, player: Pick<PlayerState, 'bankrupt'> | undefined, content?: Content): number {
+  return isV30(source) && player?.bankrupt ? pace30Tuning(content).world.bankruptAttackPermille : 1000;
+}
+
 /**
  * One strike between units (the striker's attack strength against the target's defense strength). `features`: the v24 terrain terms
  * from `featureStrikeFactors` (src/core/terrain.ts) — hills, river crossing, embarked targets; empty before v24.
+ * `dualAttack` (v30 §2.4 C3): evaluate both of a dual-type attacker's types and use the better matchup.
  */
 export function unitStrengthBreakdown(attacker: MapUnit, defender: MapUnit, from: BiomeId, to: BiomeId, researched: boolean, content: Content,
   extra: readonly StrikeFactor[], defenderTypes: readonly TypeId[] | null, features: readonly StrengthFactor[] = [],
-  spirit: { attacker: number; defender: number } = { attacker: 0, defender: 0 }): StrengthBreakdown {
+  spirit: { attacker: number; defender: number } = { attacker: 0, defender: 0 }, dualAttack = false): StrengthBreakdown {
   if (attacker.kind !== 'pokemon') return finish(0, 0, [], true, false);
   const a = content.species[attacker.speciesId];
   if (defender.kind === 'logistics') return finish(a.attack, 0, [], false, true);
   const d = content.species[defender.speciesId];
-  const type = typeFactor(a.typeId, defenderTypes ?? [d.typeId, ...(d.secondaryTypeId ? [d.secondaryTypeId] : [])], researched);
+  const defenseTypes = defenderTypes ?? [d.typeId, ...(d.secondaryTypeId ? [d.secondaryTypeId] : [])];
+  const { attackType } = bestAttackType(speciesAttackTypes(a, dualAttack), defenseTypes, researched);
+  const type = typeFactor(attackType, defenseTypes, researched);
   const factors: StrengthFactor[] = [...(type.factor ? [type.factor] : []), ...terrainFactors(from, to), ...features, ...converted(extra),
     ...(attacker.uniqueLeader ? [{ side: 'attack' as const, label: '领袖专属', value: STRENGTH_RULES.uniqueLeader }] : []),
     ...(defender.uniqueLeader ? [{ side: 'defense' as const, label: '领袖专属', value: STRENGTH_RULES.uniqueLeader }] : []), ...rivalFactors(spirit.attacker, spirit.defender)];
@@ -105,17 +116,19 @@ export function strengthDamage(breakdown: StrengthBreakdown, roll: number, count
 
 /** Labelled factors of one strike between units, from the values the existing systems compute (shared by authority and preview). */
 export function strikeFactors(v: { leader: number; enraged: boolean; flank: number; misty: number; home: number; eraAttack: number; eraDefense: number;
-  zealot: number; assault: number; bulwark: number; classCounter: number; affinity: number }): StrikeFactor[] {
+  zealot: number; assault: number; bulwark: number; classCounter: number; affinity: number; bankrupt?: number }): StrikeFactor[] {
   return [
     { label: '领袖能力', permille: v.leader }, { label: '激怒', permille: v.enraged ? 1200 : 1000 }, { label: '夹击', permille: 1000 + v.flank },
     { label: '领袖能力（水）', permille: v.misty }, { label: '主场防守', permille: v.home, defense: true },
     { label: '世代能力', permille: v.eraAttack }, { label: '世代能力', permille: v.eraDefense, defense: true },
     { label: '信仰：狂信', permille: v.zealot }, { label: '晋升：猛攻', permille: v.assault }, { label: '晋升：坚守', permille: v.bulwark, defense: true },
     { label: v.classCounter < 1000 ? '攻城不擅野战' : '兵种克制', permille: v.classCounter }, { label: '属性契合', permille: v.affinity },
+    { label: '破产', permille: v.bankrupt ?? 1000 },
   ];
 }
 /** Labelled factors of a city attack. */
-export function cityFactors(v: { leader: number; eraAttack: number; enraged: boolean; assault: number; breacher: number; affinity: number }): StrikeFactor[] {
+export function cityFactors(v: { leader: number; eraAttack: number; enraged: boolean; assault: number; breacher: number; affinity: number; bankrupt?: number }): StrikeFactor[] {
   return [{ label: '攻城定位', permille: v.assault }, { label: '领袖能力', permille: v.leader }, { label: '世代能力', permille: v.eraAttack },
-    { label: '激怒', permille: v.enraged ? 1200 : 1000 }, { label: '晋升：破城', permille: v.breacher }, { label: '属性契合', permille: v.affinity }];
+    { label: '激怒', permille: v.enraged ? 1200 : 1000 }, { label: '晋升：破城', permille: v.breacher }, { label: '属性契合', permille: v.affinity },
+    { label: '破产', permille: v.bankrupt ?? 1000 }];
 }

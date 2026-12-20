@@ -1,5 +1,6 @@
 // Rampaging Pokémon nests: placement, clearing, spawning, and round-end rampaging strikes.
 import { isRegionalSpecies, nestPriorityFor } from '../content/roster.ts';
+import { isV30 } from '../content/eras.ts';
 import type { SpeciesId } from '../content/species.ts';
 import type { Content } from '../content/units.ts';
 import { resolveAttack } from './combat.ts';
@@ -9,7 +10,9 @@ import type { Hex } from './hex.ts';
 import { isMapUnit } from './model.ts';
 import type { EventPayload, GameState, MapUnit } from './model.ts';
 import { canEnterTile } from './movement.ts';
+import { startleCivilian } from './opening-safety.ts';
 import { randomBelow } from './rng.ts';
+import { stateProtectedCivilian } from './stacking.ts';
 import { createMapUnit } from './unit.ts';
 import { visibleTiles } from './vision-query.ts';
 import { WORLD, actorUnit, occupiedIndexes, requireWorld, specialPlacementCandidates, takePlacement } from './world-model.ts';
@@ -116,11 +119,14 @@ function freeSpawnTile(state: GameState, nest: NestSite, identity: { kind: 'poke
   return candidates[0] ?? null;
 }
 
-function rampageTargets(state: GameState, attacker: MapUnit): Array<{ id: number; position: Hex; kind: 'unit' | 'city'; priority: number }> {
+function rampageTargets(state: GameState, attacker: MapUnit, content: Content): Array<{ id: number; position: Hex; kind: 'unit' | 'city'; priority: number }> {
+  const skipEscorted = isV30(state);
   return [
-    ...Object.values(state.units).filter(isMapUnit).filter(unit => unit.ownerId !== null).map(unit => ({
-      id: unit.id, position: unit.position, kind: 'unit' as const, priority: 0,
-    })),
+    ...Object.values(state.units).filter(isMapUnit)
+      .filter(unit => unit.ownerId !== null && (!skipEscorted || !stateProtectedCivilian(state, unit, content)))
+      .map(unit => ({
+        id: unit.id, position: unit.position, kind: 'unit' as const, priority: 0,
+      })),
     ...Object.values(state.cities).filter(city => city.ownerId !== null).map(city => ({
       id: city.id, position: city.position, kind: 'city' as const, priority: 1,
     })),
@@ -151,15 +157,23 @@ export function resolveNestRound(state: GameState, world: WorldState, content: C
     events.push({ type: 'WorldNestSpawned', nestId: nest.id, unitId: id, position: { ...position } });
   }
 
+  const v30 = isV30(state);
   for (const unitId of [...world.rampagingUnitIds].sort((a, b) => a - b)) {
     const attacker = state.units[unitId];
     if (!attacker || !isMapUnit(attacker) || attacker.kind !== 'pokemon') continue;
-    const target = rampageTargets(state, attacker)[0];
+    const target = rampageTargets(state, attacker, content)[0];
     if (!target) continue;
     const range = content.species[attacker.speciesId].range;
     const distance = hexDistance(attacker.position, target.position, state.map);
-    if (distance <= range) {
+    const targetUnit = target.kind === 'unit' ? state.units[target.id] : undefined;
+    // W3 (v30 §2.4 C1): logistics units are only struck/startled from distance 1 (never sniped at range 2).
+    const effectiveRange = v30 && targetUnit?.kind === 'logistics' ? 1 : range;
+    if (distance <= effectiveRange) {
       if (target.kind === 'unit') {
+        if (v30 && targetUnit && isMapUnit(targetUnit) && targetUnit.kind === 'logistics') {
+          const fled = startleCivilian(state, attacker, targetUnit, content);
+          if (fled) { events.push(...fled); continue; }
+        }
         events.push(...resolveAttack(state, attacker.id, { kind: 'unit', id: target.id }, content, true));
         continue;
       }

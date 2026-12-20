@@ -3,7 +3,7 @@ import { legendEffects, mergeEffects, viewLegendEffects } from './legend-effects
 import type { LegendView } from './legends.ts';
 import { CHARTER_IDS, CHARTERS, GOVERNMENT_IDS, GOVERNMENT_SWAP_GOLD, GOVERNMENTS, LEADER_GOVERNMENT_AFFINITY, LEADER_POLICY_AFFINITY, POLICIES, POLICY_IDS, POLICY_SWAP_GOLD } from '../content/policies.ts';
 import type { CharterId, GovernmentId, PolicyEffects, PolicyId, SlotKind } from '../content/policies.ts';
-import { eraState } from '../content/eras.ts';
+import { eraState, isV30 } from '../content/eras.ts';
 import type { LeaderId } from '../content/leaders.ts';
 import type { EventPayload, GameState, PlayerState } from './model.ts';
 import { eraHonorRecord, honorEffects, honorLeaguePoints } from './era-honors.ts';
@@ -121,11 +121,13 @@ export function validatePolicyAction(state: GameState, actorId: number, action: 
   if (action.type === 'SetGovernment') {
     if (ledger.government === undefined || !Object.hasOwn(GOVERNMENTS, action.governmentId) || !governmentAvailable(ledger.adopted, action.governmentId)) return 'government-unavailable';
     if (ledger.government === action.governmentId) return 'government-unchanged';
-    return state.players[actorId].gold < governmentSwapCost(ledger) ? 'government-gold' : null;
+    const cost = governmentSwapCost(ledger);
+    return (isV30(state) ? cost > 0 && state.players[actorId].gold < cost : state.players[actorId].gold < cost) ? 'government-gold' : null;
   }
   if (!Array.isArray(action.policyIds) || action.policyIds.some(id => !Object.hasOwn(POLICIES, id)) || !fitsSlots(ledger.adopted, action.policyIds, ledger.government ?? null)) return 'policies-invalid';
   if ([...action.policyIds].sort().join() === [...ledger.slotted].sort().join()) return 'policies-unchanged';
-  return state.players[actorId].gold < swapCost(ledger) ? 'policies-gold' : null;
+  const cost = swapCost(ledger);
+  return (isV30(state) ? cost > 0 && state.players[actorId].gold < cost : state.players[actorId].gold < cost) ? 'policies-gold' : null;
 }
 export function applyPolicyAction(state: GameState, actorId: number, action: PolicyAction): EventPayload[] {
   const ledger = state.expansion!.policies![actorId];

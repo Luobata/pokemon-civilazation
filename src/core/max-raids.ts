@@ -8,7 +8,8 @@ import type { EventsTuning } from '../content/pace-v27.ts';
 import { lateTuning } from '../content/depth-v26.ts';
 import type { SpeciesDefinition, SpeciesId, TypeId } from '../content/species.ts';
 import type { Content } from '../content/units.ts';
-import { dualEffectiveness } from './combat-math.ts';
+import { bestAttackType, speciesAttackTypes } from './combat-math.ts';
+import { isV30 } from '../content/eras.ts';
 import { evolutionLines } from './evolution-goals.ts';
 import { combatContext, teraTypes, viewCombatContext } from './era-abilities.ts';
 import { hexDistance } from './hex.ts';
@@ -72,8 +73,8 @@ const typesOf = (content: Content, speciesId: SpeciesId): TypeId[] => {
   const species = content.species[speciesId];
   return [species.typeId, ...(species.secondaryTypeId ? [species.secondaryTypeId] : [])];
 };
-const superEffective = (content: Content, attacker: SpeciesId, defenderTypes: readonly TypeId[], researched: boolean) =>
-  dualEffectiveness(content.species[attacker].typeId, defenderTypes, researched) > 100;
+const superEffective = (content: Content, attacker: SpeciesId, defenderTypes: readonly TypeId[], researched: boolean, dualAttack: boolean) =>
+  bestAttackType(speciesAttackTypes(content.species[attacker], dualAttack), defenderTypes, researched).effectiveness > 100;
 const activeMax = (state: Pick<GameState, 'expansion'>) => { const boss = state.expansion?.raids?.active; return boss?.max ? boss : null; };
 
 /** The damage a strike deals after the Max shields (= `hit` unless the defender is a raid boss of a Max-raid game); updates the ledger. */
@@ -83,7 +84,7 @@ export function maxRaidHit(state: GameState, attacker: MapUnit, defender: MapUni
   const ledger = boss.max!, tuning = eventsTuning(content);
   const researched = state.players[attacker.ownerId].research.unlockedIds.includes('typeResearch');
   const strike = shieldStrike({ shields: ledger.shields, phase: ledger.phase, hp: defender.hp, maxHp: boss.maxHp }, raidRole(content.species[attacker.speciesId].role),
-    superEffective(content, attacker.speciesId, teraTypes(combatContext(state), defender.id) ?? typesOf(content, defender.speciesId), researched), hit, tuning);
+    superEffective(content, attacker.speciesId, teraTypes(combatContext(state), defender.id) ?? typesOf(content, defender.speciesId), researched, isV30(state)), hit, tuning);
   if (strike.broken) { ledger.shields -= strike.broken; ledger.broken[attacker.ownerId] = (ledger.broken[attacker.ownerId] ?? 0) + strike.broken; }
   if (strike.phaseTwo) { ledger.phase = 2; ledger.shields = ledger.shieldMax = tuning.shieldPhaseTwo; }
   return strike.damage;
@@ -93,7 +94,7 @@ export function viewMaxRaidDamage(view: PlayerView, attacker: MapUnit, defender:
   const active = view.expansion?.raids?.active, max = active?.max;
   if (!active || !max || max.shields === null || max.phase === null || active.unitId !== defender.id || attacker.kind !== 'pokemon' || defender.kind !== 'pokemon') return null;
   const tuning = eventsTuning(content), role = raidRole(content.species[attacker.speciesId].role);
-  const effective = superEffective(content, attacker.speciesId, teraTypes(viewCombatContext(view), defender.id) ?? typesOf(content, defender.speciesId), view.economy.player.research.unlockedIds.includes('typeResearch'));
+  const effective = superEffective(content, attacker.speciesId, teraTypes(viewCombatContext(view), defender.id) ?? typesOf(content, defender.speciesId), view.economy.player.research.unlockedIds.includes('typeResearch'), isV30(view));
   const boss = { shields: max.shields, phase: max.phase, hp: defender.hp, maxHp: active.maxHp };
   const low = shieldStrike(boss, role, effective, damage.min, tuning), high = shieldStrike(boss, role, effective, damage.max, tuning);
   return { min: low.damage, max: high.damage, shields: high.broken, phaseTwo: high.phaseTwo };

@@ -3,6 +3,7 @@ import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import type { CivilizationContent } from '../content/civilization-systems.ts';
 import { CONFERENCE_TRAINERS } from '../content/conference.ts';
 import { depth26Tuning } from '../content/depth-v26.ts';
+import { isV30, pace30Tuning } from '../content/pace-v30.ts';
 import { regionalSpeciesIds } from '../content/roster.ts';
 import type { SpeciesId, TypeId } from '../content/species.ts';
 import { stableSeed } from '../content/stable-seed.ts';
@@ -22,9 +23,9 @@ import type { RelayFighter } from './team-battle.ts';
  * two types (stableSeed) and picks regional Pokémon of those types, highest stage first; its total power is
  * `npcBasePower + season × npcSeasonPower + slot × npcSlotPower`, split evenly and scaled per Pokémon (integers). Public setup only.
  */
-export function championshipNpcEntrants(seed: number, season: number, content: Content, history: readonly ChampionshipSeason[] = []): ChampionshipNpc[] {
+export function championshipNpcEntrants(seed: number, season: number, content: Content, history: readonly ChampionshipSeason[] = [], v30 = false): ChampionshipNpc[] {
   // v27 ⑥: the league roster (null before v27); who sat out the previous season (public history) comes first.
-  const league = leagueRosterEntrants(seed, season, content, history);
+  const league = leagueRosterEntrants(seed, season, content, history, v30);
   if (league) return league;
   const tuning = depth26Tuning(content), size = CIVILIZATION_CONTENT.championship.teamSize;
   const ids = [...regionalSpeciesIds(content)].filter(id => content.species[id]).sort() as SpeciesId[];
@@ -56,7 +57,7 @@ export function seasonNpcEntrants(state: CivilizationHost, content: Civilization
   const championship = civilization(state)!.championship, season = championship.nextSeason, tuning = depth26Tuning(content.world);
   const slots = Math.max(0, content.championship.entrantCount - entered.length);
   const rivals = conferenceRivals(state, content.world, season, entered, slots, slot => tuning.npcBasePower + season * tuning.npcSeasonPower + slot * tuning.npcSlotPower, entered.length + 1);
-  const npcs = championshipNpcEntrants(state.setup.seed, season, content.world, championship.history).slice(0, slots - rivals.length);
+  const npcs = championshipNpcEntrants(state.setup.seed, season, content.world, championship.history, isV30(state)).slice(0, slots - rivals.length);
   return { npcs: [...rivals.map(rival => ({ entrantId: rival.entrantId, name: rival.name, roster: rival.roster })), ...npcs], rivals };
 }
 
@@ -94,7 +95,8 @@ function relayChampionshipMatch(label: ChampionshipMatch['label'], first: Champi
 }
 
 function finishChampionship(state: CivilizationHost, events: EventPayload[], entrants: ChampionshipEntrant[],
-  championshipMatch: (label: ChampionshipMatch['label'], first: ChampionshipEntrant, second: ChampionshipEntrant) => ChampionshipMatch): void {
+  championshipMatch: (label: ChampionshipMatch['label'], first: ChampionshipEntrant, second: ChampionshipEntrant) => ChampionshipMatch,
+  content?: CivilizationContent): void {
   const civilizationState = civilization(state)!;
   const championship = civilizationState.championship;
   const seeds = [...entrants].sort((a, b) => b.power - a.power || a.entrantId.localeCompare(b.entrantId));
@@ -113,10 +115,12 @@ function finishChampionship(state: CivilizationHost, events: EventPayload[], ent
     matches: [preliminary1, preliminary2, semifinal1, semifinal2, final],
     championEntrantId: champion.entrantId, championPlayerId: champion.playerId,
   };
-  for (const entrant of entrants) for (const combatant of entrant.roster) {
-    if (combatant.unitId !== null && state.units[combatant.unitId]) {
-      state.units[combatant.unitId]!.hp = Math.max(1, combatant.hp);
-      state.units[combatant.unitId]!.actionLeft = 0;
+  if (!(isV30(state) && pace30Tuning(content?.world).league.exhibition)) {
+    for (const entrant of entrants) for (const combatant of entrant.roster) {
+      if (combatant.unitId !== null && state.units[combatant.unitId]) {
+        state.units[combatant.unitId]!.hp = Math.max(1, combatant.hp);
+        state.units[combatant.unitId]!.actionLeft = 0;
+      }
     }
   }
   championship.history.push(season);
@@ -157,7 +161,7 @@ function resolveChampionship(state: CivilizationHost, content: CivilizationConte
     relays.set(npc.entrantId, npc.roster.map(member => fighterFromCombatant(member, content.world)));
   }
   const fought = new Set<string>();
-  finishChampionship(state, events, entrants, (label, first, second) => relayChampionshipMatch(label, first, second, relays, fought, state));
+  finishChampionship(state, events, entrants, (label, first, second) => relayChampionshipMatch(label, first, second, relays, fought, state), content);
   if (rivals.length) events.push(...settleConferenceRivals(state, rivals, state.expansion!.civilization.championship.history.at(-1)!.matches));
   events.push(...settleLeagueNemeses(state, content.world));
 }
@@ -169,6 +173,6 @@ export function resolveChampionshipRound(state: CivilizationHost, content: Civil
   else if (civilizationState.championship.nextRound - state.round === 6) {
     const championship = civilizationState.championship;
     events.push({ type: 'ChampionshipLineupAnnounced', public: true, season: championship.nextSeason, round: championship.nextRound,
-      entrants: championshipNpcEntrants(state.setup.seed, championship.nextSeason, content.world, championship.history).map(npc => ({ entrantId: npc.entrantId, name: npc.name, speciesIds: npc.roster.map(member => member.speciesId) })) });
+      entrants: championshipNpcEntrants(state.setup.seed, championship.nextSeason, content.world, championship.history, isV30(state)).map(npc => ({ entrantId: npc.entrantId, name: npc.name, speciesIds: npc.roster.map(member => member.speciesId) })) });
   }
 }

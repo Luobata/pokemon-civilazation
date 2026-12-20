@@ -23,7 +23,7 @@ import { observeRareBerries } from './rare-berries.ts';
 import { observeBonds } from './bonds.ts';
 import { observeEraAbilities } from './era-abilities.ts';
 import { observeEssences } from './essences.ts';
-import { observePolicies } from './policies.ts';
+import { observePolicies, playerPolicyEffects } from './policies.ts';
 import { observeImprovements, usesImprovementsV23 } from './improvements.ts';
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import { observeWorld } from './world-systems.ts';
@@ -31,6 +31,8 @@ import { observeCivilization } from './civilization-systems.ts';
 import { observeLeaders } from './leader-systems.ts';
 import { isMapUnit } from './model.ts';
 import { cityCounterAttack, cityYield, workCandidates } from './city.ts';
+import { projectedGoldChange } from './economy.ts';
+import { isV30 } from '../content/eras.ts';
 import { contentFor } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { hexToIndex } from './hex.ts';
@@ -143,6 +145,18 @@ export function observe(state: GameState, playerId: number, content: Content = c
   for (const player of Object.values(state.players)) hqOwnerByCity.set(player.headquartersCityId, player.id);
   const copyUnit = (unit: MapUnit): MapUnit => ({ ...clonePlain(unit),
     wildHome: unit.ownerId === playerId ? unit.wildHome && { ...unit.wildHome } : null });
+  const ownCities = Object.values(state.cities).filter(city => city.ownerId === playerId).map(city => ({
+    ...clonePlain(city), yields: cityYield(state, city, content), availableTileIds: workCandidates(state, city, content),
+  }));
+  const projectedNextGold = isV30(state)
+    ? state.players[playerId].gold + projectedGoldChange(
+      ownCities,
+      Object.values(state.units).filter(unit => unit.ownerId === playerId),
+      state.round,
+      playerPolicyEffects(state, playerId).upkeepReduction,
+      content,
+    ).net
+    : undefined;
   return {
     ...(state.expansion ? { expansion: { version: 1 as const, world: observeWorld(state, playerId, visible), civilization: observeCivilization(state, playerId, visible, { ...CIVILIZATION_CONTENT, world: content }), leaders: observeLeaders(state, playerId),
       ...(state.expansion.improvements ? { improvements: observeImprovements(state, playerId, visible) } : {}),
@@ -202,10 +216,8 @@ export function observe(state: GameState, playerId: number, content: Content = c
     recoveringUnits: Object.values(state.units).filter((unit): unit is RecoveringUnit => unit.location === 'recovering' && unit.ownerId === playerId).map(clonePlain),
     cities: Object.values(state.cities).filter(city => visible.has(hexToIndex(city.position, state.map)!))
       .map(city => ({ id: city.id, ownerId: city.ownerId, position: { ...city.position }, headquartersOf: hqOwnerByCity.get(city.id) ?? null })),
-    economy: { player: clonePlain(state.players[playerId]),
-      cities: Object.values(state.cities).filter(city => city.ownerId === playerId).map(city => ({
-        ...clonePlain(city), yields: cityYield(state, city, content), availableTileIds: workCandidates(state, city, content),
-      })) },
+    economy: { player: clonePlain(state.players[playerId]), cities: ownCities,
+      ...(projectedNextGold !== undefined ? { projectedNextGold } : {}) },
   };
 }
 

@@ -91,6 +91,10 @@ export type PlayerState = {
   ballInventory: Record<BallId, number>; registeredSpeciesIds: SpeciesId[];
   /** `progressByTech` has one key per technology of the game's content. `tree` (v22 only): research follows the branching tree. */
   research: { techId: TechId | null; progressByTech: Record<TechId, number>; unlockedIds: TechId[]; reserve: number; tree?: true };
+  /** W3 (v30 §2.5 E1): consecutive round-end deficit count (absent when solvent or before v30). */
+  deficitRounds?: number;
+  /** W3 (v30 §2.5 E1): active bankruptcy status — −15% overworld attack, no map healing, no new Pokémon training (absent before v30). */
+  bankrupt?: true;
 };
 export type EconomyAction =
   | { type: 'FoundCity'; unitId: number }
@@ -110,6 +114,7 @@ export type EconomyEvent = { playerId: number } & (
   | { type: 'ProductionWaiting'; cityId: number; enteredAtRound: number; sourceOrderId: number; definitionId: string }
   | { type: 'UnitTrained'; cityId: number; orderId: number; unit: UnitState }
   | { type: 'UnitRemoved'; unitId: number; reason: 'deficitDisbanded' }
+  | { type: 'GoldDeficit'; gold: number; deficitRounds: number }
   | { type: 'GoldSettled'; income: number; upkeep: number; refundedUpkeep: number; goldBefore: number; goldAfter: number }
   | { type: 'ResearchProgressed'; techId: TechId | null; progress: number; reserve: number }
   | { type: 'TechCompleted'; techId: TechId }
@@ -156,7 +161,9 @@ export type PlayerView = {
   diplomacy: GameState['diplomacy'];
   outcome: GameOutcome | null; roundLimit: 100 | 200 | 300;
   civilizations: { id: number; eliminated: boolean; leaderId?: LeaderId }[];
-  economy: { player: PlayerState; cities: (CityState & { yields: Yield; availableTileIds: number[] })[] };
+  economy: { player: PlayerState; cities: (CityState & { yields: Yield; availableTileIds: number[] })[];
+    /** W3 (v30 §2.5 E2): projected gold after round-end income and upkeep (absent before v30). */
+    projectedNextGold?: number };
 };
 export type CombatTarget = { kind: 'unit' | 'city'; id: number };
 export type CombatAction = { type: 'Attack'; unitId: number; target: CombatTarget }
