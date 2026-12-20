@@ -16,6 +16,27 @@ export function dualEffectiveness(attackType: TypeId, defenseTypes: readonly Typ
   }
   return Math.floor(product);
 }
+/** Attacking types of a species: primary only before v30; both types (when distinct) in v30 (§2.4 C3). */
+export function speciesAttackTypes(species: { typeId: TypeId; secondaryTypeId?: TypeId }, dualAttack: boolean): TypeId[] {
+  return dualAttack && species.secondaryTypeId && species.secondaryTypeId !== species.typeId
+    ? [species.typeId, species.secondaryTypeId]
+    : [species.typeId];
+}
+/**
+ * W3 (v30 §2.4 C3): chooses the attacking type from `attackTypes` that yields the best matchup against `defenseTypes`
+ * (ties keep the primary / earlier type). Shared by damage resolution, previews, AI queries, and knockdown records.
+ */
+export function bestAttackType(attackTypes: readonly TypeId[], defenseTypes: readonly TypeId[], researched = false): { attackType: TypeId; effectiveness: number } {
+  let bestType = attackTypes[0]!;
+  let bestEff = dualEffectiveness(bestType, defenseTypes, researched);
+  for (let i = 1; i < attackTypes.length; i++) {
+    const candidate = attackTypes[i]!;
+    if (candidate === bestType) continue;
+    const eff = dualEffectiveness(candidate, defenseTypes, researched);
+    if (eff > bestEff) { bestType = candidate; bestEff = eff; }
+  }
+  return { attackType: bestType, effectiveness: bestEff };
+}
 export function terrainMultiplier(attacker: BiomeId, defender: BiomeId): number {
   return defender === 'forest' || defender === 'mountain' ? 80 : attacker === 'mountain' ? 120 : 100;
 }

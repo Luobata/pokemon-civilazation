@@ -1,7 +1,8 @@
 import { wallBonus } from './opening.ts';
-import { cityCounterBreakdown, cityFactors, cityStrengthBreakdown, strengthDamage, strikeFactors, unitStrengthBreakdown } from './strength.ts';
+import { bankruptAttackPermille, cityCounterBreakdown, cityFactors, cityStrengthBreakdown, strengthDamage, strikeFactors, unitStrengthBreakdown } from './strength.ts';
 import { affinityPermille, candyGold, classCounterPermille } from './unit-classes.ts';
 import { stoneEvolutionsFor } from '../content/roster.ts';
+import { isV30 } from '../content/eras.ts';
 import { evolutionBlocker, evolutionOptions, playerGeneration, tileBiome } from './roster.ts';
 import { eliminateCivilization } from './victory.ts';
 import { leaderAttackMultiplier, leaderCaptureBonus, evolutionGold, mistyWaterMultiplier } from './leader-systems.ts';
@@ -10,11 +11,13 @@ import { relationFor } from './diplomacy.ts';
 import { contentFor } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import type { TechId } from '../content/economy.ts';
-import { hexDistance, hexToIndex } from './hex.ts';
+import { hexDistance, hexToIndex, neighbors } from './hex.ts';
+import type { Hex } from './hex.ts';
 import { fortifyFactors } from './stances.ts';
 import { governorDefenseFactors } from './governors.ts';
 import { isMapUnit } from './model.ts';
 import type { CombatAction, CombatTarget, EventPayload, GameState, MapUnit, StepResult, KnockdownRecord, KnockdownCombatant } from './model.ts';
+import { canEnterTile, waterAccess } from './movement.ts';
 import { assignNewWorkers, cityCounterAttack, cleanWork } from './city.ts';
 import { cityAssaultMultiplier } from './role-tactics.ts';
 import { flankBonus } from './tactics.ts';
@@ -22,7 +25,7 @@ import { playerPolicyEffects } from './policies.ts';
 import { clearGym, homeDefenseMultiplier } from './essences.ts';
 import { zealotMultiplier } from './faith-legends.ts';
 import { combatContext, consumeZMove, eraAttackMultiplier, eraDefenseMultiplier, teraTypes } from './era-abilities.ts';
-import { captureProbability, dualEffectiveness } from './combat-math.ts';
+import { bestAttackType, captureProbability, speciesAttackTypes } from './combat-math.ts';
 import { randomBelow } from './rng.ts';
 import { promotionCityMultiplier, promotionStrikeMultiplier } from './promotions.ts';
 import { registerSpecies } from './unit.ts';
@@ -103,6 +106,7 @@ function unitStrike(state: GameState, attacker: MapUnit, defender: MapUnit, coun
   const d = defender.kind === 'pokemon' ? content.species[defender.speciesId] : null;
   const roll = counter ? 100 : 85 + randomBelow(state.rng, 16);
   const era = combatContext(state);
+  const v30 = isV30(state);
   const fromBiome = state.map.tiles[hexToIndex(attacker.position, state.map)!], toBiome = state.map.tiles[hexToIndex(defender.position, state.map)!];
   const rawHit = strengthDamage(unitStrengthBreakdown(attacker, defender, fromBiome, toBiome, hasTech(state, attacker.ownerId, 'typeResearch'), content,
     strikeFactors({ leader: counter ? 1000 : leaderAttackMultiplier(state, attacker.ownerId, leaderEffects(attacker.ownerId === null ? undefined : state.players[attacker.ownerId].leaderId).activeAttackMultiplier),
@@ -111,8 +115,10 @@ function unitStrike(state: GameState, attacker: MapUnit, defender: MapUnit, coun
       eraAttack: eraAttackMultiplier(era, attacker, content, false, counter), eraDefense: eraDefenseMultiplier(era, defender),
       zealot: counter ? 1000 : zealotMultiplier(state, attacker.ownerId, attacker.position),
       assault: promotionStrikeMultiplier(state, attacker.id, -1, counter), bulwark: promotionStrikeMultiplier(state, -1, defender.id, counter),
-      classCounter: classCounterPermille(state, attacker, defender, content), affinity: affinityPermille(state, attacker, content) }),
-    teraTypes(era, defender.id), [...unitStrikeTerrain(state.map, attacker, defender, counter, content), ...fortifyFactors(state, defender, counter)], { attacker: rivalSpirit(state, attacker.id), defender: rivalSpirit(state, defender.id) }), roll, counter, defender.hp);
+      classCounter: classCounterPermille(state, attacker, defender, content), affinity: affinityPermille(state, attacker, content),
+      bankrupt: counter ? 1000 : bankruptAttackPermille(state, attacker.ownerId === null ? undefined : state.players[attacker.ownerId], content) }),
+    teraTypes(era, defender.id), [...unitStrikeTerrain(state.map, attacker, defender, counter, content), ...fortifyFactors(state, defender, counter)],
+    { attacker: rivalSpirit(state, attacker.id), defender: rivalSpirit(state, defender.id) }, v30), roll, counter, defender.hp);
   // v27 ⑤ (pace-v27 §6): Max shields on a raid boss.
   const hit = maxRaidHit(state, attacker, defender, rawHit, content);
   if (!counter) consumeZMove(state, attacker.id);
@@ -124,10 +130,44 @@ function unitStrike(state: GameState, attacker: MapUnit, defender: MapUnit, coun
   if (exhausted) events.push(exhausted);
   if (defender.hp === 0) {
     knockdowns.push({ source: combatant(attacker, content), target: combatant(defender, content), counter,
-      effectiveness: d ? dualEffectiveness(content.species[attacker.speciesId].typeId, teraTypes(era, defender.id) ?? [d.typeId, ...(d.secondaryTypeId ? [d.secondaryTypeId] : [])], hasTech(state, attacker.ownerId, 'typeResearch')) : 100 });
+      effectiveness: d ? bestAttackType(speciesAttackTypes(content.species[attacker.speciesId], v30), teraTypes(era, defender.id) ?? [d.typeId, ...(d.secondaryTypeId ? [d.secondaryTypeId] : [])], hasTech(state, attacker.ownerId, 'typeResearch')).effectiveness : 100 });
     knockedDown(state, defender, attacker.ownerId, wildPhase, events, attacker, content);
   }
   return hit;
+}
+/** W3 (v30 §2.4 C6): eject non-owner units left on a newly captured city tile to an adjacent legal empty tile, or knock them down. */
+function ejectCityOccupants(state: GameState, cityId: number, attacker: MapUnit, wildPhase: boolean, content: Content,
+  events: EventPayload[], knockdowns: KnockdownRecord[]): number[] {
+  const city = state.cities[cityId];
+  const cityIndex = hexToIndex(city.position, state.map);
+  if (cityIndex === null) return [];
+  const displaced = Object.values(state.units)
+    .filter(isMapUnit)
+    .filter(unit => unit.ownerId !== city.ownerId && hexToIndex(unit.position, state.map) === cityIndex)
+    .sort((a, b) => a.id - b.id);
+  const knockedIds: number[] = [];
+  for (const unit of displaced) {
+    const occupied = new Set([
+      ...Object.values(state.units).filter(isMapUnit).map(other => hexToIndex(other.position, state.map)),
+      ...Object.values(state.cities).map(other => hexToIndex(other.position, state.map)),
+    ]);
+    const access = unit.ownerId !== null ? waterAccess(state.players[unit.ownerId], content) : 0;
+    const escape = neighbors(city.position, state.map)
+      .map(hex => ({ hex, index: hexToIndex(hex, state.map) }))
+      .filter((item): item is { hex: Hex; index: number } =>
+        item.index !== null && !occupied.has(item.index) && canEnterTile(unit, state.map, item.index, content, access))
+      .sort((a, b) => a.index - b.index)[0]?.hex ?? null;
+    if (escape) {
+      const from = { ...unit.position };
+      unit.position = { ...escape };
+      events.push({ type: 'Moved', unitId: unit.id, path: [from, { ...escape }] });
+    } else {
+      knockdowns.push({ source: combatant(attacker, content), target: combatant(unit, content), counter: false, effectiveness: 100 });
+      knockedDown(state, unit, attacker.ownerId, wildPhase, events, attacker, content);
+      knockedIds.push(unit.id);
+    }
+  }
+  return knockedIds;
 }
 // Executes one validated battle, also used by neutral guards at stage 6.
 export function resolveAttack(state: GameState, unitId: number, target: CombatTarget, content: Content = contentFor(state.setup), wildPhase = false): EventPayload[] {
@@ -137,6 +177,7 @@ export function resolveAttack(state: GameState, unitId: number, target: CombatTa
   if (!defender.position) throw new Error('Expected deployed target');
   const positions = [{ ...attacker.position }, { ...defender.position }], events: EventPayload[] = [];
   const knockdowns: KnockdownRecord[] = [];
+  const displacedKnockedIds: number[] = [];
   attacker.actionLeft = 0;
   let hit: number;
   let counterDamage = 0, capturedCity = false;
@@ -149,17 +190,21 @@ export function resolveAttack(state: GameState, unitId: number, target: CombatTa
     }
   } else {
     const city = state.cities[target.id];
+    const distance = hexDistance(attacker.position, city.position, state.map);
     const fromBiome = state.map.tiles[hexToIndex(attacker.position, state.map)!], cityBiome = state.map.tiles[hexToIndex(city.position, state.map)!];
     const owner = attacker.ownerId === null ? undefined : state.players[attacker.ownerId];
     hit = strengthDamage(cityStrengthBreakdown(attacker, fromBiome, cityBiome, content, cityFactors({
-      assault: cityAssaultMultiplier(owner, state.setup.eraProgression, state.setup.gameplayVersion, attacker, content, hexDistance(attacker.position, city.position, state.map), hasTech(state, attacker.ownerId, 'siegeCraft'))
+      assault: cityAssaultMultiplier(owner, state.setup.eraProgression, state.setup.gameplayVersion, attacker, content, distance, hasTech(state, attacker.ownerId, 'siegeCraft'))
         ?? (content.species[attacker.speciesId].role === 'siege' && hasTech(state, attacker.ownerId, 'siegeCraft') ? content.balance.effects.siegeMultiplier : 1000),
       leader: leaderAttackMultiplier(state, attacker.ownerId, leaderEffects(owner?.leaderId).activeAttackMultiplier), eraAttack: eraAttackMultiplier(combatContext(state), attacker, content, true, false),
-      enraged: attacker.enraged, breacher: promotionCityMultiplier(state, attacker.id), affinity: affinityPermille(state, attacker, content) }), wallBonus(state.round, city.ownerId !== null && state.players[city.ownerId].headquartersCityId === city.id),
+      enraged: attacker.enraged, breacher: promotionCityMultiplier(state, attacker.id), affinity: affinityPermille(state, attacker, content),
+      bankrupt: bankruptAttackPermille(state, owner, content) }), wallBonus(state.round, city.ownerId !== null && state.players[city.ownerId].headquartersCityId === city.id),
       [...cityStrikeTerrain(state.map, attacker, city.position, content), ...governorDefenseFactors(state, city.id)]), 85 + randomBelow(state.rng, 16), false, city.hp);
     attacker.enraged = false;
     consumeZMove(state, attacker.id);
-    city.hp = Math.max(0, city.hp - hit); experience(state, attacker, hit > 0 ? 10 : 0);
+    // W3 (v30 §2.4 C2): only melee-range (distance 1) attacks can reduce a city to 0 HP and capture it.
+    const rangedNoCapture = isV30(state) && distance > 1;
+    city.hp = Math.max(rangedNoCapture ? 1 : 0, city.hp - hit); experience(state, attacker, hit > 0 ? 10 : 0);
     if (city.hp === 0) {
       capturedCity = true;
       const previousOwner = city.ownerId;
@@ -177,7 +222,8 @@ export function resolveAttack(state: GameState, unitId: number, target: CombatTa
         if (pair?.status === 'war') pair.citiesLostSinceWar[previousOwner] = (pair.citiesLostSinceWar[previousOwner] ?? 0) + 1;
         if (headquarters) events.push(...eliminateCivilization(state, previousOwner, content));
       }
-    } else if (city.ownerId !== null && hexDistance(attacker.position, city.position, state.map) <= 2) {
+      if (isV30(state)) displacedKnockedIds.push(...ejectCityOccupants(state, city.id, attacker, wildPhase, content, events, knockdowns));
+    } else if (city.ownerId !== null && distance <= 2) {
       const attack = cityCounterAttack(state.players[city.ownerId], content);
       counterDamage = strengthDamage(cityCounterBreakdown(attack, attacker, state.map.tiles[hexToIndex(city.position, state.map)!], state.map.tiles[hexToIndex(attacker.position, state.map)!], content,
         cityCounterTerrain(state.map, city.position, attacker, content)), 100, true, attacker.hp);
@@ -188,7 +234,7 @@ export function resolveAttack(state: GameState, unitId: number, target: CombatTa
       }
     }
   }
-  const knockedDownUnitIds = [unitId, ...(target.kind === 'unit' ? [target.id] : [])]
+  const knockedDownUnitIds = [unitId, ...(target.kind === 'unit' ? [target.id] : []), ...displacedKnockedIds]
     .filter(id => !state.units[id] || !isMapUnit(state.units[id]));
   events.unshift({ type: 'BattleResolved', attackerId: unitId, target: { ...target }, positions, damage: hit, counterDamage, capturedCity, knockedDownUnitIds, knockdowns });
   return events;

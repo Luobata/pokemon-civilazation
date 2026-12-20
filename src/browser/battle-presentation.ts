@@ -2,8 +2,9 @@
 // viewer's PlayerView only (no rule state, no damage recomputation): attack types, range, the type
 // matchup for the "super effective" hint, and who goes down. The event itself is unchanged.
 import { contentForView } from '../content/units.ts';
+import { isV30 } from '../content/eras.ts';
 import type { TypeId } from '../content/species.ts';
-import { dualEffectiveness, effectiveness } from '../core/combat-math.ts';
+import { bestAttackType, effectiveness, speciesAttackTypes } from '../core/combat-math.ts';
 import { teraTypes, viewCombatContext } from '../core/era-abilities.ts';
 import { hexDistance, hexToIndex } from '../core/hex.ts';
 import type { PlayerView, VisibleEvent } from '../core/model.ts';
@@ -54,8 +55,9 @@ export function battleLook(payload: BattlePayload, view: PlayerView, known: Read
     const species = content.species[target.speciesId];
     if (species) {
       const researched = view.combat.units[payload.attackerId]?.typeResearch ?? false;
+      const aSpecies = attacker?.kind === 'pokemon' ? content.species[attacker.speciesId] : undefined;
       matchup = view.expansion
-        ? dualEffectiveness(attackType, teraTypes(viewCombatContext(view), target.id) ?? [species.typeId, ...(species.secondaryTypeId ? [species.secondaryTypeId] : [])], researched)
+        ? bestAttackType(aSpecies ? speciesAttackTypes(aSpecies, isV30(view)) : [attackType], teraTypes(viewCombatContext(view), target.id) ?? [species.typeId, ...(species.secondaryTypeId ? [species.secondaryTypeId] : [])], researched).effectiveness
         : effectiveness(attackType, species.typeId, species.immunities, researched);
     }
   }

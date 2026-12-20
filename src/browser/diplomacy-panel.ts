@@ -1,12 +1,11 @@
 import { activeViewCallToArms } from '../core/alliances.ts';
+import { viewProjectedNextGold } from '../core/economy.ts';
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES, viewCasusBelli } from '../core/grievances.ts';
 import type { CallToArmsRequest } from '../core/civilization-model.ts';
 import type { Command, PlayerView } from '../core/model.ts';
 import { LEADER_AGENDAS, STANDING_LABELS } from '../content/leader-agendas.ts';
 import { LEADERS } from '../content/leaders.ts';
 import { DIPLOMACY_V30_TUNING, isV30 } from '../content/pace-v30.ts';
-import { viewPolicyEffects } from '../core/policies.ts';
-import { contentForView, unitDefinition } from '../content/units.ts';
 import { leaderArtPath } from './leader-panel.ts';
 import { civFlag, civName } from './civ-names.ts';
 import { escapeHtml } from './city-names.ts';
@@ -30,17 +29,9 @@ export function reopenCallToArmsDialog(): void {
   deferredCallKeys.clear();
 }
 
-/** Projects next-round treasury after an optional immediate gold delta (matching core `resolveEconomy`). */
+/** Projects next-round treasury after an optional immediate gold delta (reuses W3 E2 `viewProjectedNextGold`). */
 export function projectedNextRoundGold(view: PlayerView, goldDeltaNow = 0): number {
-  const content = contentForView(view);
-  const activeCities = view.economy.cities.filter(city => city.capturedAtRound !== view.round);
-  const income = activeCities.reduce((sum, city) => sum + city.yields.gold, 0);
-  const rawUpkeep = [...view.units, ...view.recoveringUnits]
-    .filter(unit => unit.ownerId === view.playerId)
-    .reduce((sum, unit) => sum + unitDefinition(unit, content).upkeep, 0);
-  const policyReduction = viewPolicyEffects(view).upkeepReduction * activeCities.length;
-  const upkeep = Math.max(0, rawUpkeep - policyReduction);
-  return view.economy.player.gold + goldDeltaNow + income - upkeep;
+  return viewProjectedNextGold(view) + goldDeltaNow;
 }
 
 function ensureDialog(id: string, markup: string): HTMLDialogElement {
