@@ -1,7 +1,8 @@
 import { clonePlain } from './clone.ts';
+import { isV30 } from '../content/pace-v30.ts';
 import { contentFor } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
-import type { CombatEvent, GameState, Score, GameOutcome } from './model.ts';
+import type { CombatEvent, DiplomacyEvent, EventPayload, GameState, Score, GameOutcome } from './model.ts';
 import { TREE_RULES } from '../content/tech-tree.ts';
 import { onTechTree, treeGateOpen } from './tech-tree.ts';
 
@@ -33,22 +34,31 @@ export function finishGame(state: GameState, kind: GameOutcome['kind'], winners?
  * Hook point (module-plan §3.5): W6 extends this cleanup (for v30+) to revoke pending call-to-arms requests
  * and refund escrowed peace reparations.
  */
-export function cleanupEliminatedDiplomacy(state: GameState, playerId: number): void {
+export function cleanupEliminatedDiplomacy(state: GameState, playerId: number): DiplomacyEvent[] {
+  const events: DiplomacyEvent[] = [];
   if (!state.setup.eliminationCleanup) {
     for (const pair of state.diplomacy) if (pair.a === playerId || pair.b === playerId) pair.proposal = null;
-    return;
+    return events;
   }
+  const v30 = isV30(state);
   for (const pair of state.diplomacy) {
     if (pair.a !== playerId && pair.b !== playerId) continue;
+    if (v30 && pair.proposal?.reparations?.escrowed) {
+      const payerId = pair.proposal.reparations.payerId;
+      if (payerId !== playerId && !state.players[payerId]?.eliminated) {
+        state.players[payerId].gold += pair.proposal.reparations.gold;
+        events.push({ type: 'ReparationsRefunded', playerId: payerId, gold: pair.proposal.reparations.gold });
+      }
+    }
     pair.proposal = null;
     if (pair.status !== 'peace') {
       pair.status = 'peace';
       pair.changedAtRound = state.round;
     }
   }
-  const relations = state.expansion?.civilization?.relations;
-  if (!relations) return;
-  for (const [key, relation] of Object.entries(relations)) {
+  const civ = state.expansion?.civilization;
+  if (!civ) return events;
+  for (const [key, relation] of Object.entries(civ.relations)) {
     const [a, b] = key.split(':').map(Number);
     if (a !== playerId && b !== playerId) continue;
     relation.allianceSinceRound = null;
@@ -56,9 +66,15 @@ export function cleanupEliminatedDiplomacy(state: GameState, playerId: number): 
     relation.tradeSinceRound = null;
     relation.tradeProposal = null;
   }
+  if (v30 && civ.callToArms) {
+    civ.callToArms = civ.callToArms.filter(
+      req => req.allyId !== playerId && req.aggressorId !== playerId && req.defenderId !== playerId,
+    );
+  }
+  return events;
 }
 // Called only after HQ ownership transfer, inside step's unpublished transaction.
-export function eliminateCivilization(state: GameState, playerId: number, content: Content = contentFor(state.setup)): CombatEvent[] {
+export function eliminateCivilization(state: GameState, playerId: number, content: Content = contentFor(state.setup)): EventPayload[] {
   const player = state.players[playerId];
   for (const city of Object.values(state.cities)) if (city.ownerId === playerId) {
     if (state.expansion?.districts) city.queue = city.queue.filter(order => order.item.kind !== 'district');
@@ -67,8 +83,8 @@ export function eliminateCivilization(state: GameState, playerId: number, conten
   for (const unit of Object.values(state.units)) if (unit.ownerId === playerId) delete state.units[unit.id];
   player.frozenScore = scorePlayer(state, playerId, content); player.eliminated = true;
   state.turnOrder = state.turnOrder.filter(id => id !== playerId);
-  cleanupEliminatedDiplomacy(state, playerId);
-  const events: CombatEvent[] = [{ type: 'CivilizationEliminated', eliminatedPlayerId: playerId }];
+  const cleanupEvents = cleanupEliminatedDiplomacy(state, playerId);
+  const events: EventPayload[] = [{ type: 'CivilizationEliminated', eliminatedPlayerId: playerId }, ...cleanupEvents];
   if (player.controller === 'human' && !state.setup.multiplayer) events.push(...finishGame(state, 'playerDefeat', [], content));
   else if (state.turnOrder.length === 1) events.push(...finishGame(state, 'conquest', [...state.turnOrder], content));
   return events;

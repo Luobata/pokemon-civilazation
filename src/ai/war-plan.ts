@@ -11,7 +11,7 @@ export function hasEraProgression(view: PlayerView): view is EraProgressionView 
   return isEraProgression((view as EraProgressionView).eraProgression);
 }
 
-function visibleOrRememberedCombatCount(view: PlayerView, ownerId: number): number {
+export function visibleOrRememberedCombatCount(view: PlayerView, ownerId: number): number {
   const known = new Map<number, LastKnownUnit | MapUnit>(Object.entries(view.knowledge.lastKnownUnits).map(([id, unit]) => [Number(id), unit]));
   for (const unit of view.units) known.set(unit.id, unit);
   return [...known.values()].filter(unit => unit.ownerId === ownerId && unit.kind === 'pokemon').length;

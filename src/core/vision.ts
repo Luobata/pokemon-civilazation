@@ -1,4 +1,5 @@
 import { clonePlain } from './clone.ts';
+import { isV30 } from '../content/pace-v30.ts';
 import { observeOpening, rememberOpening } from './opening.ts';
 import { viewFeatures } from './terrain.ts';
 import { observeLandmarks } from './landmarks.ts';
@@ -83,11 +84,14 @@ export function refreshKnowledge(state: GameState, content: Content = contentFor
   }
 }
 
-function projectDiplomacy(pair: Diplomacy, playerId: number): Diplomacy {
+function projectDiplomacy(pair: Diplomacy, playerId: number, includeRivalLosses = false): Diplomacy {
   const involved = pair.a === playerId || pair.b === playerId;
-  return { ...pair, proposal: involved && pair.proposal ? { ...pair.proposal } : null,
+  const otherId = pair.a === playerId ? pair.b : pair.a;
+  return { ...pair, proposal: involved && pair.proposal ? clonePlain(pair.proposal) : null,
     rejectedAtRound: pair.rejectedAtRound[playerId] === undefined ? {} : { [playerId]: pair.rejectedAtRound[playerId] },
-    citiesLostSinceWar: involved ? { [playerId]: pair.citiesLostSinceWar[playerId] ?? 0 } : {} };
+    citiesLostSinceWar: involved
+      ? { [playerId]: pair.citiesLostSinceWar[playerId] ?? 0, ...(includeRivalLosses ? { [otherId]: pair.citiesLostSinceWar[otherId] ?? 0 } : {}) }
+      : {} };
 }
 
 /**
@@ -194,7 +198,7 @@ export function observe(state: GameState, playerId: number, content: Content = c
       cities: Object.fromEntries(Object.values(state.cities).filter(city => visible.has(hexToIndex(city.position, state.map)!))
         .map(city => [city.id, { hp: city.hp, counterAttack: cityCounterAttack(city.ownerId === null ? undefined : state.players[city.ownerId], content) }])),
     },
-    visibleTileIds: [...visible], knowledge, diplomacy: state.diplomacy.map(pair => projectDiplomacy(pair, playerId)),
+    visibleTileIds: [...visible], knowledge, diplomacy: state.diplomacy.map(pair => projectDiplomacy(pair, playerId, isV30(state))),
     outcome: state.outcome && clonePlain(state.outcome), roundLimit: state.setup.roundLimit ?? 100,
     civilizations: Object.values(state.players).map(player => ({ id: player.id, eliminated: player.eliminated,
       ...(player.leaderId === undefined ? {} : { leaderId: player.leaderId }) })),
@@ -215,7 +219,7 @@ export function projectEvents(before: GameState, after: GameState, events: reado
   const projected: VisibleEvent[] = [];
   for (const event of events) {
     if (event.payload.type === 'DiplomacyChanged') {
-      projected.push({ seq: event.seq, payload: { type: 'DiplomacyChanged', relation: projectDiplomacy(event.payload.relation, playerId) } });
+      projected.push({ seq: event.seq, payload: { type: 'DiplomacyChanged', relation: projectDiplomacy(event.payload.relation, playerId, isV30(after)) } });
       continue;
     }
     // v23: pillage / repair reach the actor, the territory owner and anyone who sees the tile.

@@ -1,10 +1,14 @@
-// Deep diplomacy: alliances, trade pacts, betrayal, trust, and round-end trade settlements.
+// Deep diplomacy: alliances, trade pacts, betrayal, trust, optional call-to-arms (v30), and round-end trade settlements.
 import type { CivilizationContent } from '../content/civilization-systems.ts';
-import { RELATION_ACTIONS, baseRelation, civilization, civilizationRelation } from './civilization-model.ts';
+import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
+import { DIPLOMACY_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { RELATION_ACTIONS, baseRelation, civilization, civilizationRelation, sortedPlayerIds } from './civilization-model.ts';
 import type { CivilizationAction, CivilizationEvent, CivilizationHost, CivilizationPlanningPolicy, CivilizationRelationView, CivilizationView } from './civilization-model.ts';
+import { clonePlain } from './clone.ts';
 import type { EventPayload } from './model.ts';
 
 type RelationAction = Extract<CivilizationAction, { type: (typeof RELATION_ACTIONS)[number] }>;
+type CallToArmsAction = Extract<CivilizationAction, { type: 'RespondCallToArms' }>;
 
 export function validateRelationAction(state: CivilizationHost, actorId: number, action: RelationAction, content: CivilizationContent): string | null {
   const targetId = action.targetPlayerId;
@@ -51,10 +55,11 @@ export function applyRelationAction(state: CivilizationHost, actorId: number, ac
     }
     relation.allianceLastRejectedRound = state.round;
     relation.allianceProposal = null;
-    return [{ type: 'AllianceChanged', public: false, playerIds, status: 'dissolved', proposerId: targetId }];
+    return [{ type: 'AllianceChanged', public: false, playerIds, status: isV30(state) ? 'rejected' : 'dissolved', proposerId: targetId }];
   }
   if (action.type === 'DissolveAlliance') {
     relation.allianceSinceRound = null;
+    if (isV30(state)) revokeCallToArmsBetween(state, actorId, targetId);
     return [{ type: 'AllianceChanged', public: true, playerIds, status: 'dissolved', proposerId: actorId }];
   }
   if (action.type === 'BetrayAlliance') {
@@ -66,6 +71,7 @@ export function applyRelationAction(state: CivilizationHost, actorId: number, ac
     relation.trust = content.diplomacy.betrayalTrust;
     relation.betrayalCooldownUntilRound = state.round + content.diplomacy.betrayalCooldownRounds;
     if (!relation.betrayedBy.includes(actorId)) relation.betrayedBy.push(actorId);
+    if (isV30(state)) revokeCallToArmsBetween(state, actorId, targetId);
     return [{ type: 'AllianceChanged', public: true, playerIds, status: 'betrayed', proposerId: actorId }];
   }
   if (action.type === 'ProposeTrade') {
@@ -105,7 +111,7 @@ export function resolveRelationRound(state: CivilizationHost, content: Civilizat
     if (relation.allianceProposal && state.round - relation.allianceProposal.proposedRound >= content.diplomacy.proposalExpiryRounds) {
       relation.allianceLastProposalRound = relation.allianceProposal.proposedRound;
       relation.allianceProposal = null;
-      events.push({ type: 'AllianceChanged', public: false, playerIds: publicIds, status: 'dissolved' });
+      events.push({ type: 'AllianceChanged', public: false, playerIds: publicIds, status: isV30(state) ? 'expired' : 'dissolved' });
     }
     if (relation.tradeProposal && state.round - relation.tradeProposal.proposedRound >= content.diplomacy.proposalExpiryRounds) {
       relation.tradeLastProposalRound = relation.tradeProposal.proposedRound;
@@ -167,4 +173,150 @@ export function planRelationAction(view: CivilizationView, content: Civilization
     && relation.trust >= -10);
   if (tradeTarget) return { type: 'ProposeTrade', targetPlayerId: tradeTarget.targetPlayerId };
   return null;
+}
+
+/** W6 (v30+): immediately clear trade agreements/proposals (and any pending alliance proposal) upon entering war. */
+export function clearWarRelationsV30(state: CivilizationHost, a: number, b: number, actorId: number): EventPayload[] {
+  if (!isV30(state)) return [];
+  const relation = civilizationRelation(state, a, b);
+  if (!relation) return [];
+  const events: EventPayload[] = [];
+  const playerIds: [number, number] = [Math.min(a, b), Math.max(a, b)];
+  if (relation.tradeSinceRound !== null || relation.tradeProposal !== null) {
+    const publicChange = relation.tradeSinceRound !== null;
+    relation.tradeSinceRound = null;
+    relation.tradeProposal = null;
+    events.push({ type: 'TradeChanged', public: publicChange, playerIds, status: 'ended', proposerId: actorId });
+  }
+  if (relation.allianceProposal !== null) {
+    relation.allianceProposal = null;
+    events.push({ type: 'AllianceChanged', public: false, playerIds, status: 'dissolved', proposerId: actorId });
+  }
+  return events;
+}
+
+/** W6 (v30+): revoke pending call-to-arms where two sides broke their alliance. */
+export function revokeCallToArmsBetween(state: CivilizationHost, a: number, b: number): void {
+  const civ = civilization(state);
+  if (!isV30(state) || !civ?.callToArms?.length) return;
+  civ.callToArms = civ.callToArms.filter(
+    req => !((req.allyId === a && req.defenderId === b) || (req.allyId === b && req.defenderId === a)),
+  );
+}
+
+/** W6 (v30+): revoke pending call-to-arms for a war that has already ended in peace. */
+export function revokeCallToArmsForPeace(state: CivilizationHost, a: number, b: number): void {
+  const civ = civilization(state);
+  if (!isV30(state) || !civ?.callToArms?.length) return;
+  civ.callToArms = civ.callToArms.filter(
+    req => !((req.aggressorId === a && req.defenderId === b) || (req.aggressorId === b && req.defenderId === a)),
+  );
+}
+
+function revokeCallToArmsForDirectWar(state: CivilizationHost, a: number, b: number): void {
+  const civ = civilization(state);
+  if (!civ?.callToArms?.length) return;
+  civ.callToArms = civ.callToArms.filter(
+    req => !((req.allyId === a && req.aggressorId === b) || (req.allyId === b && req.aggressorId === a)),
+  );
+}
+
+/** W6 (v30+): when `aggressorId` declares war on `defenderId`, invite each eligible living ally of the defender. */
+export function issueCallToArmsOnWar(state: CivilizationHost, aggressorId: number, defenderId: number): EventPayload[] {
+  const civ = civilization(state);
+  if (!isV30(state) || !civ) return [];
+  const list = (civ.callToArms ??= []);
+  revokeCallToArmsForDirectWar(state, aggressorId, defenderId);
+  const events: EventPayload[] = [];
+  for (const allyId of sortedPlayerIds(state)) {
+    if (allyId === aggressorId || allyId === defenderId) continue;
+    if (state.players[allyId]?.eliminated) continue;
+    const allyDefender = civilizationRelation(state, allyId, defenderId);
+    if (!allyDefender || allyDefender.allianceSinceRound === null) continue;
+    const allyAggressorPair = baseRelation(state, allyId, aggressorId);
+    if (!allyAggressorPair || allyAggressorPair.status !== 'peace' || state.round < allyAggressorPair.cooldownUntilRound) continue;
+    if (civ.callToArms.some(req => req.allyId === allyId && req.aggressorId === aggressorId && req.defenderId === defenderId)) continue;
+    list.push({ allyId, aggressorId, defenderId, round: state.round });
+    events.push({ type: 'CallToArmsIssued', playerId: allyId, defenderId, aggressorId });
+  }
+  return events;
+}
+
+/** W6 (v30+): validate a `RespondCallToArms` command against pending requests. */
+export function validateCallToArmsAction(state: CivilizationHost, actorId: number, action: CallToArmsAction): string | null {
+  const civ = civilization(state);
+  if (!isV30(state) || !civ?.callToArms) return 'call-unavailable';
+  const req = civ.callToArms.find(
+    item => item.allyId === actorId && item.defenderId === action.defenderId && item.aggressorId === action.aggressorId,
+  );
+  if (!req) return 'call-unavailable';
+  if (state.players[action.defenderId]?.eliminated || state.players[action.aggressorId]?.eliminated) return 'call-unavailable';
+  const warPair = baseRelation(state, action.aggressorId, action.defenderId);
+  const allyAggressor = baseRelation(state, actorId, action.aggressorId);
+  if (!warPair || warPair.status !== 'war' || !allyAggressor || allyAggressor.status !== 'peace') return 'call-unavailable';
+  return null;
+}
+
+/** W6 (v30+): apply a `RespondCallToArms` response (or timeout refusal). */
+export function applyCallToArmsAction(state: CivilizationHost, actorId: number, action: CallToArmsAction, content: CivilizationContent = CIVILIZATION_CONTENT): EventPayload[] {
+  const civ = civilization(state)!;
+  const list = civ.callToArms ?? [];
+  const index = list.findIndex(
+    item => item.allyId === actorId && item.defenderId === action.defenderId && item.aggressorId === action.aggressorId,
+  );
+  if (index < 0) throw new Error('call-unavailable');
+  list.splice(index, 1);
+
+  const events: EventPayload[] = [];
+  const { defenderId, aggressorId, join } = action;
+  const defenderRel = civilizationRelation(state, actorId, defenderId)!;
+  const defenderIds: [number, number] = [Math.min(actorId, defenderId), Math.max(actorId, defenderId)];
+
+  if (join) {
+    const aggressorRel = civilizationRelation(state, actorId, aggressorId);
+    const aggressorIds: [number, number] = [Math.min(actorId, aggressorId), Math.max(actorId, aggressorId)];
+    // Triangular alliance: dissolve alliance with aggressor without betrayal gold/trust/cooldown penalty.
+    if (aggressorRel && aggressorRel.allianceSinceRound !== null) {
+      aggressorRel.allianceSinceRound = null;
+      aggressorRel.allianceProposal = null;
+      revokeCallToArmsBetween(state, actorId, aggressorId);
+      events.push({ type: 'AllianceChanged', public: true, playerIds: aggressorIds, status: 'dissolved', proposerId: actorId });
+    }
+    events.push(...clearWarRelationsV30(state, actorId, aggressorId, actorId));
+    revokeCallToArmsForDirectWar(state, actorId, aggressorId);
+
+    const pair = baseRelation(state, actorId, aggressorId)!;
+    pair.status = 'war';
+    pair.changedAtRound = state.round;
+    pair.declaredBy = actorId;
+    pair.citiesLostSinceWar = {};
+    pair.rejectedAtRound = {};
+    pair.proposal = null;
+    events.push({ type: 'DiplomacyChanged', relation: clonePlain(pair) });
+
+    defenderRel.trust = Math.min(content.diplomacy.maximumTrust, defenderRel.trust + DIPLOMACY_V30_TUNING.callToArmsJoinTrust);
+    events.push({ type: 'CallToArmsResponded', public: true, playerId: actorId, defenderId, aggressorId, join: true });
+    return events;
+  }
+
+  defenderRel.allianceSinceRound = null;
+  defenderRel.allianceProposal = null;
+  defenderRel.trust += DIPLOMACY_V30_TUNING.callToArmsRefuseTrust;
+  defenderRel.allianceLastRejectedRound = state.round;
+  events.push({ type: 'AllianceChanged', public: true, playerIds: defenderIds, status: 'dissolved', proposerId: actorId });
+  events.push({ type: 'CallToArmsResponded', public: true, playerId: actorId, defenderId, aggressorId, join: false });
+  return events;
+}
+
+/** W6 (v30+): any pending call-to-arms unanswered when the invited ally ends its turn counts as a refusal. */
+export function expireCallToArms(state: CivilizationHost, actorId: number, content: CivilizationContent = CIVILIZATION_CONTENT): EventPayload[] {
+  const civ = civilization(state);
+  if (!isV30(state) || !civ?.callToArms?.length) return [];
+  const pending = civ.callToArms.filter(req => req.allyId === actorId).map(req => ({ ...req }));
+  const events: EventPayload[] = [];
+  for (const req of pending) {
+    if (!civ.callToArms.some(item => item.allyId === actorId && item.defenderId === req.defenderId && item.aggressorId === req.aggressorId)) continue;
+    events.push(...applyCallToArmsAction(state, actorId, { type: 'RespondCallToArms', defenderId: req.defenderId, aggressorId: req.aggressorId, join: false }, content));
+  }
+  return events;
 }

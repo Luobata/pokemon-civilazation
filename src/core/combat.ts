@@ -14,7 +14,7 @@ import { hexDistance, hexToIndex } from './hex.ts';
 import { fortifyFactors } from './stances.ts';
 import { governorDefenseFactors } from './governors.ts';
 import { isMapUnit } from './model.ts';
-import type { CombatAction, CombatEvent, CombatTarget, GameState, MapUnit, StepResult, KnockdownRecord, KnockdownCombatant } from './model.ts';
+import type { CombatAction, CombatTarget, EventPayload, GameState, MapUnit, StepResult, KnockdownRecord, KnockdownCombatant } from './model.ts';
 import { assignNewWorkers, cityCounterAttack, cleanWork } from './city.ts';
 import { cityAssaultMultiplier } from './role-tactics.ts';
 import { flankBonus } from './tactics.ts';
@@ -82,7 +82,7 @@ function experience(state: GameState, unit: MapUnit, base: number): void {
   const training = hasTech(state, unit.ownerId, 'training') ? 1250 : 1000;
   unit.xp += Math.floor(base * starter * training / 1_000_000);
 }
-function knockedDown(state: GameState, unit: MapUnit, sourceOwner: number | null, wildPhase: boolean, events: CombatEvent[], source: MapUnit | null = null, content?: Content): void {
+function knockedDown(state: GameState, unit: MapUnit, sourceOwner: number | null, wildPhase: boolean, events: EventPayload[], source: MapUnit | null = null, content?: Content): void {
   if (sourceOwner !== null) state.players[sourceOwner].knockdownCount++;
   if (unit.ownerId === null || unit.kind === 'logistics') { delete state.units[unit.id]; return; }
   const city = Object.values(state.cities).filter(city => city.ownerId === unit.ownerId)
@@ -98,7 +98,7 @@ function combatant(unit: MapUnit, content: Content): KnockdownCombatant {
   return { id: unit.id, ownerId: unit.ownerId, kind: unit.kind, typeId: unit.kind === 'pokemon' ? content.species[unit.speciesId].typeId : null };
 }
 function unitStrike(state: GameState, attacker: MapUnit, defender: MapUnit, counter: boolean,
-  wildPhase: boolean, content: Content, events: CombatEvent[], knockdowns: KnockdownRecord[]): number {
+  wildPhase: boolean, content: Content, events: EventPayload[], knockdowns: KnockdownRecord[]): number {
   if (attacker.kind !== 'pokemon') return 0;
   const d = defender.kind === 'pokemon' ? content.species[defender.speciesId] : null;
   const roll = counter ? 100 : 85 + randomBelow(state.rng, 16);
@@ -130,12 +130,12 @@ function unitStrike(state: GameState, attacker: MapUnit, defender: MapUnit, coun
   return hit;
 }
 // Executes one validated battle, also used by neutral guards at stage 6.
-export function resolveAttack(state: GameState, unitId: number, target: CombatTarget, content: Content = contentFor(state.setup), wildPhase = false): CombatEvent[] {
+export function resolveAttack(state: GameState, unitId: number, target: CombatTarget, content: Content = contentFor(state.setup), wildPhase = false): EventPayload[] {
   const attacker = state.units[unitId];
   if (!isMapUnit(attacker) || attacker.kind !== 'pokemon') throw new Error('Expected deployed attacker');
   const defender = target.kind === 'unit' ? state.units[target.id] : state.cities[target.id];
   if (!defender.position) throw new Error('Expected deployed target');
-  const positions = [{ ...attacker.position }, { ...defender.position }], events: CombatEvent[] = [];
+  const positions = [{ ...attacker.position }, { ...defender.position }], events: EventPayload[] = [];
   const knockdowns: KnockdownRecord[] = [];
   attacker.actionLeft = 0;
   let hit: number;
@@ -193,7 +193,7 @@ export function resolveAttack(state: GameState, unitId: number, target: CombatTa
   events.unshift({ type: 'BattleResolved', attackerId: unitId, target: { ...target }, positions, damage: hit, counterDamage, capturedCity, knockedDownUnitIds, knockdowns });
   return events;
 }
-export function applyCombatAction(state: GameState, actor: number, action: CombatAction, content: Content = contentFor(state.setup)): CombatEvent[] {
+export function applyCombatAction(state: GameState, actor: number, action: CombatAction, content: Content = contentFor(state.setup)): EventPayload[] {
   if (action.type === 'Attack') return resolveAttack(state, action.unitId, action.target, content);
   const unit = state.units[action.unitId];
   if (!isMapUnit(unit) || unit.kind !== 'pokemon') throw new Error('Expected deployed pokemon');
