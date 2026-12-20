@@ -10,7 +10,7 @@ import { clonePlain } from './clone.ts';
 import { damage, dualEffectiveness, terrainMultiplier } from './combat-math.ts';
 import type { Hex } from './hex.ts';
 import type { LeagueTrainerEvent } from './league-roster.ts';
-import type { CityState, EventPayload, GameState, UnitState } from './model.ts';
+import type { CityState, EventPayload, GameState, PlayerView, UnitState } from './model.ts';
 import { createRng, randomBelow } from './rng.ts';
 import { taughtMoveType } from './state-queries.ts';
 import { fighterFromCombatant, fighterFromUnit } from './team-battle.ts';
@@ -353,8 +353,17 @@ export function baseRelation(state: CivilizationHost, a: number, b: number) {
   return state.diplomacy.find(pair => pair.a === Math.min(a, b) && pair.b === Math.max(a, b));
 }
 export function atPeaceWithAll(state: CivilizationHost, playerId: number): boolean {
+  const ignoreEliminated = (state.setup.gameplayVersion ?? 0) >= 29;
   return state.diplomacy
-    .filter(pair => pair.a === playerId || pair.b === playerId)
+    .filter(pair => (pair.a === playerId || pair.b === playerId)
+      && (!ignoreEliminated || !state.players[pair.a === playerId ? pair.b : pair.a]?.eliminated))
+    .every(pair => pair.status === 'peace');
+}
+export function viewAtPeaceWithAll(view: Pick<PlayerView, 'playerId' | 'gameplayVersion' | 'diplomacy' | 'civilizations'>): boolean {
+  const ignoreEliminated = (view.gameplayVersion ?? 0) >= 29;
+  return view.diplomacy
+    .filter(pair => (pair.a === view.playerId || pair.b === view.playerId)
+      && (!ignoreEliminated || !view.civilizations.find(civ => civ.id === (pair.a === view.playerId ? pair.b : pair.a))?.eliminated))
     .every(pair => pair.status === 'peace');
 }
 export function tabletClaimed(state: CivilizationState, tabletId: string): boolean {

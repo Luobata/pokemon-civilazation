@@ -25,7 +25,7 @@ export function replay(log: CommandLog, through = log.commands.length, checkpoin
   const versions = gameVersions();
   if (log.version !== 1 || log.schemaVersion !== versions.schemaVersion || log.rulesVersion !== versions.rulesVersion || log.contentVersion !== content.version
     || !Number.isInteger(through) || through < 0 || through > log.commands.length) throw new Error('Unsupported log or replay sequence.');
-  let state = createGame(log.setup, content);
+  let state = createGame(log.setup, content, { replay: true });
   if (checkpoint) {
     if (checkpoint.schemaVersion !== log.schemaVersion || !Number.isSafeInteger(checkpoint.commandSeq)
       || checkpoint.commandSeq < 0 || checkpoint.commandSeq > through) throw new Error('Checkpoint does not match this log.');

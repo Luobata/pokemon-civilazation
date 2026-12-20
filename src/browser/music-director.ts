@@ -3,11 +3,12 @@
 //       at the end a victory theme or a quiet defeat coda.
 //   A3: the war theme comes in layers (intensity 0–3) by how much fighting reached the viewer this turn cycle;
 //       in peace, the kit comes forward (intensity 1) when foreign troops gather near the viewer's cities.
+import { viewAtPeaceWithAll } from '../core/civilization-model.ts';
 import { hexDistance } from '../core/hex.ts';
 import type { PlayerView, VisibleEvent } from '../core/model.ts';
 import type { MusicMood } from './audio/index.ts';
 
-const atWar = (view: PlayerView) => view.diplomacy.some(pair => pair.status === 'war' && (pair.a === view.playerId || pair.b === view.playerId));
+const atWar = (view: PlayerView) => !viewAtPeaceWithAll(view);
 
 /**
  * The music for the current situation. `menuOpen`: the game menu (new game / leader setup) is on screen.

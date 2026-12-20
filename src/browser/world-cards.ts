@@ -20,6 +20,7 @@ import { hexDistance, hexToIndex, indexToHex } from '../core/hex.ts';
 import type { Hex } from '../core/hex.ts';
 import type { Command, MapUnit, PlayerView } from '../core/model.ts';
 import type { ChampionshipSeason } from '../core/civilization-systems.ts';
+import { viewAtPeaceWithAll } from '../core/civilization-model.ts';
 import { pokemonSpritePath } from './sprites.ts';
 import { gymTeamRule } from './gym-panel.ts';
 import { artImage, escapeAttr, flagImage, statChip, uiIcon } from './ui-icons.ts';
@@ -127,7 +128,7 @@ export function worldCards(view: PlayerView, content: Content = contentForView(v
   if (!championship.victory) {
     const left = championship.nextRound - view.round, titles = championship.titlesByPlayer[me] ?? 0;
     const need = (view.gameplayVersion ?? 0) >= 21 ? victoryTargets(view).championshipTitles : CIVILIZATION_CONTENT.championship.titlesNeededForVictory;
-    const peaceful = !view.diplomacy.some(pair => pair.status === 'war' && [pair.a, pair.b].includes(me));
+    const peaceful = viewAtPeaceWithAll(view);
     cards.push({ id: 'conference', title: `联盟大会 第 ${championship.nextSeason} 届`, art: { icon: 'trophy' },
       status: `${left <= 0 ? '本轮' : `${left} 轮后`} · ${championship.registration ? '已报名' : '未报名'} · 冠军 ${titles}/${need}`,
       tip: `第 ${championship.nextRound} 轮举办，六队淘汰赛（前两名轮空）。和平时报名六只宝可梦。\n冠军头衔 ${titles}/${need}：本局（${view.roundLimit} 轮）要 ${need} 个头衔；${circuit ? '四天王最多算 1 个，其余' : '头衔都'}来自联盟大会冠军。`,

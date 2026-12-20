@@ -27,6 +27,36 @@ export function finishGame(state: GameState, kind: GameOutcome['kind'], winners?
   state.outcome = { kind, winners: winners ?? alive.filter(score => compareScores(score, alive[0]) === 0).map(score => score.playerId), ranking, round: state.round };
   return [{ type: 'GameEnded', outcome: clonePlain(state.outcome) }];
 }
+/**
+ * W1 (v29+ new games, gated by `setup.eliminationCleanup`): end residual wars, alliances, trades and pending proposals
+ * involving an eliminated civilization. Legacy pre-W1 saves lack the flag so replay remains byte-identical.
+ * Hook point (module-plan §3.5): W6 extends this cleanup (for v30+) to revoke pending call-to-arms requests
+ * and refund escrowed peace reparations.
+ */
+export function cleanupEliminatedDiplomacy(state: GameState, playerId: number): void {
+  if (!state.setup.eliminationCleanup) {
+    for (const pair of state.diplomacy) if (pair.a === playerId || pair.b === playerId) pair.proposal = null;
+    return;
+  }
+  for (const pair of state.diplomacy) {
+    if (pair.a !== playerId && pair.b !== playerId) continue;
+    pair.proposal = null;
+    if (pair.status !== 'peace') {
+      pair.status = 'peace';
+      pair.changedAtRound = state.round;
+    }
+  }
+  const relations = state.expansion?.civilization?.relations;
+  if (!relations) return;
+  for (const [key, relation] of Object.entries(relations)) {
+    const [a, b] = key.split(':').map(Number);
+    if (a !== playerId && b !== playerId) continue;
+    relation.allianceSinceRound = null;
+    relation.allianceProposal = null;
+    relation.tradeSinceRound = null;
+    relation.tradeProposal = null;
+  }
+}
 // Called only after HQ ownership transfer, inside step's unpublished transaction.
 export function eliminateCivilization(state: GameState, playerId: number, content: Content = contentFor(state.setup)): CombatEvent[] {
   const player = state.players[playerId];
@@ -37,7 +67,7 @@ export function eliminateCivilization(state: GameState, playerId: number, conten
   for (const unit of Object.values(state.units)) if (unit.ownerId === playerId) delete state.units[unit.id];
   player.frozenScore = scorePlayer(state, playerId, content); player.eliminated = true;
   state.turnOrder = state.turnOrder.filter(id => id !== playerId);
-  for (const pair of state.diplomacy) if (pair.a === playerId || pair.b === playerId) pair.proposal = null;
+  cleanupEliminatedDiplomacy(state, playerId);
   const events: CombatEvent[] = [{ type: 'CivilizationEliminated', eliminatedPlayerId: playerId }];
   if (player.controller === 'human' && !state.setup.multiplayer) events.push(...finishGame(state, 'playerDefeat', [], content));
   else if (state.turnOrder.length === 1) events.push(...finishGame(state, 'conquest', [...state.turnOrder], content));

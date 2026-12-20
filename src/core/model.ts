@@ -48,6 +48,8 @@ export type GameSetup = GridSize & {
   visionOcclusion?: VisionOcclusion;
   /** Gameplay v28 only: natural disaster frequency (createGame fills in `low` for v28; never present in a v27 setup). */
   disasters?: DisasterFrequency;
+  /** W1 (v29+): newly created v29+ games clean up eliminated civ war/relations; absent in legacy pre-W1 saves so replay stays byte-identical. */
+  eliminationCleanup?: true;
   players: (({ id: number; controller: 'human'; starterId: StarterId }
     | { id: number; controller: 'ai'; personality?: AiPersonality }) & { leaderId?: LeaderId })[];
 };
@@ -138,6 +140,8 @@ export type PlayerView = {
   gameplayVersion?: GameplayVersion;
   /** The game's sight-blocking rule when it is not `off` (GameSetup.visionOcclusion): clients and AI predict sight with it. */
   visionOcclusion?: Exclude<VisionOcclusion, 'off'>;
+  /** W1 (v29+): mirrors GameSetup.eliminationCleanup so view-side quotes stay consistent with authority on both new and legacy saves. */
+  eliminationCleanup?: true;
   expansion?: ExpansionView;
   playerId: number; seed: number; round: number; activePlayerId: number; commandSeq: number;
   /** `features` (v24): terrain features of explored tiles only. */

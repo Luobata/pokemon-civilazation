@@ -6,6 +6,7 @@ import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import { contentForView, techOf } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { canResearch } from '../core/economy-commands.ts';
+import { viewAtPeaceWithAll } from '../core/civilization-model.ts';
 import type { Command, PlayerView } from '../core/model.ts';
 
 // ---------- research queue ----------
@@ -74,7 +75,7 @@ export function conferenceDue(view: PlayerView): number | null {
   if (!championship || championship.victory || championship.registration || view.outcome) return null;
   const left = championship.nextRound - view.round;
   if (left < 0 || left > CONFERENCE_REMINDER_ROUNDS) return null;
-  const peaceful = !view.diplomacy.some(pair => pair.status === 'war' && (pair.a === view.playerId || pair.b === view.playerId));
+  const peaceful = viewAtPeaceWithAll(view);
   const own = view.units.filter(unit => unit.ownerId === view.playerId && unit.kind === 'pokemon').length;
   return peaceful && own >= CIVILIZATION_CONTENT.championship.teamSize ? left : null;
 }
