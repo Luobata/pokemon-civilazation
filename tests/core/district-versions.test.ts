@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { GameSession, replay } from '../../src/app/session.ts';
 import { deserializeSave, serializeSave } from '../../src/app/save.ts';
-import { LATEST_GAMEPLAY_VERSION, isGameplayVersion } from '../../src/content/eras.ts';
+import { LATEST_GAMEPLAY_VERSION, PUBLIC_GAMEPLAY_VERSIONS, isGameplayVersion, isPublicGameplayVersion } from '../../src/content/eras.ts';
 import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import { createGame } from '../../src/core/game.ts';
 import { step } from '../../src/core/step.ts';
@@ -19,10 +19,15 @@ test('v29 is the default baseline across setup, room and CLI; v28 is the experim
   expect(isGameplayVersion(26)).toBe(false);
   expect(isGameplayVersion(28)).toBe(true);
   expect(isGameplayVersion(29)).toBe(true);
-  expect(isGameplayVersion(30)).toBe(false);
+  expect(isGameplayVersion(30)).toBe(true);
+  expect(isGameplayVersion(31)).toBe(false);
+  expect(PUBLIC_GAMEPLAY_VERSIONS).toEqual([27, 28, 29]);
+  expect(isPublicGameplayVersion(29)).toBe(true);
+  expect(isPublicGameplayVersion(30)).toBe(false);
   expect(validateRoomCreateRequest({ seed: 31 })?.gameplayVersion).toBe(29);
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 27 })?.gameplayVersion).toBe(27);
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 28 })?.gameplayVersion).toBe(28);
+  expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 30 })).toBeNull();
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 10 })).toBeNull();
   expect(parseLeaderBalanceArgs(['--expansion', 'true', '--eras', 'simple']).config.gameplayVersion).toBe(29);
 });

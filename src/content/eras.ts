@@ -85,10 +85,24 @@ export function eraState(player: EraPlayer, mode: EraProgression = 'simple-v1'):
   };
 }
 
-/** v29 corrects faith and conquest progress on the stable rules. v28 mechanics remain opt-in. */
-export type GameplayVersion = 27 | 28 | 29;
+/** v29 corrects faith and conquest progress on the stable rules. v28 mechanics remain opt-in. v30 is the next opt-in ruleset skeleton. */
+export type GameplayVersion = 27 | 28 | 29 | 30;
 export const LATEST_GAMEPLAY_VERSION: GameplayVersion = 29;
-export const GAMEPLAY_VERSIONS: readonly GameplayVersion[] = [27, 28, 29];
+export const GAMEPLAY_VERSIONS: readonly GameplayVersion[] = [27, 28, 29, 30];
+/** Gameplay versions open to multiplayer room creation and standard browser entry (v30 stays dev-only until W2–W6 finalize). */
+export const PUBLIC_GAMEPLAY_VERSIONS: readonly GameplayVersion[] = [27, 28, 29];
 export function isGameplayVersion(value: unknown): value is GameplayVersion {
   return GAMEPLAY_VERSIONS.some(version => value === version);
+}
+export function isPublicGameplayVersion(value: unknown): value is GameplayVersion {
+  return PUBLIC_GAMEPLAY_VERSIONS.some(version => value === version);
+}
+export type GameplayVersionSource =
+  | { setup?: { gameplayVersion?: GameplayVersion }; gameplayVersion?: GameplayVersion }
+  | GameplayVersion
+  | undefined;
+/** True for gameplay v30+ (accepts a GameState, GameSetup, PlayerView, or GameplayVersion). */
+export function isV30(source: GameplayVersionSource): boolean {
+  const version = typeof source === 'number' ? source : source?.setup?.gameplayVersion ?? source?.gameplayVersion;
+  return (version ?? 0) >= 30;
 }

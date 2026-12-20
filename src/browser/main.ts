@@ -1,6 +1,6 @@
 import { OBJECTIVES, OBJECTIVE_IDS } from '../content/opening.ts';
 import type { ObjectiveId } from '../content/opening.ts';
-import { isGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
+import { isGameplayVersion, isPublicGameplayVersion, isV30, LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
 import type { EraProgression, GameplayVersion } from '../content/eras.ts';
 import { audio, audioSettingsMarkup, bindAudioSettings } from './audio/index.ts';
 import type { SoundId } from './audio/index.ts';
@@ -630,12 +630,12 @@ function confirmDistrictPlacement() {
   issue(result.action, `设施区已加入${cityName(currentView(), result.cityId)}队列；格子已预订。`);
 }
 
-/** `?gameplay=` wins (tests, links); otherwise the new-game menu's 玩法版本 (default v29; v28 is the opt-in rules set). */
+/** `?gameplay=` accepts 27–29 publicly and 30 only with `?dev=1` (v30 is under construction; saves may break before finalization). */
 function requestedGameplayVersion(): GameplayVersion {
   const value = Number(new URLSearchParams(location.search).get('gameplay'));
-  if (isGameplayVersion(value)) return value;
+  if (isPublicGameplayVersion(value) || (devMode && isGameplayVersion(value))) return value;
   const chosen = Number(document.querySelector<HTMLSelectElement>('#gameplay-version')?.value);
-  return isGameplayVersion(chosen) ? chosen : LATEST_GAMEPLAY_VERSION;
+  return isPublicGameplayVersion(chosen) ? chosen : LATEST_GAMEPLAY_VERSION;
 }
 /** v28 §1-C: the 自然灾害 menu only applies to v28 games. */
 const syncDisasterMenu = () => { const menu = document.querySelector<HTMLSelectElement>('#disasters'); if (menu) menu.disabled = requestedGameplayVersion() !== 28; };
@@ -871,6 +871,10 @@ function newGame() {
     fitKnown();
     selectCity(ui.selectedCity);
     ui.keyboardIndex = null;
+    if (isV30(freshView)) {
+      ui.notice = 'v30 为开发版骨架（仅 ?dev=1 开发测试用），定稿前存档不保证兼容。';
+      controls();
+    }
     info.hidden = !devMode;
     closeScreen();
   } catch (error) {

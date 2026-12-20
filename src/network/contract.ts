@@ -1,4 +1,4 @@
-import { isEraProgression, isGameplayVersion, LATEST_GAMEPLAY_VERSION, type EraProgression, type GameplayVersion } from '../content/eras.ts';
+import { isEraProgression, isPublicGameplayVersion, LATEST_GAMEPLAY_VERSION, type EraProgression, type GameplayVersion } from '../content/eras.ts';
 import { isLeaderId, LEADER_IDS, type LeaderId } from '../content/leaders.ts';
 import { canonicalSerialize, type JsonValue } from '../core/snapshot.ts';
 import { parseAuditAction } from '../audit/commands.ts';
@@ -164,7 +164,7 @@ export function validateRoomCreateRequest(value: unknown): ValidRoomCreateReques
   const eraProgression = value.eraProgression ?? 'simple-v1';
   if (!isEraProgression(eraProgression)) return null;
   const gameplayVersion = value.gameplayVersion ?? LATEST_GAMEPLAY_VERSION;
-  if (!isGameplayVersion(gameplayVersion)) return null;
+  if (!isPublicGameplayVersion(gameplayVersion)) return null;
   const leaderIds = value.leaderIds ?? LEADER_IDS.slice(0, seats);
   if (!Array.isArray(leaderIds) || leaderIds.length !== seats || !leaderIds.every(isLeaderId)) return null;
   const disasters = value.disasters;
