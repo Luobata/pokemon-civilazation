@@ -5,6 +5,7 @@ import type { TechId } from '../../src/content/economy.ts';
 import { isNight } from '../../src/content/era-abilities.ts';
 import { contentFor } from '../../src/content/units.ts';
 import { hexDistance, indexToHex } from '../../src/core/hex.ts';
+import type { DedicationId } from '../../src/content/dedications.ts';
 import type { Command, GameSetup } from '../../src/core/model.ts';
 import { reachablePaths } from '../../src/core/movement.ts';
 import { observe } from '../../src/core/vision.ts';
@@ -61,7 +62,7 @@ function buildRealV30EeveeSaves(): FixturePair {
 
     const pendingDedication = s.expansion?.eraHonors?.players[0]?.dedication?.pending ?? 0;
     if (pendingDedication > 0) {
-      const picks = ['professorNotes', 'frontierSpirit', 'guildCraft'].slice(0, pendingDedication) as ('professorNotes' | 'frontierSpirit' | 'guildCraft')[];
+      const picks: DedicationId[] = (['professorNotes', 'pioneerTrail', 'ballMaster'] as const).slice(0, pendingDedication);
       tryIssue({ type: 'ChooseDedication', dedicationIds: picks });
     }
     if (!tradeProposed && tryIssue({ type: 'ProposeTrade', targetPlayerId: 1 })) tradeProposed = true;
@@ -122,7 +123,7 @@ function buildRealV30EeveeSaves(): FixturePair {
     const s1 = session.getState();
     const p1Ded = s1.expansion?.eraHonors?.players[1]?.dedication?.pending ?? 0;
     if (p1Ded > 0) {
-      tryIssue({ type: 'ChooseDedication', dedicationIds: ['professorNotes', 'frontierSpirit', 'guildCraft'].slice(0, p1Ded) as ('professorNotes' | 'frontierSpirit' | 'guildCraft')[] });
+      tryIssue({ type: 'ChooseDedication', dedicationIds: (['professorNotes', 'pioneerTrail', 'ballMaster'] as const).slice(0, p1Ded) });
     }
     if (tradeProposed && !tradeAccepted && tryIssue({ type: 'RespondTrade', targetPlayerId: 0, accept: true })) tradeAccepted = true;
     issue({ type: 'EndTurn' });

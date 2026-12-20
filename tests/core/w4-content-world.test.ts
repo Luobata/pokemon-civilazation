@@ -9,6 +9,7 @@ import { BALANCE } from '../../src/content/balance.ts';
 import type { TechId } from '../../src/content/economy.ts';
 import { isNight } from '../../src/content/era-abilities.ts';
 import type { EraProgression, GameplayVersion } from '../../src/content/eras.ts';
+import type { SpeciesId } from '../../src/content/species.ts';
 import { WORLD_V30_TUNING } from '../../src/content/pace-v30.ts';
 import { contentFor, GAME_CONTENT } from '../../src/content/units.ts';
 import type { Content } from '../../src/content/units.ts';
@@ -221,7 +222,8 @@ describe('W4 §2.7 P1/P3: Eevee stone alternative, audit whitelist, and Pokédex
     }, full.content);
     expect(fullRes.ok).toBe(true);
     if (!fullRes.ok) return;
-    expect(fullRes.state.units[full.unitId].kind === 'pokemon' && fullRes.state.units[full.unitId].speciesId).toBe('leafeon');
+    const evolvedFull = fullRes.state.units[full.unitId];
+    expect(evolvedFull.kind === 'pokemon' ? evolvedFull.speciesId : null).toBe('leafeon');
     expect(fullRes.state.expansion!.world.players[0].stoneInventory.leafStone).toBe(1);
   });
 
@@ -271,7 +273,8 @@ describe('W4 §2.7 P1/P3: Eevee stone alternative, audit whitelist, and Pokédex
     }, candy.content);
     expect(candyRes.ok).toBe(true);
     if (!candyRes.ok) return;
-    expect(candyRes.state.units[candy.unitId].kind === 'pokemon' && candyRes.state.units[candy.unitId].speciesId).toBe('umbreon');
+    const evolvedCandy = candyRes.state.units[candy.unitId];
+    expect(evolvedCandy.kind === 'pokemon' ? evolvedCandy.speciesId : null).toBe('umbreon');
     expect(candyRes.state.expansion!.world.players[0].stoneInventory.moonStone).toBe(0);
   });
 
@@ -493,7 +496,7 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
     for (const [gv, state] of [[29, state29], [30, state30]] as const) {
       const cityId = state.nextEntityId++;
       state.cities[cityId] = createCity(cityId, 0, cityPos, false, GAME_CONTENT);
-      state.players[0].registeredSpeciesIds = [...new Set([...state.players[0].registeredSpeciesIds, 'magikarp', 'gyarados', 'horsea'])];
+      state.players[0].registeredSpeciesIds = [...new Set<SpeciesId>([...state.players[0].registeredSpeciesIds, 'magikarp', 'gyarados', 'horsea'])];
       state.players[0].research.unlockedIds = ['seafaring', 'meteorology'];
       refreshKnowledge(state, GAME_CONTENT);
 
@@ -516,7 +519,7 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
     const hybrid = createGame(makeSetup({ seed: 2027, gameplayVersion: 30 }), GAME_CONTENT);
     const hybridCityId = hybrid.nextEntityId++;
     hybrid.cities[hybridCityId] = createCity(hybridCityId, 0, cityPos, false, GAME_CONTENT);
-    hybrid.players[0].registeredSpeciesIds = [...new Set([...hybrid.players[0].registeredSpeciesIds, 'gyarados'])];
+    hybrid.players[0].registeredSpeciesIds = [...new Set<SpeciesId>([...hybrid.players[0].registeredSpeciesIds, 'gyarados'])];
     hybrid.players[0].research.unlockedIds = ['seafaring'];
     const openOceanHex = neighbors(cityPos, hybrid.map).find(h => hexToIndex(h, hybrid.map)! > lakeIdx)!;
     const openOceanIdx = hexToIndex(openOceanHex, hybrid.map)!;
@@ -594,8 +597,6 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
         expect(seenIds).toContain(exploredSite.id);
         const scene = buildScene({
           view,
-          camera: { x: 0, y: 0, zoom: 1 },
-          animation: { effects: [], poses: [] },
           selected: null,
           selectedCity: null,
           reachable: [],
