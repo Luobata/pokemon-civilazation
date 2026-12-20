@@ -40,7 +40,7 @@ export function expansionActionFields(content: Content = GAME_CONTENT): Record<E
   ReclaimCity: { cityId: 'id' },
   GiftBerry: { targetPlayerId: 'id', berry: RARE_BERRY_IDS },
   BuildContestHall: { cityId: 'id' }, HoldContest: {},
-  FoundFaith: { legend: LEGEND_IDS, tenets: 'tenets' }, SpreadFaith: { cityId: 'id' },
+  FoundFaith: { legend: LEGEND_IDS, tenets: 'tenets' }, SpreadFaith: { cityId: 'id' }, PurifyCity: { cityId: 'id' },
   PromoteUnit: { unitId: 'id', trait: PROMOTION_TRAIT_IDS },
   EstablishTradeRoute: { unitId: 'id', toCityId: 'id' },
   ChooseDedication: { dedicationIds: 'dedicationIds' },

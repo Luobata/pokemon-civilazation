@@ -329,6 +329,7 @@ export class PresentationController {
       case 'EraAbilityUsed': return `文明 ${payload.playerId + 1} 发动${ERA_ABILITIES[payload.ability].name}${payload.typeId ? `（${TYPE_NAMES[payload.typeId]}）` : ''}`;
       case 'FaithFounded': return `文明 ${payload.playerId + 1} 创立${LEGENDS[payload.legend].name}信仰`;
       case 'CityConverted': return `${cityName(view, payload.cityId)}改宗${LEGENDS[payload.legend].name}信仰`;
+      case 'CityPurified': return `${cityName(view, payload.cityId)}净化外来信仰${payload.detached && payload.previousLegend ? `，脱离${LEGENDS[payload.previousLegend].name}信仰` : ''}`;
       case 'ContestHallBuilt': return `${cityName(view, payload.cityId)}建成华丽大赛馆`;
       case 'ContestHeld': return `文明 ${payload.playerId + 1} 举办华丽大赛，人气 +${payload.appeal}`;
       case 'BerryGifted': return `文明 ${payload.playerId + 1} 赠送${RARE_BERRIES[payload.berry].name}给文明 ${payload.targetPlayerId + 1}`;

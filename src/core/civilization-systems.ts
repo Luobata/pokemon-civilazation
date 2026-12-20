@@ -13,6 +13,7 @@ import type {
   CivilizationState, CivilizationView,
 } from './civilization-model.ts';
 import { clonePlain } from './clone.ts';
+import { isUnderOfferingCap, offeringCap } from './faith-legends.ts';
 import { hexToIndex } from './hex.ts';
 import type { Hex, MapShape } from './hex.ts';
 import type { EventPayload, GameState } from './model.ts';
@@ -142,6 +143,8 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
   };
   const ownedUnits = Object.values(state.units).filter(unit => unit.ownerId === playerId).sort((a, b) => a.id - b.id);
   const visibleSanctuaries = civilizationState.sanctuaries.filter(site => visible(site.position));
+  const cap = offeringCap(state, playerId);
+  const underCap = isUnderOfferingCap(civilizationState.players[playerId]?.offeringPoints ?? 0, cap);
   return {
     version: 1,
     playerId,
@@ -181,7 +184,8 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
       gold: state.players[playerId]?.gold ?? 0,
       activeResearchTechId: state.players[playerId]?.research.techId ?? null,
       atPeaceWithAll: atPeaceWithAll(state, playerId),
-      canOffer: civilizationState.sanctuaries.some(site => site.ownerId === playerId),
+      canOffer: civilizationState.sanctuaries.some(site => site.ownerId === playerId) && underCap,
+      ...(cap !== null ? { offeringCap: cap } : {}),
       cities: Object.values(state.cities).filter(city => city.ownerId === playerId).sort((a, b) => a.id - b.id)
         .map(city => ({ id: city.id, food: city.food, hasProduction: city.queue.length > 0 })),
       units: ownedUnits.filter(unit => unit.kind === 'pokemon').map(unit => ({

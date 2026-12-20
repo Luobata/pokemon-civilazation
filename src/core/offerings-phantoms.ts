@@ -4,6 +4,7 @@ import { stableSeed } from '../content/stable-seed.ts';
 import { contentFor, techOf } from '../content/units.ts';
 import { civilization, isPokemon, ownedCity } from './civilization-model.ts';
 import type { CivilizationAction, CivilizationEvent, CivilizationHost, CivilizationPlayerState, CivilizationView } from './civilization-model.ts';
+import { isUnderOfferingCap, offeringCap } from './faith-legends.ts';
 import { grantOfferingGreatPersonPoints } from './great-people.ts';
 import type { EventPayload, GameState } from './model.ts';
 import { usesV28 } from './v28.ts';
@@ -54,6 +55,7 @@ export function validateOfferingOrPhantom(state: CivilizationHost, actorId: numb
       || state.expansion?.contests?.[actorId]?.halls.includes(action.cityId);
     if (!shrine && !civilizationState.sanctuaries.some(site => site.ownerId === actorId)) return 'sanctuary-not-owned';
     if (expansionPlayer.offeredThisRoundByCity[action.cityId]) return 'offering-already-made';
+    if (!isUnderOfferingCap(expansionPlayer.offeringPoints, offeringCap(state, actorId))) return 'offering-cap';
     if (action.resource === 'food') return city.food >= content.offering.foodCost ? null : 'insufficient-food';
     return player.gold >= content.offering.goldCost ? null : 'insufficient-gold';
   }
@@ -92,11 +94,15 @@ export function applyOfferingOrPhantom(state: CivilizationHost, actorId: number,
     const city = state.cities[action.cityId]!;
     if (action.resource === 'food') city.food -= content.offering.foodCost;
     else state.players[actorId].gold -= content.offering.goldCost;
-    player.offeringPoints += content.offering.points;
-    player.lifetimeOfferings += content.offering.points;
+    const cap = offeringCap(state, actorId);
+    const gained = cap === null
+      ? content.offering.points
+      : Math.max(0, Math.min(cap, player.offeringPoints + content.offering.points) - player.offeringPoints);
+    player.offeringPoints += gained;
+    player.lifetimeOfferings += gained;
     player.offeredThisRoundByCity[action.cityId] = action.resource;
     grantOfferingGreatPersonPoints(state as GameState, actorId);
-    events.push({ type: 'OfferingMade', playerId: actorId, cityId: action.cityId, resource: action.resource, points: content.offering.points });
+    events.push({ type: 'OfferingMade', playerId: actorId, cityId: action.cityId, resource: action.resource, points: gained });
   } else if (action.type === 'SummonPhantom') {
     const cost = phantomCost(player, content);
     const phantomName = choosePhantomName(state, actorId, action.category, content);
@@ -156,7 +162,8 @@ export function planOfferingOrPhantom(view: CivilizationView, content: Civilizat
       && view.player.offeredThisRoundByCity[city.id] === undefined)
     ?? own.cities.find(city => own.gold >= content.offering.goldCost + 100
       && view.player.offeredThisRoundByCity[city.id] === undefined);
-  if (own.canOffer && !allPhantomsSummoned && offeringCity) {
+  const underCap = isUnderOfferingCap(view.player.offeringPoints, own.offeringCap);
+  if (own.canOffer && underCap && !allPhantomsSummoned && offeringCity) {
     return {
       type: 'MakeOffering',
       cityId: offeringCity.id,

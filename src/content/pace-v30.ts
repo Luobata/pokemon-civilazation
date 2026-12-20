@@ -8,8 +8,40 @@ export { isV30 } from './eras.ts';
 export type { GameplayVersionSource } from './eras.ts';
 
 // ---------- Faith section (W2) ----------
-export type FaithV30Tuning = Record<string, never>;
-export const FAITH_V30_TUNING: FaithV30Tuning = {};
+export type FaithV30Tuning = {
+  /** F1: minimum rounds a city must have followed the actor's faith before acting as a spread source. */
+  spreadSourceMinRounds: number;
+  /** F2: maximum active SpreadFaith calls by one faith on the same target city per round. */
+  spreadLimitPerTargetPerRound: number;
+  /** F3: base offering points cap before sanctuaries. */
+  offeringCapBase: number;
+  /** F3: additional offering points cap per owned sanctuary. */
+  offeringCapPerSanctuary: number;
+  /** F4: gold cost for PurifyCity. */
+  purifyGoldCost: number;
+  /** F4: foreign faith pressure reduction per PurifyCity. */
+  purifyPressureReduction: number;
+  /** F4: if the city's current foreign faith drops strictly below this pressure, it detaches. */
+  purifyDetachBelow: number;
+  /** F4: cooldown rounds per city between PurifyCity uses. */
+  purifyCooldownRounds: number;
+  /** F5: SpreadFaith cost percent against an adverse/war target (150 = +50%, rounded up). */
+  hostileSpreadCostPercent: number;
+  /** F6: foreign faith pressure threshold on an own city that triggers a UI warning. */
+  pressureWarnThreshold: number;
+};
+export const FAITH_V30_TUNING: FaithV30Tuning = {
+  spreadSourceMinRounds: 1,
+  spreadLimitPerTargetPerRound: 1,
+  offeringCapBase: 60,
+  offeringCapPerSanctuary: 20,
+  purifyGoldCost: 40,
+  purifyPressureReduction: 35,
+  purifyDetachBelow: 50,
+  purifyCooldownRounds: 3,
+  hostileSpreadCostPercent: 150,
+  pressureWarnThreshold: 50,
+};
 
 // ---------- League section (W3 / W4) ----------
 export type LeagueV30Tuning = Record<string, never>;

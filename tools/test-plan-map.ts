@@ -118,6 +118,8 @@ export const SPEC_RULES: SpecRule[] = [
     'src/core/legend-favor.ts', 'src/core/max-raids.ts', 'src/core/raids.ts', 'src/core/opening-safety.ts', 'src/core/wild-encounters.ts', 'public/trainers/**'],
   specs: PACE_V27, why: 'gameplay v27 panels and the numbers they show' },
   { files: ['src/browser/render/**'], specs: ['pace-v27-events.spec.ts'], why: 'Max raid aura and shield pips in flat, 2.5D and painted' },
+  { files: ['src/content/faith-legends.ts', 'src/content/pace-v30.ts', 'src/core/faith-legends.ts', 'src/core/offerings-phantoms.ts', 'src/ai/faith-plan.ts'],
+    specs: ['faith-v30.spec.ts', 'expansion.spec.ts'], why: 'gameplay v30 faith anti-rush rules, pressure bars, purification and spread targets' },
 ];
 
 /** Changed files that also need the production-build e2e (tests/browser-prod: CSS bundle order, overlay placement). */
