@@ -49,7 +49,21 @@ import { planPromotionAction } from './promotion-plan.ts';
 import { planBondAction, threatenedCityIds } from './bond-plan.ts';
 import { planRareBerryAction, siteRareBerryBonus } from './rare-berry-plan.ts';
 import { planContestAction } from './contest-plan.ts';
-import { planFaithAction } from './faith-plan.ts';
+import { planFaithAction, planFaithActionWithTrace } from './faith-plan.ts';
+import {
+  civilizationActionSource,
+  createEmptyPlanTrace,
+  deriveConsistentCivilizationView,
+  evaluateRound1Restriction,
+  evaluateUrgentWarRouteB,
+  evaluateVictoryThreats,
+  extractActionTargetId,
+  legacyPoolActionSource,
+  mergeCivilizationAlliancePolicy,
+  planBlockedAllianceRejectAction,
+  planPurifyAction,
+} from './faith-diplomacy-plan.ts';
+import type { OpponentThreatTrace, PlanSelectedSource, PlanStageKey, PlanTrace, Round1RestrictionTrace } from './faith-diplomacy-plan.ts';
 import { planDedicationAction } from './dedication-plan.ts';
 import { gymMoveTargets, planGymAction } from './gym-plan.ts';
 import { ownRivalHunters, rivalAttackBonus, rivalResponseTeam, rivalThreatenedCityIds, rivalTrainingBonus } from './rival-plan.ts';
@@ -157,78 +171,194 @@ function planCallToArmsAction(view: PlayerView, ai: AiThresholds): Command['acti
   const blockedByLeague = personality === 'conservative' && leagueSoon;
   return { type: 'RespondCallToArms', defenderId: req.defenderId, aggressorId: req.aggressorId, join: strongEnough && trustOk && !blockedByLeague };
 }
-export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, memory: readonly RejectedCitySite[] = []): Command {
+export type { PlanTrace } from './faith-diplomacy-plan.ts';
+
+function runPlan(view: PlayerView, query: RuleQueries, memory: readonly RejectedCitySite[], trace: PlanTrace | null): Command {
   const actorId = view.playerId, player = view.economy.player, content = query.content === GAME_CONTENT ? contentForView(view) : query.content, ai = query.ai ?? AI_THRESHOLDS;
   const strategy = AI_STRATEGIES[player.personality], declaration = strategy.declareWar;
+  const v30 = isV30(view);
   const citySite = (position: MapUnit['position']) => !rejectedCitySite(memory, view, position) && query.citySite(view, position, content);
   const result = (action: Command['action']): Command => ({ actorId, expectedSeq: view.commandSeq, action });
-  if (view.outcome || view.activePlayerId !== actorId || player.eliminated) return result({ type: 'EndTurn' });
+  const pick = (stage: PlanStageKey, source: PlanSelectedSource, action: Command['action'], goal?: Goal): Command => {
+    if (trace) {
+      trace.stages[stage] = 'selected';
+      trace.selected = { stage, source, action, targetId: extractActionTargetId(action), ...(goal !== undefined ? { goal } : {}) };
+    }
+    return result(action);
+  };
+  const checkedNone = (stage: PlanStageKey) => {
+    if (trace) trace.stages[stage] = 'checked-none';
+  };
+
+  if (view.outcome || view.activePlayerId !== actorId || player.eliminated) return pick('entryGuard', 'entry-guard', { type: 'EndTurn' });
+  checkedNone('entryGuard');
+
   // v22: a pending era dedication is chosen before anything else (never left open at the end of the turn).
   const dedicationAction = planDedicationAction(view);
-  if (dedicationAction) return result(dedicationAction);
+  if (dedicationAction) return pick('dedication', 'dedication', dedicationAction);
+  checkedNone('dedication');
+
   // W6 (v30+): answer any pending defensive call-to-arms first so all later decisions see the updated war/alliance state.
   const callToArmsAction = planCallToArmsAction(view, ai);
-  if (callToArmsAction) return result(callToArmsAction);
+  if (callToArmsAction) return pick('callToArms', 'call-to-arms', callToArmsAction);
+  checkedNone('callToArms');
+
   const promotionAction = planPromotionAction(view, content);
-  if (promotionAction) return result(promotionAction);
+  if (promotionAction) return pick('promotion', 'promotion', promotionAction);
+  checkedNone('promotion');
+
+  // W5 second batch (v30+): Steps 3–5 (A3 purify, A4 blocked alliance reject, A4 Route B urgent war).
+  // Recomputed from PlayerView on every command; skipped cleanly before v30 or when expansion is absent.
+  let v30Threats: Record<number, OpponentThreatTrace> | null = null;
+  let v30Round1: Round1RestrictionTrace | null = null;
+  if (v30 && view.expansion) {
+    v30Threats = evaluateVictoryThreats(view);
+    v30Round1 = evaluateRound1Restriction(view);
+    if (trace) {
+      trace.threats = v30Threats;
+      trace.round1Restriction = v30Round1;
+    }
+
+    if (view.expansion.faith) {
+      const purify = planPurifyAction(view, v30Threats);
+      if (trace) {
+        for (const [cityIdText, purifyTrace] of Object.entries(purify.cities)) {
+          const cid = Number(cityIdText);
+          trace.cities[cid] = { ...trace.cities[cid], purify: purifyTrace };
+        }
+      }
+      if (purify.action) {
+        return pick('v30Purify', purify.priorityKind === 'faith-priority' ? 'v30-purify-faith-priority' : 'v30-purify-normal', purify.action);
+      }
+      checkedNone('v30Purify');
+    }
+
+    if (view.expansion.civilization) {
+      const reject = planBlockedAllianceRejectAction(view, v30Threats, v30Round1);
+      if (trace) trace.allianceRejects = reject.rejects;
+      if (reject.action && reject.source) {
+        return pick('v30AllianceReject', reject.source, reject.action);
+      }
+      checkedNone('v30AllianceReject');
+    }
+
+    const urgentWar = evaluateUrgentWarRouteB(view, ai, v30Threats);
+    if (trace) trace.wars = urgentWar.wars;
+    if (urgentWar.action) {
+      return pick('v30UrgentWar', 'v30-urgent-war-legacy-promoted', urgentWar.action);
+    }
+    checkedNone('v30UrgentWar');
+  }
+
   const policyAction = planPolicyAction(view);
-  if (policyAction) return result(policyAction);
+  if (policyAction) return pick('policy', 'policy', policyAction);
+  checkedNone('policy');
+
   const governorAction = planGovernorAction(view); // v28 §1-D (null otherwise)
-  if (governorAction) return result(governorAction);
+  if (governorAction) return pick('governor', 'governor', governorAction);
+  checkedNone('governor');
+
   const greatPersonAction = planGreatPeopleAction(view); // v28 phase 4 (null otherwise)
-  if (greatPersonAction) return result(greatPersonAction);
+  if (greatPersonAction) return pick('greatPeople', 'great-people', greatPersonAction);
+  checkedNone('greatPeople');
+
   const essenceAction = planEssenceAction(view, content);
-  if (essenceAction) return result(essenceAction);
+  if (essenceAction) return pick('essence', 'essence', essenceAction);
+  checkedNone('essence');
+
   const eraAction = planEraAbilityAction(view, content);
-  if (eraAction) return result(eraAction);
+  if (eraAction) return pick('eraAbility', 'era-ability', eraAction);
+  checkedNone('eraAbility');
+
   const bondAction = planBondAction(view);
-  if (bondAction) return result(bondAction);
+  if (bondAction) return pick('bond', 'bond', bondAction);
+  checkedNone('bond');
+
   const berryAction = planRareBerryAction(view);
-  if (berryAction) return result(berryAction);
+  if (berryAction) return pick('rareBerry', 'rare-berry', berryAction);
+  checkedNone('rareBerry');
+
   const contestAction = planContestAction(view);
-  if (contestAction) return result(contestAction);
+  if (contestAction) return pick('contest', 'contest', contestAction);
+  checkedNone('contest');
+
   // v26 D: contest seasons and gold sinks (null before v26).
   const seasonAction = planContestSeasonAction(view, content);
-  if (seasonAction) return result(seasonAction);
+  if (seasonAction) return pick('contestSeason', 'contest-season', seasonAction);
+  checkedNone('contestSeason');
+
   const goldSinkAction = planGoldSinkAction(view, content);
-  if (goldSinkAction) return result(goldSinkAction);
+  if (goldSinkAction) return pick('goldSink', 'gold-sink', goldSinkAction);
+  checkedNone('goldSink');
+
   // v27 ⑤: the den Dynamax (null before v27).
   const maxRaidAction = planMaxRaidAction(view, content);
-  if (maxRaidAction) return result(maxRaidAction);
+  if (maxRaidAction) return pick('maxRaid', 'max-raid', maxRaidAction);
+  checkedNone('maxRaid');
+
   const raceAction = legendRaceSwitch(view);
-  if (raceAction) return result(raceAction);
-  const faithAction = planFaithAction(view);
-  if (faithAction) return result(faithAction);
+  if (raceAction) return pick('legendRace', 'legend-race', raceAction);
+  checkedNone('legendRace');
+
+  if (trace) {
+    const faithOutcome = planFaithActionWithTrace(view);
+    for (const [cityIdText, spreadTrace] of Object.entries(faithOutcome.spreads)) {
+      const cid = Number(cityIdText);
+      trace.cities[cid] = { ...trace.cities[cid], spread: spreadTrace };
+    }
+    if (faithOutcome.action && faithOutcome.source) return pick('faith', faithOutcome.source, faithOutcome.action);
+  } else {
+    const faithAction = planFaithAction(view);
+    if (faithAction) return result(faithAction);
+  }
+  checkedNone('faith');
+
   // v24 C: a rival's warned / attacked cities count as threatened too.
   // Rivals never strike logistics units or take a city, so their threat only moves garrisons and pauses wonders;
   // the training-ground rush and the builder pause stay for bond threats (else the opening settler waits).
   const bondThreatened = new Set(threatenedCityIds(view));
   const threatened = new Set([...bondThreatened, ...rivalThreatenedCityIds(view)]);
   const leaderAction = planLeaderAction(view, content);
-  if (leaderAction) return result(leaderAction);
+  if (leaderAction) return pick('leader', 'leader', leaderAction);
+  checkedNone('leader');
+
   const worldAction = planWorldAction(view, { base: content, world: WORLD_DEFINITIONS });
-  if (worldAction) return result(worldAction);
+  if (worldAction) return pick('world', 'world', worldAction);
+  checkedNone('world');
+
   const visible = new Set(view.visibleTileIds);
-  const civView = view.expansion
-    ? (isV30(view)
-      ? { ...view.expansion.civilization, sanctuaries: view.expansion.civilization.sanctuaries.filter(site => visible.has(hexToIndex(site.position, view.map)!)) }
-      : view.expansion.civilization)
-    : null;
-  const civPolicy = withPreferredAllies(eraCivilizationPolicy(view), preferredAllies(view));
+  const civView = deriveConsistentCivilizationView(view);
+  const baseCivPolicy = withPreferredAllies(eraCivilizationPolicy(view), preferredAllies(view));
+  const newBlockedAllianceIds = v30Threats !== null && v30Round1 !== null
+    ? Object.values(v30Threats)
+      .filter(entry => entry.allianceBlockedByThreat || v30Round1!.active)
+      .map(entry => entry.playerId)
+    : [];
+  const livingOpponents = view.civilizations.filter(civ => civ.id !== actorId && !civ.eliminated).length;
+  const mergedPolicy = mergeCivilizationAlliancePolicy(
+    baseCivPolicy,
+    newBlockedAllianceIds,
+    livingOpponents,
+    Boolean(view.expansion?.greatPeople),
+    hasEraProgression(view),
+    Boolean(v30Round1?.active),
+  );
+  if (trace && civView) trace.alliancePolicy = mergedPolicy.trace;
   const civilizationAction = civView
-    ? planCivilizationAction(civView, { ...CIVILIZATION_CONTENT, world: content },
-      view.expansion!.greatPeople
-        ? { maximumAllies: civPolicy?.maximumAllies ?? 2, blockedAllianceTargetPlayerIds: civPolicy?.blockedAllianceTargetPlayerIds ?? [], ...(civPolicy?.preferredAllianceTargetPlayerIds ? { preferredAllianceTargetPlayerIds: civPolicy.preferredAllianceTargetPlayerIds } : {}), disablePhantoms: true }
-        : civPolicy,
-      view.map)
+    ? planCivilizationAction(civView, { ...CIVILIZATION_CONTENT, world: content }, mergedPolicy.policy, view.map)
     : null;
-  if (civilizationAction) return result(civilizationAction);
+  if (civilizationAction) return pick('civilization', civilizationActionSource(civilizationAction), civilizationAction);
+  checkedNone('civilization');
+
   // v26 P3: a rival duel (null before v26).
   const duelAction = planRivalDuel(view, content);
-  if (duelAction) return result(duelAction);
+  if (duelAction) return pick('rivalDuel', 'rival-duel', duelAction);
+  checkedNone('rivalDuel');
+
   // v24 B: gym circuit and Elite Four challenges (null before v24).
   const gymAction = planGymAction(view, content);
-  if (gymAction) return result(gymAction);
+  if (gymAction) return pick('gym', 'gym', gymAction);
+  checkedNone('gym');
   const units = view.units.filter(unit => unit.ownerId === actorId).sort((a, b) => a.id - b.id);
   const combat = units.filter(unit => unit.kind === 'pokemon');
   const cities = [...view.economy.cities].sort((a, b) => a.id - b.id), known = knownCities(view);
@@ -258,7 +388,6 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     group.sort((a, b) => b.benefit - a.benefit || stable(a, b));
     candidates.set(goal, group);
   }
-  const v30 = isV30(view);
   for (const pair of view.diplomacy) {
     if (pair.a !== actorId && pair.b !== actorId) continue;
     const enemy = pair.a === actorId ? pair.b : pair.a;
@@ -301,13 +430,13 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
       } else if (relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary)) {
         add({ type: 'MakePeace', targetPlayerId: enemy }, 'diplomacy', 100, actorId, enemy);
       }
-    } else if (pair.status === 'peace' && !view.expansion?.civilization.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null) && view.round >= pair.cooldownUntilRound && declaration !== null && (declaration.enabled === null || ai[declaration.enabled])
+    } else if (pair.status === 'peace' && !view.expansion?.civilization?.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null) && view.round >= pair.cooldownUntilRound && declaration !== null && (declaration.enabled === null || ai[declaration.enabled])
       && combat.length * 1000 >= knownCombatCount(view, enemy) * ai[declaration.strength]
       && known.some(city => city.ownerId === enemy && units.some(unit => hexDistance(unit.position, city.position, view.map) <= ai[declaration.borderDistance]))) {
       // v28 §1-E: denounce first when the war would have no cause (always a plain declaration in v27).
       const step = warStep(view, enemy);
       if (step) add(step, 'diplomacy', 10, actorId, enemy);
-    } else if (pair.status === 'peace' && !view.expansion?.civilization.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null)
+    } else if (pair.status === 'peace' && !view.expansion?.civilization?.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null)
       && hasEraProgression(view) && declaration === null && player.personality === 'expansion'
       && view.round >= pair.cooldownUntilRound
       && combat.length * 1000 >= ai.expansionSiegeStrength * knownCombatCount(view, enemy)
@@ -681,5 +810,19 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     // Buying the missing ball is preparation and costs no unit action; do it before weakening the target.
     || (a.goal === 'capture' && b.goal === 'capture' ? Number(b.action.type === 'BuyBall') - Number(a.action.type === 'BuyBall') : 0)
     || b.benefit - a.benefit || stable(a, b))[0];
-  return result(selected.action);
+  return pick('legacyPool', legacyPoolActionSource(selected.action), selected.action, selected.goal);
+}
+
+export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, memory: readonly RejectedCitySite[] = []): Command {
+  return runPlan(view, query, memory, null);
+}
+
+export function planNextWithTrace(
+  view: PlayerView,
+  query: RuleQueries = RULE_QUERIES,
+  memory: readonly RejectedCitySite[] = [],
+): { command: Command; trace: PlanTrace } {
+  const trace = createEmptyPlanTrace(view);
+  const command = runPlan(view, query, memory, trace);
+  return { command, trace };
 }
