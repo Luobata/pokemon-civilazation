@@ -51,11 +51,14 @@ test('v30 faith UI: comparison cards, >=50 pressure alert, city pressure bar + p
   await page.locator('#animate').uncheck();
 
   // 3. >= 50 pressure warning notification AND >= 75% faith victory progress warning appear on the notification rail.
+  expect(fixture.initialRivalFaithProgress).toBeGreaterThanOrEqual(75);
   const rail = page.locator('#toast-host');
   const pressureToast = rail.locator('.toast', { hasText: '外来信仰压力预警' });
   await expect(pressureToast).toBeVisible();
   await expect(pressureToast).toContainText(`${fixture.initialForeignPressure}/100`);
-  await expect(rail.locator('.toast', { hasText: '接近胜利' })).toBeVisible();
+  const victoryToast = rail.locator('.toast', { hasText: '接近胜利' });
+  await expect(victoryToast).toBeVisible();
+  await expect(victoryToast).toContainText(`${fixture.initialRivalFaithProgress}%`);
 
   // 4. City panel shows the foreign pressure bar, >= 50 warning badge, and enabled PurifyCity button.
   await expect(page.locator('#economy')).toBeVisible();

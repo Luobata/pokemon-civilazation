@@ -702,4 +702,323 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       expect(seenBadge).toMatchObject({ kind: 'icon', index: idx, icon: 'tablet', dim: false });
     }
   });
+
+  // R2-2 (W5 AI Batch 1): AI fogged-sanctuary isolation regression tests (zero sanctuary mechanic changes).
+  describe('R2-2: AI fogged sanctuary isolation (establish, team selection, routing, static city-site block)', () => {
+    /**
+     * Clears earlier domestic / research / leader / economy / wild actions for player 0 so `planNext`
+     * reaches sanctuary establishment (`planCivilizationAction`) and sanctuary team routing.
+     */
+    function prepareSanctuaryPlanningState(state: GameState, content: Content): void {
+      const p0 = state.players[0];
+      p0.research.techId = 'domestication';
+      p0.gold = 95;
+      if (state.expansion?.leaders?.players[0]) {
+        state.expansion.leaders.players[0].readyAtRound = 99;
+        state.expansion.leaders.players[0].uniqueCityIds = Object.values(state.cities)
+          .filter(c => c.ownerId === 0)
+          .map(c => c.id);
+      }
+      if (state.expansion?.civilization) {
+        for (const rel of Object.values(state.expansion.civilization.relations)) {
+          rel.allianceLastRejectedRound = state.round;
+          rel.tradeLastRejectedRound = state.round;
+        }
+      }
+      if (state.expansion?.policies) {
+        state.expansion.policies[0].freeSwap = false;
+        state.expansion.policies[0].charterId = 'gymCode';
+        state.expansion.policies[0].governmentFreeSwap = false;
+      }
+      if (state.expansion?.opening) {
+        state.expansion.opening.itemBalls = [];
+      }
+      for (const city of Object.values(state.cities)) {
+        if (city.ownerId === 0) {
+          city.queue = [{ id: state.nextEntityId++, progress: 0, item: { kind: 'building', defId: 'pasture' } }];
+          city.workedTileIds = [...city.workedTileIds];
+          const maxWork = Math.min(city.population, 1);
+          if (city.workedTileIds.length < maxWork) {
+            const idx = hexToIndex(city.position, state.map)!;
+            city.workedTileIds = [idx];
+          }
+        }
+      }
+      // Remove wilds and nests near P0 so A1/capture/world actions do not mask sanctuary planning.
+      for (const unit of Object.values(state.units)) {
+        if (unit.ownerId === null) delete state.units[unit.id];
+      }
+      if (state.expansion?.world) {
+        state.expansion.world.nests = {};
+        state.expansion.world.rampagingUnitIds = [];
+        state.expansion.world.overlords = {};
+        state.expansion.world.resources = {};
+      }
+      if (state.expansion?.rareBerries) state.expansion.rareBerries.deposits = {};
+      if (state.expansion?.legends) state.expansion.legends.sites = {};
+      if (state.expansion?.gymCircuit) state.expansion.gymCircuit.gyms = [];
+      refreshKnowledge(state, content);
+      // Mark all own cities' available tiles worked so AssignWork never preempts sanctuary movement.
+      const v = observe(state, 0, content);
+      for (const cityView of v.economy.cities) {
+        const city = state.cities[cityView.id];
+        city.workedTileIds = [...new Set([...cityView.lockedTileIds, ...cityView.availableTileIds])]
+          .slice(0, city.population)
+          .sort((a, b) => a - b);
+      }
+    }
+
+    test('hidden mutation on fogged lake-shrine keeps entire PlayerView & concrete AI command identical; re-sighting separates unowned vs rival-owned; static city-site block preserved', () => {
+      const setup = makeSetup({ seed: 2027, gameplayVersion: 30, players: [
+        { id: 0, controller: 'ai', personality: 'expansion', leaderId: 'joy' },
+        { id: 1, controller: 'ai', personality: 'aggressive', leaderId: 'lance' },
+        { id: 2, controller: 'ai', personality: 'conservative', leaderId: 'jenny' },
+      ] });
+      const content = contentFor(setup);
+      const baseState = createGame(setup, content);
+      prepareSanctuaryPlanningState(baseState, content);
+
+      const lakeSite = baseState.expansion!.civilization.sanctuaries.find(s => s.id === 'lake-shrine')!;
+      expect(lakeSite).toBeDefined();
+      const lakeIdx = hexToIndex(lakeSite.position, baseState.map)!;
+      expect(lakeIdx).toBe(50);
+
+      // Remove all other sanctuaries so only lake-shrine exists as a potential sanctuary target.
+      baseState.expansion!.civilization.sanctuaries = [lakeSite];
+      // Ensure lake-shrine is NOT visible to P0.
+      const initVis = new Set(observe(baseState, 0, content).visibleTileIds);
+      expect(initVis.has(lakeIdx)).toBe(false);
+
+      // Case A: unexplored lake-shrine
+      const sUnexp = structuredClone(baseState);
+      sUnexp.knowledge[0].exploredTileIds = sUnexp.knowledge[0].exploredTileIds.filter(i => i !== lakeIdx);
+      delete sUnexp.knowledge[0].rememberedTiles[lakeIdx];
+      const vUnexp = observe(sUnexp, 0, content);
+      expect(vUnexp.expansion!.civilization.sanctuaries).toHaveLength(0);
+      const cmdUnexp = planNext(vUnexp, { ...RULE_QUERIES, content });
+
+      // Case B: explored-but-fogged unowned lake-shrine
+      const sExp = structuredClone(sUnexp);
+      sExp.knowledge[0].exploredTileIds = [...new Set([...sExp.knowledge[0].exploredTileIds, lakeIdx])].sort((a, b) => a - b);
+      sExp.knowledge[0].rememberedTiles[lakeIdx] = { biomeId: sExp.map.tiles[lakeIdx] };
+      const vExp = observe(sExp, 0, content);
+      const expEntry = vExp.expansion!.civilization.sanctuaries.find(s => s.id === 'lake-shrine')!;
+      expect(expEntry).toMatchObject({ id: 'lake-shrine', position: lakeSite.position, ownerId: null, guardianDefeated: false });
+      expect('lastChallengeRound' in expEntry).toBe(false);
+      // Static city-site avoidance MUST still block founding a city on the explored fogged sanctuary tile.
+      expect(isCitySite(vExp, lakeSite.position, content)).toBe(false);
+      const cmdExp = planNext(vExp, { ...RULE_QUERIES, content });
+
+      // Case C: hidden mutation in fog (rival P1 establishes, defeats guardian, claims tablet, writes challenge rounds)
+      const sMut = structuredClone(sExp);
+      const mutSite = sMut.expansion!.civilization.sanctuaries[0]!;
+      mutSite.ownerId = 1;
+      mutSite.guardianDefeated = true;
+      mutSite.challengeRoundByPlayer = { 0: 3, 1: 4 };
+      sMut.expansion!.civilization.tabletOwners[mutSite.tabletId] = 1;
+      const vMut = observe(sMut, 0, content);
+      const cmdMut = planNext(vMut, { ...RULE_QUERIES, content });
+
+      // Entire PlayerView JSON and concrete AI command MUST be byte-for-byte identical across hidden mutation.
+      expect(vMut).toEqual(vExp);
+      expect(cmdMut).toEqual(cmdExp);
+      // AI also produces the exact same concrete command whether lake-shrine is unexplored, explored unowned, or rival-mutated in fog.
+      expect(cmdExp).toEqual(cmdUnexp);
+      expect(cmdExp.action.type).toBe('Move');
+      // Verify the move is NOT EstablishSanctuary and does not target lake-shrine.
+      expect(cmdExp.action.type).not.toBe('EstablishSanctuary');
+
+      // Case D: re-sighting visible UNOWNED lake-shrine with actionable unit on site and sufficient gold -> EstablishSanctuary
+      const sVisUnowned = structuredClone(sExp);
+      const establisherId = sVisUnowned.nextEntityId++;
+      sVisUnowned.units[establisherId] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, establisherId, 0, lakeSite.position, content, 0, 1);
+      refreshKnowledge(sVisUnowned, content);
+      const vVisUnowned = observe(sVisUnowned, 0, content);
+      expect(new Set(vVisUnowned.visibleTileIds).has(lakeIdx)).toBe(true);
+      expect(vVisUnowned.expansion!.civilization.sanctuaries[0]).toMatchObject({ id: 'lake-shrine', ownerId: null, guardianDefeated: false });
+      const cmdVisUnowned = planNext(vVisUnowned, { ...RULE_QUERIES, content });
+      expect(cmdVisUnowned.action).toEqual({ type: 'EstablishSanctuary', siteId: 'lake-shrine', unitId: establisherId });
+      const establishStep = step(sVisUnowned, cmdVisUnowned, content);
+      expect(establishStep.ok).toBe(true);
+
+      // Case E: re-sighting visible RIVAL-OWNED lake-shrine -> real status exposed, AI does NOT establish
+      const sVisRival = structuredClone(sMut);
+      const scoutId = sVisRival.nextEntityId++;
+      sVisRival.units[scoutId] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, scoutId, 0, lakeSite.position, content, 0, 1);
+      refreshKnowledge(sVisRival, content);
+      const vVisRival = observe(sVisRival, 0, content);
+      expect(new Set(vVisRival.visibleTileIds).has(lakeIdx)).toBe(true);
+      expect(vVisRival.expansion!.civilization.sanctuaries[0]).toMatchObject({
+        id: 'lake-shrine',
+        ownerId: 1,
+        guardianDefeated: true,
+        lastChallengeRound: 3,
+      });
+      expect(vVisRival.expansion!.civilization.tabletOwners).toEqual({ 'lake-tablet': 1 });
+      const cmdVisRival = planNext(vVisRival, { ...RULE_QUERIES, content });
+      expect(cmdVisRival.action.type).not.toBe('EstablishSanctuary');
+    });
+
+    test('fogged sanctuary ordered BEFORE visible unowned sanctuary still lets AI establish the visible sanctuary', () => {
+      const setup = makeSetup({ seed: 2027, gameplayVersion: 30, players: [
+        { id: 0, controller: 'ai', personality: 'expansion', leaderId: 'joy' },
+        { id: 1, controller: 'ai', personality: 'aggressive', leaderId: 'lance' },
+        { id: 2, controller: 'ai', personality: 'conservative', leaderId: 'jenny' },
+      ] });
+      const content = contentFor(setup);
+      const state = createGame(setup, content);
+      prepareSanctuaryPlanningState(state, content);
+
+      const initVis = new Set(observe(state, 0, content).visibleTileIds);
+      const foggedCandidates = state.expansion!.civilization.sanctuaries.filter(
+        s => !initVis.has(hexToIndex(s.position, state.map)!),
+      );
+      expect(foggedCandidates.length).toBeGreaterThanOrEqual(2);
+      const [fogFirst, visSecond] = foggedCandidates;
+      const fogIdx = hexToIndex(fogFirst.position, state.map)!;
+      const visIdx = hexToIndex(visSecond.position, state.map)!;
+
+      // Put fogFirst BEFORE visSecond in sanctuaries[], mark fogFirst explored-but-fogged, and mutate its hidden owner to rival.
+      fogFirst.ownerId = 1;
+      fogFirst.guardianDefeated = true;
+      state.expansion!.civilization.tabletOwners[fogFirst.tabletId] = 1;
+      state.expansion!.civilization.sanctuaries = [fogFirst, visSecond];
+      state.knowledge[0].exploredTileIds = [...new Set([...state.knowledge[0].exploredTileIds, fogIdx])].sort((a, b) => a - b);
+      state.knowledge[0].rememberedTiles[fogIdx] = { biomeId: state.map.tiles[fogIdx] };
+
+      // Place an actionable P0 combat unit directly on visSecond so visSecond is visible & unowned while fogFirst stays fogged.
+      const unitId = state.nextEntityId++;
+      state.units[unitId] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, unitId, 0, visSecond.position, content, 0, 1);
+      refreshKnowledge(state, content);
+
+      const view = observe(state, 0, content);
+      const visSet = new Set(view.visibleTileIds);
+      expect(visSet.has(fogIdx)).toBe(false);
+      expect(visSet.has(visIdx)).toBe(true);
+      // Confirm raw PlayerView keeps fogFirst BEFORE visSecond with masked ownerId: null.
+      expect(view.expansion!.civilization.sanctuaries.map(s => s.id)).toEqual([fogFirst.id, visSecond.id]);
+      expect(view.expansion!.civilization.sanctuaries[0]).toMatchObject({ id: fogFirst.id, ownerId: null, guardianDefeated: false });
+
+      // Without dynamic visibility filtering in plan.ts, planSanctuaryAction would stop on fogFirst and return null!
+      const cmd = planNext(view, { ...RULE_QUERIES, content });
+      expect(cmd.action).toEqual({ type: 'EstablishSanctuary', siteId: visSecond.id, unitId });
+      expect(step(state, cmd, content).ok).toBe(true);
+    });
+
+    test('near fogged sanctuary vs far visible sanctuary in opposite directions: AI team selection and routing match fog-removed control and stay invariant under hidden mutations', () => {
+      const setup = makeSetup({ seed: 2027, gameplayVersion: 30, players: [
+        { id: 0, controller: 'ai', personality: 'aggressive', leaderId: 'lance' },
+        { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'joy' },
+        { id: 2, controller: 'ai', personality: 'conservative', leaderId: 'jenny' },
+      ] });
+      const content = contentFor(setup);
+      const state = createGame(setup, content);
+      // Flatten map to grassland with a fresh MapFeatures object (avoiding terrain.ts WeakMap cache mismatch).
+      state.map.tiles = state.map.tiles.map(() => 'grassland');
+      if (state.map.features) {
+        state.map.features = { hills: [], peaks: [], rivers: [], lakes: [], deep: [], landmarks: [] };
+      }
+      // Put P0's HQ at far corner (1, 1) and remove other cities/units so vision is tightly controlled.
+      for (const c of Object.values(state.cities)) {
+        if (c.ownerId === 0) c.position = { q: 1, r: 1 };
+        else if (c.ownerId === 1) c.position = { q: 22, r: 14 };
+        else c.position = { q: 20, r: 14 };
+      }
+      for (const u of Object.values(state.units)) delete state.units[u.id];
+
+      // Place two P0 combat units at (10, 8) and (11, 8) (vision radius 2 -> cannot see q=5..6 or q=17).
+      const unitA = state.nextEntityId++;
+      const unitB = state.nextEntityId++;
+      state.units[unitA] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, unitA, 0, { q: 10, r: 8 }, content, 0, 1);
+      state.units[unitB] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, unitB, 0, { q: 11, r: 8 }, content, 0, 1);
+      // Place a spent observer (actionLeft: 0) at (17, 8) to reveal the FAR visible sanctuary at (17, 8).
+      const farObserver = state.nextEntityId++;
+      state.units[farObserver] = createMapUnit({ kind: 'pokemon', speciesId: 'squirtle' }, farObserver, 0, { q: 18, r: 8 }, content, 0, 0);
+
+      // NEAR fogged sanctuary to the WEST at (7, 8) (hex dist 3 from unitA — strictly outside vision 2!),
+      // FAR visible unowned sanctuary in the OPPOSITE direction (EAST) at (17, 8) (hex dist 7 from unitA, 6 from unitB).
+      const [nearFogSite, farVisSite] = state.expansion!.civilization.sanctuaries;
+      nearFogSite.position = { q: 7, r: 8 };
+      nearFogSite.ownerId = null;
+      nearFogSite.guardianDefeated = false;
+      farVisSite.position = { q: 17, r: 8 };
+      farVisSite.ownerId = null;
+      farVisSite.guardianDefeated = false;
+      state.expansion!.civilization.sanctuaries = [nearFogSite, farVisSite];
+
+      prepareSanctuaryPlanningState(state, content);
+      // Explore the whole map so exploration gain = 0 everywhere and movement is driven purely by sanctuary routing.
+      state.knowledge[0].exploredTileIds = state.map.tiles.map((_, idx) => idx);
+      for (let idx = 0; idx < state.map.tiles.length; idx++) {
+        state.knowledge[0].rememberedTiles[idx] = { biomeId: state.map.tiles[idx] };
+      }
+
+      const nearIdx = hexToIndex(nearFogSite.position, state.map)!;
+      const farIdx = hexToIndex(farVisSite.position, state.map)!;
+
+      // Control state: fogged near sanctuary completely absent from sanctuaries[]
+      const sControl = structuredClone(state);
+      sControl.expansion!.civilization.sanctuaries = [structuredClone(farVisSite)];
+
+      // Mutated state: near fogged sanctuary hidden-mutated to rival-owned & defeated
+      const sMut = structuredClone(state);
+      sMut.expansion!.civilization.sanctuaries[0]!.ownerId = 1;
+      sMut.expansion!.civilization.sanctuaries[0]!.guardianDefeated = true;
+      sMut.expansion!.civilization.tabletOwners[nearFogSite.tabletId] = 1;
+
+      const vBase = observe(state, 0, content);
+      const vMut = observe(sMut, 0, content);
+      const vControl = observe(sControl, 0, content);
+      expect(vControl.expansion!.civilization.sanctuaries.map(s => s.id)).toEqual([farVisSite.id]);
+
+      // Confirm visibility & distance geometry
+      expect(new Set(vBase.visibleTileIds).has(nearIdx)).toBe(false);
+      expect(new Set(vBase.visibleTileIds).has(farIdx)).toBe(true);
+      expect(hexDistance(state.units[unitA].position!, nearFogSite.position, state.map)).toBe(3);
+      expect(hexDistance(state.units[unitA].position!, farVisSite.position, state.map)).toBe(7);
+      expect(vMut).toEqual(vBase);
+
+      // Static city-site block still active on the near fogged sanctuary tile
+      expect(isCitySite(vBase, nearFogSite.position, content)).toBe(false);
+
+      // Run 2 sequential commands (covering both team members unitA & unitB) in base, mutated, and fog-removed control.
+      const runTwoMoves = (start: GameState) => {
+        let cur = structuredClone(start);
+        const actions: Command['action'][] = [];
+        for (let i = 0; i < 2; i++) {
+          const v = observe(cur, 0, content);
+          const cmd = planNext(v, { ...RULE_QUERIES, content });
+          actions.push(cmd.action);
+          const res = step(cur, cmd, content);
+          expect(res.ok).toBe(true);
+          if (!res.ok) break;
+          cur = res.state;
+        }
+        return actions;
+      };
+
+      const movesBase = runTwoMoves(state);
+      const movesMut = runTwoMoves(sMut);
+      const movesControl = runTwoMoves(sControl);
+
+      // Exact match across base, hidden-mutated, and fog-removed control for both team moves!
+      expect(movesMut).toEqual(movesBase);
+      expect(movesControl).toEqual(movesBase);
+
+      // Verify both moves strictly approach the FAR visible sanctuary (east) and move AWAY from the NEAR fogged sanctuary (west)!
+      for (const action of movesBase) {
+        expect(action.type).toBe('Move');
+        if (action.type !== 'Move') continue;
+        const unitBefore = state.units[action.unitId];
+        expect(unitBefore.location).toBe('map');
+        if (unitBefore.location !== 'map') continue;
+        const distFarBefore = hexDistance(unitBefore.position, farVisSite.position, state.map);
+        const distFarAfter = hexDistance(action.to, farVisSite.position, state.map);
+        const distNearBefore = hexDistance(unitBefore.position, nearFogSite.position, state.map);
+        const distNearAfter = hexDistance(action.to, nearFogSite.position, state.map);
+        expect(distFarAfter).toBeLessThan(distFarBefore);
+        expect(distNearAfter).toBeGreaterThan(distNearBefore);
+      }
+    });
+  });
 });
