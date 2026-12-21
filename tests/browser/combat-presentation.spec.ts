@@ -132,8 +132,9 @@ test('V1: damage numbers are outlined and pop on the target; the counter-attack 
   // The camera holds still while the battle plays; it moves on to the next unit afterwards.
   const target = await screenOf(page, fixture.targetPosition), attacker = await screenOf(page, fixture.attacker);
   const clip = await prepareShot(page, fixture.targetPosition);
+  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { effect: 'number', tone: 'counter', progress: .2 }, name: 'v1-counter-number' }]);
   await clickHex(page, fixture.targetPosition);
-  await captureMoment(page, { effect: 'number', tone: 'counter', progress: .2 }, clip, 'v1-counter-number');
+  await finishCapture();
   await idle(page);
   const after = await state(page);
   const unitHp = (game: GameState, id: number) => { const unit = game.units[id]; return unit && 'hp' in unit ? unit.hp : 0; };
@@ -344,25 +345,86 @@ async function prepareShot(page: Page, hex: Hex) {
   const p = await screenOf(page, hex);
   return { x: Math.max(0, Math.min(p.width - 520, p.x - 260)), y: Math.max(0, Math.min(p.height - 360, p.y - 200)), width: 520, height: 360 };
 }
+type CaptureTarget = { moment: Moment; name: string };
+type CaptureHandle = {
+  done: boolean;
+  stop(): void;
+  encode(): Record<string, string>;
+  diag(): { frames: number; missing: string[]; seenEffects: Record<string, number>; seenPoses: Record<number, number> };
+};
 /**
- * Waits, polling every animation frame, for a moment of the animation (an effect at least `progress` through its
- * life, or a unit's afterimage below some opacity), and in that same frame copies the map canvas crop into
- * `<screenshot dir>/combat/<name>.png`: the real renderer's output at exactly that moment, whatever the page's latency.
+ * Arms a single in-page animation-frame watcher BEFORE the trigger click so short-lived effects (e.g. 170 ms ranged
+ * projectiles) are never missed across Playwright IPC round-trips, and blits matched crops to offscreen canvases
+ * without running `toDataURL('image/png')` mid-animation (preventing one capture from stalling the next).
  */
-async function captureMoment(page: Page, moment: Moment, clip: Awaited<ReturnType<typeof prepareShot>>, name: string) {
-  await page.waitForFunction(({ moment, clip }) => {
-    const frame = (window as unknown as ExposedMain).__main.developerAdapter.getPresentation().frame;
-    const now = 'effect' in moment ? frame.effects.some(effect => effect.kind === moment.effect && effect.progress >= moment.progress && (!moment.tone || (effect as { tone?: string }).tone === moment.tone))
-      : frame.poses.some(pose => pose.id === moment.pose && pose.alpha !== undefined && pose.alpha < moment.alphaBelow);
-    if (!now) return false;
-    const map = document.querySelector<HTMLCanvasElement>('#map')!, ratio = map.width / map.clientWidth, crop = document.createElement('canvas');
-    crop.width = Math.round(clip.width * ratio); crop.height = Math.round(clip.height * ratio);
-    crop.getContext('2d')!.drawImage(map, clip.x * ratio, clip.y * ratio, clip.width * ratio, clip.height * ratio, 0, 0, crop.width, crop.height);
-    (window as unknown as { __shot: string }).__shot = crop.toDataURL('image/png');
-    return true;
-  }, { moment, clip }, { polling: 'raf', timeout: 30_000 });
-  const data = await page.evaluate(() => (window as unknown as { __shot: string }).__shot);
-  writeFileSync(`${shots}/${name}.png`, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
+async function armCaptureMoments(page: Page, clip: Awaited<ReturnType<typeof prepareShot>>, targets: readonly CaptureTarget[]) {
+  await page.evaluate(({ clip, targets }) => {
+    const win = window as unknown as ExposedMain & { __capture?: CaptureHandle };
+    win.__capture?.stop();
+    const pending = [...targets];
+    const canvases: Record<string, HTMLCanvasElement> = {};
+    const seenEffects: Record<string, number> = {};
+    const seenPoses: Record<number, number> = {};
+    let frames = 0, rafId = 0, active = true;
+    const handle: CaptureHandle = {
+      done: pending.length === 0,
+      stop() { active = false; if (rafId) cancelAnimationFrame(rafId); },
+      encode() {
+        const out: Record<string, string> = {};
+        for (const [name, canvas] of Object.entries(canvases)) out[name] = canvas.toDataURL('image/png');
+        return out;
+      },
+      diag() { return { frames, missing: pending.map(t => t.name), seenEffects, seenPoses }; },
+    };
+    const tick = () => {
+      if (!active) return;
+      frames++;
+      const frame = win.__main.developerAdapter.getPresentation().frame;
+      for (const effect of frame.effects) seenEffects[effect.kind] = Math.max(seenEffects[effect.kind] ?? -1, effect.progress);
+      for (const pose of frame.poses) if (pose.alpha !== undefined) seenPoses[pose.id] = Math.min(seenPoses[pose.id] ?? 2, pose.alpha);
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const { moment, name } = pending[i]!;
+        const now = 'effect' in moment
+          ? frame.effects.some(effect => effect.kind === moment.effect && effect.progress >= moment.progress && (!moment.tone || (effect as { tone?: string }).tone === moment.tone))
+          : frame.poses.some(pose => pose.id === moment.pose && pose.alpha !== undefined && pose.alpha < moment.alphaBelow);
+        if (!now) continue;
+        const map = document.querySelector<HTMLCanvasElement>('#map')!, ratio = map.width / map.clientWidth, crop = document.createElement('canvas');
+        crop.width = Math.round(clip.width * ratio); crop.height = Math.round(clip.height * ratio);
+        crop.getContext('2d')!.drawImage(map, clip.x * ratio, clip.y * ratio, clip.width * ratio, clip.height * ratio, 0, 0, crop.width, crop.height);
+        canvases[name] = crop;
+        pending.splice(i, 1);
+      }
+      if (!pending.length) { handle.done = true; active = false; return; }
+      rafId = requestAnimationFrame(tick);
+    };
+    win.__capture = handle;
+    if (!handle.done) rafId = requestAnimationFrame(tick);
+  }, { clip, targets });
+
+  return async (timeout = 30_000) => {
+    try {
+      await page.waitForFunction(() => Boolean((window as unknown as { __capture?: CaptureHandle }).__capture?.done), undefined, { polling: 'raf', timeout });
+    } catch (error) {
+      const diag = await page.evaluate(() => {
+        const cap = (window as unknown as { __capture?: CaptureHandle }).__capture;
+        const info = cap?.diag();
+        cap?.stop();
+        return info;
+      }).catch(() => undefined);
+      throw new Error(
+        `captureMoment timed out after ${timeout}ms (diag=${JSON.stringify(diag)}): ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    const encoded = await page.evaluate(() => {
+      const cap = (window as unknown as { __capture?: CaptureHandle }).__capture!;
+      cap.stop();
+      return cap.encode();
+    });
+    for (const [name, data] of Object.entries(encoded)) {
+      writeFileSync(`${shots}/${name}.png`, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
+    }
+  };
 }
 
 test('V3: the attacker lunges, a ranged hit flies in its type colour, lands with type-coloured particles and a flash, then the numbers', async ({ page }) => {
@@ -374,9 +436,12 @@ test('V3: the attacker lunges, a ranged hit flies in its type colour, lands with
   const clip = await prepareShot(page, fixture.targetPosition);
   await settle(page);
   const frames = await sampleFrames(page, 75);
+  const finishCapture = await armCaptureMoments(page, clip, [
+    { moment: { effect: 'projectile', progress: .5 }, name: 'v3-projectile' },
+    { moment: { effect: 'impact', progress: .15 }, name: 'v3-impact' },
+  ]);
   await clickHex(page, fixture.targetPosition);
-  await captureMoment(page, { effect: 'projectile', progress: .5 }, clip, 'v3-projectile');
-  await captureMoment(page, { effect: 'impact', progress: .15 }, clip, 'v3-impact');
+  await finishCapture();
   await idle(page);
   const sampled = await frames();
   const effects = sampled.flatMap(frame => frame.frame.effects);
@@ -408,9 +473,10 @@ test('V5: a knocked-down Pokémon sinks, turns grey and fades with a 休养 tag 
   const clip = await prepareShot(page, fixture.targetPosition);
   await settle(page);
   const frames = await sampleFrames(page, 70);
-  await clickHex(page, fixture.targetPosition);
   // Early in the fade, so the grey afterimage and its tag are both in the shot.
-  await captureMoment(page, { pose: fixture.target.id, alphaBelow: .62 }, clip, 'v5-knockdown');
+  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { pose: fixture.target.id, alphaBelow: .62 }, name: 'v5-knockdown' }]);
+  await clickHex(page, fixture.targetPosition);
+  await finishCapture();
   await idle(page);
   const after = await state(page);
   expect(after.units[fixture.target.id]?.location ?? 'gone').not.toBe('map');
@@ -438,8 +504,9 @@ test('V6: an AI takes our city — the old banner tears off and the new colour s
   await focusOn(page, fixture.city, 8);
   const clip = await prepareShot(page, fixture.city);
   const frames = await sampleFrames(page, 2400);
+  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { effect: 'sweep', progress: .28 }, name: 'v6-city-capture' }]);
   await page.locator('#end-turn').click({ modifiers: ['Shift'] });
-  await captureMoment(page, { effect: 'sweep', progress: .28 }, clip, 'v6-city-capture');
+  await finishCapture();
   await expect(page.locator('#end-turn')).toBeEnabled({ timeout: 30_000 });
   await idle(page);
   const sampled = await frames();

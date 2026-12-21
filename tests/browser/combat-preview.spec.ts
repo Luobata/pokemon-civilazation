@@ -89,8 +89,10 @@ test('P0-4: the floating combat card shows strength, bonuses and HP after the hi
   // The drawer keeps its older preview for compatibility.
   await expect(page.locator('#battle-preview')).toContainText(`预计伤害 ${expected.damage.min}–${expected.damage.max}`);
   await page.screenshot({ path: `${reports}/combat-preview.png` });
-  mkdirSync('/tmp/ui-p0', { recursive: true });
-  copyFileSync(`${reports}/combat-preview.png`, '/tmp/ui-p0/combat-preview.png');
+  if (process.env.UI_P0_EXPORT_DIR) {
+    mkdirSync(process.env.UI_P0_EXPORT_DIR, { recursive: true });
+    copyFileSync(`${reports}/combat-preview.png`, `${process.env.UI_P0_EXPORT_DIR}/combat-preview.png`);
+  }
 
   // Esc cancels the target (the card closes) but stays in attack mode.
   await page.keyboard.press('Escape');

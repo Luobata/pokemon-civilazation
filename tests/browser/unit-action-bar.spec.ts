@@ -4,6 +4,8 @@ import type { Page } from '@playwright/test';
 import type { GameState } from '../../src/core/model.ts';
 import { builderFixture } from './fixtures/roles.ts';
 
+const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
+
 async function state(page: Page): Promise<GameState> {
   return page.evaluate(async () => {
     const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState();
@@ -40,9 +42,12 @@ test('P0-3: the unit action bar sits at the bottom-right of the map with hotkeys
   await capture.hover();
   await expect(page.locator('#capture-unit-tip')).toBeVisible();
   await expect(page.locator('#capture-unit-tip .unit-action-reason')).not.toBeEmpty();
-  await page.screenshot({ path: 'test-results/screenshots/unit-action-bar.png' });
-  mkdirSync('/tmp/ui-p0', { recursive: true });
-  copyFileSync('test-results/screenshots/unit-action-bar.png', '/tmp/ui-p0/unit-action-bar.png');
+  mkdirSync(reports, { recursive: true });
+  await page.screenshot({ path: `${reports}/unit-action-bar.png` });
+  if (process.env.UI_P0_EXPORT_DIR) {
+    mkdirSync(process.env.UI_P0_EXPORT_DIR, { recursive: true });
+    copyFileSync(`${reports}/unit-action-bar.png`, `${process.env.UI_P0_EXPORT_DIR}/unit-action-bar.png`);
+  }
   // Its hotkey does nothing but says why.
   await page.keyboard.press('q');
   await expect(page.locator('#action-notice')).toContainText('不可用');

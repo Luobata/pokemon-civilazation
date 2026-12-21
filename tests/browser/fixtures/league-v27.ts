@@ -69,9 +69,8 @@ function play(options: Options, nemesis: boolean, until = 90): LeagueFixture | n
   }
   return null;
 }
-/** Games tried in order; the first that reaches the moment is used (seed 4: round 55, before the second season; seat 0 has no nemesis yet,
- *  the test checks the nemesis marks whenever the played season gives it one). */
-const GAMES: Options[] = [{ seed: 4, personality: 'expansion' }, { seed: 1, personality: 'expansion' }, { seed: 5, personality: 'conservative' }, { seed: 6, personality: 'expansion' }];
+/** Games tried in order; the first that reaches the moment is used (seed 6 currently hits round 75 on the first try; earlier seeds remain as fallbacks). */
+const GAMES: Options[] = [{ seed: 6, personality: 'expansion' }, { seed: 4, personality: 'expansion' }, { seed: 1, personality: 'expansion' }, { seed: 5, personality: 'conservative' }];
 let cached: LeagueFixture | null = null;
 export function leagueFixture(): LeagueFixture {
   if (cached) return cached;

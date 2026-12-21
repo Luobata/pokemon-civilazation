@@ -106,21 +106,80 @@ async function prepareShot(page: Page, hex: Hex) {
   return { x: Math.max(0, Math.min(p.width - 520, p.x - 260)), y: Math.max(0, Math.min(p.height - 360, p.y - 220)), width: 520, height: 360 };
 }
 type Moment = { effect: string; progress: number } | { night: number };
-/** Waits for a moment of the animation and copies the map crop in that same frame to `<shots>/<name>.png`. */
-async function captureMoment(page: Page, moment: Moment, clip: Awaited<ReturnType<typeof prepareShot>>, name: string) {
-  await page.waitForFunction(({ moment, clip }) => {
-    const frame = (window as unknown as Exposed).__main.developerAdapter.getPresentation().frame;
-    const now = 'effect' in moment ? frame.effects.some(effect => effect.kind === moment.effect && effect.progress >= moment.progress)
-      : frame.night !== undefined && frame.night >= moment.night;
-    if (!now) return false;
-    const map = document.querySelector<HTMLCanvasElement>('#map')!, ratio = map.width / map.clientWidth, crop = document.createElement('canvas');
-    crop.width = Math.round(clip.width * ratio); crop.height = Math.round(clip.height * ratio);
-    crop.getContext('2d')!.drawImage(map, clip.x * ratio, clip.y * ratio, clip.width * ratio, clip.height * ratio, 0, 0, crop.width, crop.height);
-    (window as unknown as { __shot: string }).__shot = crop.toDataURL('image/png');
-    return true;
-  }, { moment, clip }, { polling: 'raf', timeout: 60_000 });
-  const data = await page.evaluate(() => (window as unknown as { __shot: string }).__shot);
-  writeFileSync(`${shots}/${name}.png`, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
+type CaptureTarget = { moment: Moment; name: string };
+type CaptureHandle = {
+  done: boolean;
+  stop(): void;
+  encode(): Record<string, string>;
+  diag(): { frames: number; missing: string[]; seenEffects: Record<string, number>; maxNight: number | null };
+};
+/** Arms an in-page animation-frame watcher BEFORE the trigger click and blits crops offscreen without stalling the animation. */
+async function armCaptureMoments(page: Page, clip: Awaited<ReturnType<typeof prepareShot>>, targets: readonly CaptureTarget[]) {
+  await page.evaluate(({ clip, targets }) => {
+    const win = window as unknown as Exposed & { __capture?: CaptureHandle };
+    win.__capture?.stop();
+    const pending = [...targets];
+    const canvases: Record<string, HTMLCanvasElement> = {};
+    const seenEffects: Record<string, number> = {};
+    let maxNight: number | null = null, frames = 0, rafId = 0, active = true;
+    const handle: CaptureHandle = {
+      done: pending.length === 0,
+      stop() { active = false; if (rafId) cancelAnimationFrame(rafId); },
+      encode() {
+        const out: Record<string, string> = {};
+        for (const [name, canvas] of Object.entries(canvases)) out[name] = canvas.toDataURL('image/png');
+        return out;
+      },
+      diag() { return { frames, missing: pending.map(t => t.name), seenEffects, maxNight }; },
+    };
+    const tick = () => {
+      if (!active) return;
+      frames++;
+      const frame = win.__main.developerAdapter.getPresentation().frame;
+      for (const effect of frame.effects) seenEffects[effect.kind] = Math.max(seenEffects[effect.kind] ?? -1, effect.progress);
+      if (frame.night !== undefined) maxNight = Math.max(maxNight ?? -1, frame.night);
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const { moment, name } = pending[i]!;
+        const now = 'effect' in moment ? frame.effects.some(effect => effect.kind === moment.effect && effect.progress >= moment.progress)
+          : frame.night !== undefined && frame.night >= moment.night;
+        if (!now) continue;
+        const map = document.querySelector<HTMLCanvasElement>('#map')!, ratio = map.width / map.clientWidth, crop = document.createElement('canvas');
+        crop.width = Math.round(clip.width * ratio); crop.height = Math.round(clip.height * ratio);
+        crop.getContext('2d')!.drawImage(map, clip.x * ratio, clip.y * ratio, clip.width * ratio, clip.height * ratio, 0, 0, crop.width, crop.height);
+        canvases[name] = crop;
+        pending.splice(i, 1);
+      }
+      if (!pending.length) { handle.done = true; active = false; return; }
+      rafId = requestAnimationFrame(tick);
+    };
+    win.__capture = handle;
+    if (!handle.done) rafId = requestAnimationFrame(tick);
+  }, { clip, targets });
+
+  return async (timeout = 60_000) => {
+    try {
+      await page.waitForFunction(() => Boolean((window as unknown as { __capture?: CaptureHandle }).__capture?.done), undefined, { polling: 'raf', timeout });
+    } catch (error) {
+      const diag = await page.evaluate(() => {
+        const cap = (window as unknown as { __capture?: CaptureHandle }).__capture;
+        const info = cap?.diag();
+        cap?.stop();
+        return info;
+      }).catch(() => undefined);
+      throw new Error(
+        `captureMoment timed out after ${timeout}ms (diag=${JSON.stringify(diag)}): ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    const encoded = await page.evaluate(() => {
+      const cap = (window as unknown as { __capture?: CaptureHandle }).__capture!;
+      cap.stop();
+      return cap.encode();
+    });
+    for (const [name, data] of Object.entries(encoded)) {
+      writeFileSync(`${shots}/${name}.png`, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
+    }
+  };
 }
 
 test('V8: founding a city pulses on its tile in the owner colour; the pulse does not hold the event queue', async ({ page }) => {
@@ -130,9 +189,9 @@ test('V8: founding a city pulses on its tile in the owner colour; the pulse does
   await focusOn(page, fixture.position, 6);
   const clip = await prepareShot(page, fixture.position);
   const frames = await sampleFrames(page, 60);
-  const shot = captureMoment(page, { effect: 'pulse', progress: .3 }, clip, 'v8-city-founded');
+  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { effect: 'pulse', progress: .3 }, name: 'v8-city-founded' }]);
   await page.locator('#found-city').click();
-  await shot;
+  await finishCapture();
   await idle(page);
   const sampled = await frames();
   const pulsing = sampled.filter(sample => sample.frame.effects.some(effect => effect.kind === 'pulse' && effect.label === '建城'));
@@ -155,9 +214,9 @@ test('V9: an era form plays its own effect on the unit with the form-change cue;
   const clip = await prepareShot(page, fixture.position);
   const frames = await sampleFrames(page, 70);
   const form = { MegaEvolve: 'mega', Dynamax: 'dynamax', PrimeZMove: 'zMove', Terastallize: 'tera' }[fixture.action];
-  const shot = captureMoment(page, { effect: 'form', progress: .35 }, clip, `v9-form-${form}-live`);
+  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { effect: 'form', progress: .35 }, name: `v9-form-${form}-live` }]);
   await page.locator(`button[data-era-action*='"${fixture.action}"']`).click();
-  await shot;
+  await finishCapture();
   await idle(page);
   const sampled = await frames();
   const effects = sampled.flatMap(sample => sample.frame.effects).filter(effect => effect.kind === 'form');
@@ -209,10 +268,11 @@ test('V10: an own wonder off screen — the camera glides to the city, the gold 
   const home = await cameraNow(page);
   await page.evaluate(async () => { const path = '/src/browser/main.ts'; (window as unknown as { __main: unknown }).__main = await import(path); });
   const frames = await sampleFrames(page, 3600);
-  await page.locator('#end-turn').click({ modifiers: ['Shift'] });
   // The shot is taken at the city once the camera has arrived (crop centred on the screen middle).
   const box = (await page.locator('#map').boundingBox())!;
-  await captureMoment(page, { effect: 'pillar', progress: .3 }, { x: box.width / 2 - 260, y: box.height / 2 - 240, width: 520, height: 360 }, 'v10-wonder-pillar');
+  const finishCapture = await armCaptureMoments(page, { x: box.width / 2 - 260, y: box.height / 2 - 240, width: 520, height: 360 }, [{ moment: { effect: 'pillar', progress: .3 }, name: 'v10-wonder-pillar' }]);
+  await page.locator('#end-turn').click({ modifiers: ['Shift'] });
+  await finishCapture();
   await expect(page.locator('#legend-arrival-root .legend-arrival')).toBeVisible({ timeout: 60_000 });
   const sampled = await frames();
   const firstPillar = sampled.findIndex(sample => sample.frame.effects.some(effect => effect.kind === 'pillar'));
@@ -254,8 +314,9 @@ test('V11: the first night fades in over about a second, drawn as one overlay pe
   await page.locator('#fit').click();
   const clip = await prepareShot(page, { q: 12, r: 8 });
   const frames = await sampleFrames(page, 150);
+  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { night: .45 }, name: 'v11-night-fade' }]);
   await page.locator('#end-turn').click({ modifiers: ['Shift'] });
-  await captureMoment(page, { night: .45 }, clip, 'v11-night-fade');
+  await finishCapture();
   await idle(page);
   await page.waitForFunction(() => (window as unknown as { __frames: unknown[] }).__frames.length >= 150, undefined, { timeout: 30_000 });
   const sampled = await frames();

@@ -1027,11 +1027,16 @@ function pushProjectedSeatEvents(
   after: GameState,
   events: readonly GameEvent[],
   content: Content,
+  precomputed?: { seatId: number; projected: readonly ReturnType<typeof projectEvents>[number][] },
 ): void {
   if (!events.length) return;
+  const formattable = events.filter(ev => formatEventLine(ev.payload) !== null);
+  if (!formattable.length) return;
   for (const seat of meta.seats) {
     if (seat.controller !== 'agent') continue;
-    const projected = projectEvents(before, after, events, seat.seatId, content);
+    const projected = precomputed && precomputed.seatId === seat.seatId
+      ? precomputed.projected
+      : projectEvents(before, after, formattable, seat.seatId, content);
     if (!projected.length) continue;
     let bucket = logs.seatEvents.get(seat.seatId);
     if (!bucket) {
@@ -1119,9 +1124,9 @@ function makeCommandLog(state: GameState, content: Content, commands: readonly C
     schemaVersion: state.schemaVersion,
     rulesVersion: state.rulesVersion,
     contentVersion: content.version,
-    setup: JSON.parse(JSON.stringify(state.setup)) as GameSetup,
-    commands: JSON.parse(JSON.stringify(commands)) as Command[],
-    aiRejectedCitySites: JSON.parse(JSON.stringify(aiMemory)) as RejectedCitySite[],
+    setup: state.setup,
+    commands: [...commands],
+    aiRejectedCitySites: [...aiMemory],
   };
 }
 
@@ -1918,7 +1923,11 @@ export async function submitSeatAction(
 
     let nextState = stepResult.state;
     commands.push(command);
-    const visibleToActor = projectEvents(before, nextState, stepResult.events, seatId, content)
+    const formattableEvents = stepResult.events.filter(e => formatEventLine(e.payload) !== null);
+    const actorProjected = formattableEvents.length
+      ? projectEvents(before, nextState, formattableEvents, seatId, content)
+      : [];
+    const visibleToActor = actorProjected
       .map(e => formatEventLine(e.payload))
       .filter((line): line is string => Boolean(line));
 
@@ -1938,7 +1947,7 @@ export async function submitSeatAction(
       events: visibleToActor,
     });
 
-    pushProjectedSeatEvents(logs, meta, before, nextState, stepResult.events, content);
+    pushProjectedSeatEvents(logs, meta, before, nextState, formattableEvents, content, { seatId, projected: actorProjected });
     logs.milestones.push(...extractMilestones(before.round, stepResult.events));
 
     const roundEnded = stepResult.events.some(e => e.payload.type === 'RoundEnded');
@@ -2197,7 +2206,11 @@ export async function submitSeatActionBatch(
       commands.push(command);
       accepted++;
 
-      const visibleToActor = projectEvents(before, currentState, stepResult.events, seatId, content)
+      const formattableEvents = stepResult.events.filter(e => formatEventLine(e.payload) !== null);
+      const actorProjected = formattableEvents.length
+        ? projectEvents(before, currentState, formattableEvents, seatId, content)
+        : [];
+      const visibleToActor = actorProjected
         .map(e => formatEventLine(e.payload))
         .filter((line): line is string => Boolean(line));
 
@@ -2216,7 +2229,7 @@ export async function submitSeatActionBatch(
         events: visibleToActor,
       });
 
-      pushProjectedSeatEvents(logs, meta, before, currentState, stepResult.events, content);
+      pushProjectedSeatEvents(logs, meta, before, currentState, formattableEvents, content, { seatId, projected: actorProjected });
       logs.milestones.push(...extractMilestones(before.round, stepResult.events));
 
       const roundEnded = stepResult.events.some(e => e.payload.type === 'RoundEnded');
@@ -2487,8 +2500,10 @@ export async function waitForTurn(
       waitedMs: Date.now() - started,
     };
     if (options.includeState && event !== 'eliminated') {
-      const { packet } = await getSeatState(dir, seatId, { token: options.token, compact: options.compact });
-      result.state = packet;
+      const save = await readStoredSave(dir);
+      const content = contentFor(save.state.setup);
+      const view = observe(save.state, seatId, content);
+      result.state = await buildSeatPacketForView(dir, view, meta, content, { compact: options.compact });
     }
     return result;
   };
