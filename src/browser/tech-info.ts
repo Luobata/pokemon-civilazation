@@ -14,6 +14,8 @@ import { SPECIES_NAMES } from '../content/species.ts';
 import { IMPROVEMENTS, IMPROVEMENT_IDS_V23 } from '../content/improvements.ts';
 import { EMBARK_TECHS } from '../content/terrain.ts';
 import { RECRUIT_SLOTS } from '../content/recruit-slots.ts';
+import { isGameplayVersion } from '../content/eras.ts';
+import { isV30, pace30Tuning } from '../content/pace-v30.ts';
 import { ERA_SIEGE_TECH_MULTIPLIER, ERA_TECH_RECRUITS } from '../core/role-tactics.ts';
 
 export const TECH_EFFECTS: Record<LegacyTechId, string> = {
@@ -46,15 +48,19 @@ export const TREE_TECH_EFFECTS: Record<TreeTechId, string> & Partial<Record<Lega
   masterBallTheory: '捕捉成功率 +15；精灵球、超级球每个便宜 10 金',
   dragonLore: '', championLeague: `计分再 ×${TREE_RULES.championScorePermille / 1000}（与联盟规章叠乘）`,
 };
-const effectText = (id: TechId, tree: boolean): string => (tree ? TREE_TECH_EFFECTS[id as TreeTechId] : undefined) ?? TECH_EFFECTS[id as LegacyTechId] ?? '';
+const effectText = (id: TechId, tree: boolean, content?: Content, gameplayVersion?: number): string => {
+  if (id === 'leagueRules' && isGameplayVersion(gameplayVersion) && isV30(gameplayVersion)) {
+    return `计分 ×${pace30Tuning(content).world.leagueScoreMultiplier / 1000}；停战后冷却从 10 轮缩短到 5 轮`;
+  }
+  return (tree ? TREE_TECH_EFFECTS[id as TreeTechId] : undefined) ?? TECH_EFFECTS[id as LegacyTechId] ?? '';
+};
 
 /** `ref` names the unlocked thing (building, district, improvement or species id, or the HM's unit class) for icons. */
 export type TechUnlock = { kind: 'effect' | 'building' | 'district' | 'recruit' | 'class' | 'improvement'; text: string; ref?: string; boost?: true };
-export function techUnlocks(id: TechId, content?: Content, _gameplayVersion?: number): TechUnlock[] {
-  void _gameplayVersion;
+export function techUnlocks(id: TechId, content?: Content, gameplayVersion?: number): TechUnlock[] {
   const hm = (Object.entries(classHms()) as [UnitClass, { hm: string; techId: TechId }][]).find(([, item]) => item.techId === id);
   const recruit = (content?.roster?.techRecruits ?? ERA_TECH_RECRUITS)[id];
-  const effect = effectText(id, true);
+  const effect = effectText(id, true, content, gameplayVersion);
   return [
     ...(effect ? [{ kind: 'effect' as const, text: effect }] : []),
     ...Object.entries(content?.buildings ?? BUILDINGS).filter(([, building]) => building.requiredTech === id).map(([ref, building]) => ({ kind: 'building' as const, text: `建筑「${building.name}」`, ref })),

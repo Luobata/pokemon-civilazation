@@ -1,3 +1,4 @@
+import type { StoneId } from '../content/world-systems.ts';
 import { leaderUnitFor, stoneEvolutionsFor } from '../content/roster.ts';
 import { FAITH_RULES, LEGENDS, LEGEND_IDS, TENETS, TENET_IDS } from '../content/faith-legends.ts';
 import type { LegendId, TenetId } from '../content/faith-legends.ts';
@@ -45,6 +46,7 @@ import { openLineupPicker } from './lineup-picker.ts';
 import { leagueRosterMarkup, trainerChip, trainerDisplayName, viewLeagueRoster, viewLeagueTrainer, viewNemesis } from './trainer-card.ts';
 import type { PickerKind } from './lineup-picker.ts';
 import { civFlag, civName } from './civ-names.ts';
+import { stoneAlternativeEvaluations } from './evolution-panel.ts';
 
 const escape = (value: unknown) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 function spreadReasonLabel(reason: string | null, cost: number, hostile: boolean): string | undefined {
@@ -104,7 +106,10 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
     + world.resources.map(site => `<p class="world-row">${resourceIcon(site.definitionId, 24)}<span class="world-row-name">${escape(resourceName(site.definitionId))} <small>(${site.position.q},${site.position.r})</small></span>${statChip('check', site.remaining, '剩余')}</p>`
       + (unit ? button('采集', { type: 'HarvestResource', unitId: unit.id, tileIndex: site.tileIndex }, Boolean(unit.actionLeft) && site.remaining > 0 && hexDistance(unit.position, site.position, view.map) === 0) : '')).join('')
     + `<p class="world-stats">进化石：${Object.entries(world.player?.stoneInventory ?? {}).map(([id, count]) => `<span class="icon-stat" role="img" aria-label="${escape(resourceName(id))} ${count}" title="${escape(resourceName(id))} ${count}">${resourceIcon(id, 18)}<b aria-hidden="true">${count}</b></span>`).join('') || '无'}</p>`
-    + (unit?.kind === 'pokemon' ? stoneEvolutionsFor(CONTENT).filter(path => path.fromSpeciesId === unit.speciesId).map(path => button(`进化成${CONTENT.species[path.intoSpeciesId].name} · ${resourceName(path.stoneId)}`, { type: 'UseEvolutionStone', unitId: unit.id, intoSpeciesId: path.intoSpeciesId, stoneId: path.stoneId }, Boolean(unit.actionLeft) && (world.player?.stoneInventory[path.stoneId] ?? 0) > 0 && unit.xp >= path.requiredXp)).join('') : ''));
+    + (unit?.kind === 'pokemon' ? [
+      ...stoneEvolutionsFor(CONTENT).filter(path => path.fromSpeciesId === unit.speciesId).map(path => button(`进化成${CONTENT.species[path.intoSpeciesId].name} · ${resourceName(path.stoneId)}`, { type: 'UseEvolutionStone', unitId: unit.id, intoSpeciesId: path.intoSpeciesId, stoneId: path.stoneId }, Boolean(unit.actionLeft) && (world.player?.stoneInventory[path.stoneId] ?? 0) > 0 && unit.xp >= path.requiredXp)),
+      ...stoneAlternativeEvaluations(view, unit, CONTENT).filter(alt => !alt.naturalConditionMet).map(alt => button(`进化成${CONTENT.species[alt.speciesId].name} · ${alt.stoneName}`, { type: 'Evolve', unitId: unit.id, intoSpeciesId: alt.speciesId, stoneId: alt.stoneId as StoneId }, alt.ready, alt.ready ? alt.note : alt.missing.join('；'))),
+    ].join('') : ''));
   const rare = exp.rareBerries;
   if (rare) {
     const partners = exp.civilization.relations.filter(relation => relation.tradeSinceRound !== null && !relation.targetEliminated);

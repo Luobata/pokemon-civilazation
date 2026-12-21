@@ -3,7 +3,7 @@ import { bankruptAttackPermille, cityCounterBreakdown, cityFactors, cityStrength
 import { affinityPermille, candyGold, classCounterPermille } from './unit-classes.ts';
 import { stoneEvolutionsFor } from '../content/roster.ts';
 import { isV30 } from '../content/eras.ts';
-import { evolutionBlocker, evolutionOptions, playerGeneration, tileBiome } from './roster.ts';
+import { evolutionBlocker, evolutionOptions, playerGeneration, stoneAlternativeMatches, tileBiome } from './roster.ts';
 import { eliminateCivilization } from './victory.ts';
 import { leaderAttackMultiplier, leaderCaptureBonus, evolutionGold, mistyWaterMultiplier } from './leader-systems.ts';
 import { leaderEffects } from '../content/leaders.ts';
@@ -50,10 +50,17 @@ export function validateCombatAction(state: GameState, actor: number, action: Co
   if (action.type === 'Evolve') {
     if (stoneEvolutionsFor(content).some(path => path.fromSpeciesId === unit.speciesId && path.intoSpeciesId === action.intoSpeciesId)) return 'evolution-unavailable';
     const evolution = evolutionOptions(content, unit.speciesId).find(option => option.speciesId === action.intoSpeciesId);
-    if (evolution && evolutionBlocker(content, evolution, { generation: playerGeneration(player, state.setup.eraProgression), round: state.round, biome: tileBiome(state, unit.position) })) return 'evolution-unavailable';
+    if (!evolution) return 'evolution-unavailable';
+    const usesStone = action.stoneId !== undefined;
+    if (usesStone) {
+      const world = state.expansion?.world;
+      if (!world || !stoneAlternativeMatches(evolution, action.stoneId!, state.setup.gameplayVersion)) return 'evolution-unavailable';
+      if ((world.players[actor]?.stoneInventory[action.stoneId!] ?? 0) < 1) return 'evolution-unavailable';
+    }
+    if (evolutionBlocker(content, evolution, { generation: playerGeneration(player, state.setup.eraProgression), round: state.round, biome: tileBiome(state, unit.position) }, { skipConditionWithStone: usesStone })) return 'evolution-unavailable';
     // v19 Rare Candy: a stage-1 Pokémon short of XP may evolve for extra gold from generation 2.
-    const candy = evolution && unit.xp < evolution.xp ? candyGold(state, player, state.setup.eraProgression, definition.stage, evolutionGold(player, evolution.gold)) : null;
-    return evolution && (unit.xp >= evolution.xp ? player.gold >= evolutionGold(player, evolution.gold) : candy !== null && player.gold >= candy)
+    const candy = unit.xp < evolution.xp ? candyGold(state, player, state.setup.eraProgression, definition.stage, evolutionGold(player, evolution.gold)) : null;
+    return (unit.xp >= evolution.xp ? player.gold >= evolutionGold(player, evolution.gold) : candy !== null && player.gold >= candy)
       && (!evolution.requiresTraining || hasTech(state, actor, 'training')) ? null : 'evolution-unavailable';
   }
   const target = action.type === 'Capture' ? state.units[action.targetUnitId]
@@ -249,6 +256,7 @@ export function applyCombatAction(state: GameState, actor: number, action: Comba
     const before = content.species[unit.speciesId], after = content.species[action.intoSpeciesId];
     const option = evolutionOptions(content, unit.speciesId).find(item => item.speciesId === action.intoSpeciesId)!;
     player.gold -= unit.xp < option.xp ? candyGold(state, player, state.setup.eraProgression, before.stage, evolutionGold(player, option.gold))! : evolutionGold(player, option.gold);
+    if (action.stoneId !== undefined) state.expansion!.world.players[actor].stoneInventory[action.stoneId]--;
     unit.hp = Math.max(1, Math.floor(unit.hp * after.maxHp / before.maxHp));
     unit.speciesId = action.intoSpeciesId; unit.xp = 0; registerSpecies(player, unit);
     return [{ type: 'Evolved', playerId: actor, unitId: unit.id, speciesId: unit.speciesId }];

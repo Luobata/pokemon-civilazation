@@ -1,3 +1,5 @@
+import { isV30 } from '../content/eras.ts';
+import type { GameplayVersionSource } from '../content/eras.ts';
 import { doctrineEffects } from './leader-doctrines.ts';
 import { promotionMovement } from './promotions.ts';
 import { inZoc, usesTactics, zocTiles } from './tactics.ts';
@@ -8,7 +10,7 @@ import type { BiomeId } from '../content/rules.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from './hex.ts';
 import type { Hex } from './hex.ts';
 import type { MapUnit, PlayerView, GameState } from './model.ts';
-import { featureMoveExtra, isDeep, isLandmarkTile, isPeak, riverCrossingExtra } from './terrain.ts';
+import { featureMoveExtra, isDeep, isLake, isLandmarkTile, isPeak, riverCrossingExtra } from './terrain.ts';
 import { moveTerrain, roadStepTier, terrainStepCost } from './roads.ts';
 import type { MoveTerrain } from './roads.ts';
 import type { FeatureMap } from './terrain.ts';
@@ -63,9 +65,33 @@ export const canEnterTile = (unit: UnitIdentity, map: FeatureMap, index: number,
   map.tiles[index] !== null && canEnter(unit, map.tiles[index]!, content, { map, index, ...(access ? { access } : {}), ...(harbor ? { harbor } : {}) });
 /** Gameplay v25 rule fixes (docs/design/balance/gate-v24-ai.md, "needs a rule change"). */
 export const usesDeploymentRulesV25 = (_source?: { setup?: { gameplayVersion?: number }; gameplayVersion?: number }) => { void _source; return true; };
-/** v25 fix 1: whether a unit trained in a city at `position` could ever be placed (some neighbouring tile accepts it, occupancy aside). */
-export function deploymentTileExists(map: FeatureMap, position: Hex, identity: UnitIdentity, content: Content): boolean {
-  return neighbors(position, map).some(hex => { const index = hexToIndex(hex, map); return index !== null && canEnterTile(identity, map, index, content); });
+/** v30 (§2.8): open ocean tile (ocean biome that is not a lake). */
+export const isOpenWaterTile = (map: FeatureMap, index: number): boolean =>
+  map.tiles[index] === 'ocean' && !isLake(map, index);
+/** Whether `identity` may deploy onto `index` beside a city (v30: naval Pokémon require non-lake ocean). */
+export function canDeployUnitOnTile(identity: UnitIdentity, map: FeatureMap, index: number, content: Content, v30 = false): boolean {
+  if (!canEnterTile(identity, map, index, content)) return false;
+  if (v30 && identity.kind === 'pokemon' && content.species[identity.speciesId].role === 'naval') {
+    return isOpenWaterTile(map, index);
+  }
+  return true;
+}
+/** v25 fix 1 / v30 (§2.8): whether a unit trained in a city at `position` could ever be placed (some neighbouring tile accepts it, occupancy aside). */
+export function deploymentTileExists(map: FeatureMap, position: Hex, identity: UnitIdentity, content: Content, source?: GameplayVersionSource): boolean {
+  const v30 = isV30(source);
+  return neighbors(position, map).some(hex => { const index = hexToIndex(hex, map); return index !== null && canDeployUnitOnTile(identity, map, index, content, v30); });
+}
+/** Player-facing reason a city at `position` cannot train/deploy `identity` (null when legal). */
+export function deploymentBlocker(map: FeatureMap, position: Hex, identity: UnitIdentity, content: Content, source?: GameplayVersionSource): string | null {
+  if (deploymentTileExists(map, position, identity, content, source)) return null;
+  if (isV30(source) && identity.kind === 'pokemon' && content.species[identity.speciesId].role === 'naval') {
+    const hasLake = neighbors(position, map).some(hex => {
+      const index = hexToIndex(hex, map);
+      return index !== null && map.tiles[index] === 'ocean' && isLake(map, index);
+    });
+    return hasLake ? '仅邻接湖泊，无法训练海军（需要邻接非湖泊海域）' : '需要邻接海域才能训练海军';
+  }
+  return '城市周围没有该单位可出场的地块';
 }
 /** v25 fix 2: an ownerless Pokémon that does not wander strikes every unit next to it at the end of the round. */
 export function besideStrikingWild(units: readonly { kind: string; ownerId: number | null; position: Hex | null; speciesId?: string }[], hex: Hex,

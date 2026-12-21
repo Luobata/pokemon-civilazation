@@ -6,6 +6,7 @@ import { speciesGeneration } from '../content/roster.ts';
 import type { BiomeId } from '../content/rules.ts';
 import type { EvolutionOption } from '../content/species.ts';
 import type { Content, SpeciesId } from '../content/units.ts';
+import type { StoneId } from '../content/world-systems.ts';
 import { generationOf } from './state-queries.ts';
 import { hexDistance, hexToIndex, indexToHex } from './hex.ts';
 import type { GameState } from './model.ts';
@@ -25,11 +26,26 @@ export function evolutionOptions(content: Content, speciesId: SpeciesId): Evolut
   if (!species?.evolution) return [];
   return [{ ...species.evolution, ...species.evolutionCondition }, ...(species.branches ?? [])];
 }
+/** Active stone alternative for `option` at `gameplayVersion`, or null when none applies. */
+export function activeStoneAlternative(option: EvolutionOption, gameplayVersion?: number): StoneId | null {
+  const alt = option.stoneAlternative;
+  return alt && (gameplayVersion ?? 0) >= alt.since ? alt.stoneId : null;
+}
+/** True when `option` allows skipping its day/night or biome condition with `stoneId` at `gameplayVersion`. */
+export function stoneAlternativeMatches(option: EvolutionOption, stoneId: StoneId, gameplayVersion?: number): boolean {
+  return activeStoneAlternative(option, gameplayVersion) === stoneId;
+}
 export type EvolutionContext = { generation: number; round: number; biome: BiomeId | null };
 /** Why an option is unavailable right now (null = conditions met); XP, gold and tech are checked by the caller. */
-export function evolutionBlocker(content: Content, option: EvolutionOption, context: EvolutionContext): 'generation' | 'day' | 'night' | 'biome' | null {
+export function evolutionBlocker(
+  content: Content,
+  option: EvolutionOption,
+  context: EvolutionContext,
+  options?: { skipConditionWithStone?: boolean },
+): 'generation' | 'day' | 'night' | 'biome' | null {
   if (!content.roster) return null;
   if (Math.max(option.minGeneration ?? 1, speciesGeneration(content, option.speciesId)) > context.generation) return 'generation';
+  if (options?.skipConditionWithStone) return null;
   if (option.time === 'day' && isNight(context.round)) return 'day';
   if (option.time === 'night' && !isNight(context.round)) return 'night';
   if (option.biome && option.biome !== context.biome) return 'biome';

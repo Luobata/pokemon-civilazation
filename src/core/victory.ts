@@ -1,9 +1,9 @@
 import { clonePlain } from './clone.ts';
-import { isV30 } from '../content/pace-v30.ts';
 import { contentFor } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import type { CombatEvent, DiplomacyEvent, EventPayload, GameState, Score, GameOutcome } from './model.ts';
 import { TREE_RULES } from '../content/tech-tree.ts';
+import { isV30, pace30Tuning } from '../content/pace-v30.ts';
 import { onTechTree, treeGateOpen } from './tech-tree.ts';
 
 export function scorePlayer(state: GameState, playerId: number, content: Content = contentFor(state.setup)): Score {
@@ -14,7 +14,8 @@ export function scorePlayer(state: GameState, playerId: number, content: Content
     species: player.registeredSpeciesIds.length, techs: player.research.unlockedIds.length, knockdowns: player.knockdownCount, total: 0 };
   const weights = content.balance.score;
   const base = score.cities * weights.cities + score.population * weights.population + score.species * weights.species + score.techs * weights.techs + score.knockdowns * weights.knockdowns;
-  score.total = Math.floor(base * (player.research.unlockedIds.includes('leagueRules') ? content.balance.effects.leagueScoreMultiplier : 1000) / 1000);
+  const leagueMultiplier = isV30(state) ? pace30Tuning(content).world.leagueScoreMultiplier : content.balance.effects.leagueScoreMultiplier;
+  score.total = Math.floor(base * (player.research.unlockedIds.includes('leagueRules') ? leagueMultiplier : 1000) / 1000);
   // v22 冠军联盟: a further multiplier on top.
   if (onTechTree(player) && treeGateOpen(player, 'championScore')) score.total = Math.floor(score.total * TREE_RULES.championScorePermille / 1000);
   return score;

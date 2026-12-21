@@ -16,6 +16,7 @@ import type { TurnStep } from './turn-button.ts';
 import { legendCompletionMarkup, legendScreenMarkup } from './legend-panel.ts';
 import type { LegendWonderId } from '../content/legend-wonders.ts';
 import type { SpeciesId } from '../content/species.ts';
+import type { StoneId } from '../content/world-systems.ts';
 import { ESSENCE_IDS, ESSENCES } from '../content/essences.ts';
 import { TYPE_NAMES } from '../content/type-names.ts';
 import { bindEraPanel, renderEraPanel } from './era-panel.ts';
@@ -692,8 +693,8 @@ function renderLegends(view: PlayerView) {
     });
   }
 }
-function evolveSelected(intoSpeciesId?: SpeciesId) {
-  const action = buildEvolveAction(currentView(), ui.selected, intoSpeciesId);
+function evolveSelected(intoSpeciesId?: SpeciesId, stoneId?: StoneId) {
+  const action = buildEvolveAction(currentView(), ui.selected, intoSpeciesId, stoneId);
   if (action) issue(action);
 }
 

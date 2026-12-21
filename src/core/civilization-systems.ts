@@ -155,7 +155,14 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
     summonedPhantomIds: [], activePhantoms: [], hallOfFame: [], phantomNameLedger: {},
   };
   const ownedUnits = Object.values(state.units).filter(unit => unit.ownerId === playerId).sort((a, b) => a.id - b.id);
+  const exploredTileIds = new Set(state.knowledge[playerId]?.exploredTileIds ?? []);
   const visibleSanctuaries = civilizationState.sanctuaries.filter(site => visible(site.position));
+  const knownSanctuaries = isV30(state)
+    ? civilizationState.sanctuaries.filter(site => {
+      const idx = hexToIndex(site.position, state.map);
+      return idx !== null && (visibleTileIds.has(idx) || exploredTileIds.has(idx));
+    })
+    : visibleSanctuaries;
   const cap = offeringCap(state, playerId);
   const underCap = isUnderOfferingCap(civilizationState.players[playerId]?.offeringPoints ?? 0, cap);
   return {
@@ -163,8 +170,17 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
     playerId,
     round: state.round,
     victory: clone(civilizationState.victory),
-    sanctuaries: clone(visibleSanctuaries.map(site => ({ ...sanctuaryView(site),
-      ...(site.challengeRoundByPlayer[playerId] !== undefined ? { lastChallengeRound: site.challengeRoundByPlayer[playerId] } : {}) }))),
+    sanctuaries: clone(knownSanctuaries.map(site => {
+      const base = sanctuaryView(site);
+      if (!visible(site.position)) {
+        // v30 (§2.8): explored-but-fogged sanctuaries expose static site fields only; never leak live status through fog.
+        return { ...base, ownerId: null, guardianDefeated: false };
+      }
+      return {
+        ...base,
+        ...(site.challengeRoundByPlayer[playerId] !== undefined ? { lastChallengeRound: site.challengeRoundByPlayer[playerId] } : {}),
+      };
+    })),
     tabletOwners: clone(Object.fromEntries(visibleSanctuaries
       .filter(site => tabletClaimed(civilizationState, site.tabletId))
       .map(site => [site.tabletId, civilizationState.tabletOwners[site.tabletId]]))),

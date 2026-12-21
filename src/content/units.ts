@@ -86,6 +86,7 @@ function toOption(evolution: RosterEvolution): EvolutionOption | null {
     speciesId: evolution.speciesId as SpeciesId, xp: evolution.xp, gold: evolution.gold, requiresTraining: evolution.requiresTraining,
     ...(evolution.minGeneration ? { minGeneration: evolution.minGeneration } : {}),
     ...(condition === 'day' || condition === 'night' ? { time: condition } : condition && 'biome' in condition ? { biome: condition.biome } : {}),
+    ...(evolution.stoneAlternative ? { stoneAlternative: evolution.stoneAlternative } : {}),
   };
 }
 

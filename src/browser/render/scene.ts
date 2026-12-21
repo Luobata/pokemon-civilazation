@@ -1,7 +1,7 @@
 // Scene building: decides WHAT the map shows, from the PlayerView and UI state only.
 // Pure (no DOM, no canvas), so fog and selection rules can be unit-tested in Node.
 // Positions are tile indices plus world coordinates; the camera is applied by the renderer.
-import { eraState } from '../../content/eras.ts';
+import { eraState, isV30 } from '../../content/eras.ts';
 import type { DoctrinePhase } from '../../content/eras.ts';
 import { GOVERNOR_IDS, GOVERNORS } from '../../content/governors.ts';
 import type { DisasterKind, StormKind } from '../../core/disasters.ts';
@@ -259,7 +259,7 @@ export function buildScene(input: MapRenderInput): MapScene {
       fallback: '劲', crown: false, ring: '#D3655C', luxury: false, dim: true });
     for (const site of expansion.civilization.sanctuaries) {
       const index = indexOf(site.position);
-      if (index !== null && visible.has(index)) badges.push({ kind: 'icon', index, icon: site.guardianDefeated ? 'tablet' : 'sanctuary', ring: '#B58AD6', luxury: false, dim: false });
+      if (index !== null && (isV30(view) || visible.has(index))) badges.push({ kind: 'icon', index, icon: site.guardianDefeated ? 'tablet' : 'sanctuary', ring: '#B58AD6', luxury: false, dim: !visible.has(index) });
     }
   }
 

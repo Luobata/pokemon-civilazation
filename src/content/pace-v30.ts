@@ -63,11 +63,14 @@ export type WorldV30Tuning = {
   deficitGraceRounds: number;
   /** W3 (§2.5 E1): maximum units disbanded per round once past the grace buffer. */
   deficitMaxDisbandPerRound: number;
+  /** W4 (§2.3): leagueRules score multiplier permille (1080 = ×1.08; v27–v29 stay 1200 in balance.ts). */
+  leagueScoreMultiplier: number;
 };
 export const WORLD_V30_TUNING: WorldV30Tuning = {
   bankruptAttackPermille: 850,
   deficitGraceRounds: 1,
   deficitMaxDisbandPerRound: 1,
+  leagueScoreMultiplier: 1080,
 };
 
 // ---------- Diplomacy section (W6) ----------

@@ -91,7 +91,7 @@ describe('W2a: v30 skeleton', () => {
     expect(() => createGame({ ...setup30, disasters: 'low' })).toThrow();
   });
 
-  test('pace-v30 exposes faith/league/world/diplomacy sections with W2 faith, W3 league/world, and W6 diplomacy populated', () => {
+  test('pace-v30 exposes faith/league/world/diplomacy sections with W2 faith, W3 league/world, W4 world, and W6 diplomacy populated', () => {
     expect(Object.keys(PACE30_TUNING).sort()).toEqual(['diplomacy', 'faith', 'league', 'world']);
     expect(PACE30_TUNING).toEqual({
       faith: FAITH_V30_TUNING,
@@ -101,7 +101,12 @@ describe('W2a: v30 skeleton', () => {
     });
     expect(PACE30_TUNING.faith.offeringCapBase).toBe(60);
     expect(PACE30_TUNING.league).toEqual({ npcTeamSizePermille: { 4: 850, 5: 920, 6: 1000 }, exhibition: true });
-    expect(PACE30_TUNING.world).toEqual({ bankruptAttackPermille: 850, deficitGraceRounds: 1, deficitMaxDisbandPerRound: 1 });
+    expect(PACE30_TUNING.world).toEqual({
+      bankruptAttackPermille: 850,
+      deficitGraceRounds: 1,
+      deficitMaxDisbandPerRound: 1,
+      leagueScoreMultiplier: 1080,
+    });
     expect(PACE30_TUNING.diplomacy.reparationsMinGold).toBe(10);
     expect(PACE30_TUNING.diplomacy.reparationsMaxGold).toBe(300);
     expect(pace30Tuning()).toBe(PACE30_TUNING);
@@ -154,7 +159,7 @@ describe('W2a: v30 skeleton', () => {
     expect(next.outcome).toMatchObject({ kind: 'faith', winners: [0] });
   });
 
-  test('v30 completes a full AI match with zero defects alongside v29', () => {
+  test('v30 completes a full AI match cleanly with zero defects alongside v29', () => {
     const run = (gameplayVersion: 29 | 30) => simulateLeaderCase({
       id: `v${gameplayVersion}-parity`,
       seed: 31,
@@ -178,9 +183,11 @@ describe('W2a: v30 skeleton', () => {
     const res29 = run(29);
     const res30 = run(30);
     expect(res29.status).toBe('completed');
+    expect(res29.exception).toBeNull();
     expect(res29.rejections.defect).toBe(0);
     expect(res30.status).toBe('completed');
-    expect(res30.rejections.defect).toBe(0);
     expect(res30.exception).toBeNull();
+    expect(res30.rejections.defect).toBe(0);
+    expect(res30.outcomeKind).not.toBeNull();
   }, 120_000);
 });

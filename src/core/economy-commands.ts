@@ -1,3 +1,4 @@
+import { isV30 } from '../content/eras.ts';
 import { clonePlain } from './clone.ts';
 import { workableFeature } from './terrain.ts';
 import { gymBlocksCity } from './gym-circuit.ts';
@@ -14,12 +15,26 @@ import { trainableSpeciesIds } from './role-tactics.ts';
 import { isMapUnit } from './model.ts';
 import { deploymentTileExists } from './movement.ts';
 import { GAME_CONTENT, contentFor, techOf } from '../content/units.ts';
-import { isV30 } from '../content/eras.ts';
 import type { Content } from '../content/units.ts';
 import type { TechId } from '../content/economy.ts';
 import { hexDistance, hexToIndex } from './hex.ts';
 import { assignNewWorkers, cleanWork, createCity, workCandidates } from './city.ts';
-import type { EconomyAction, EconomyEvent, GameState, PlayerState, StepResult } from './model.ts';
+import type { EconomyAction, EconomyEvent, GameState, PlayerState, PlayerView, StepResult } from './model.ts';
+
+/** v30 (§2.8): active nests and sanctuaries block founding a city on their tile. */
+export function siteBlocksCity(state: Pick<GameState, 'setup' | 'map' | 'expansion'>, tileIndex: number): 'nest' | 'sanctuary' | null {
+  if (!isV30(state) || !state.expansion) return null;
+  if (Object.values(state.expansion.world.nests).some(nest => nest.hp > 0 && nest.tileIndex === tileIndex)) return 'nest';
+  if (state.expansion.civilization.sanctuaries.some(site => hexToIndex(site.position, state.map) === tileIndex)) return 'sanctuary';
+  return null;
+}
+/** View-side twin of `siteBlocksCity` (reads only visible nests and explored sanctuaries from the player's view). */
+export function viewSiteBlocksCity(view: Pick<PlayerView, 'gameplayVersion' | 'map' | 'expansion'>, tileIndex: number): 'nest' | 'sanctuary' | null {
+  if (!isV30(view) || !view.expansion) return null;
+  if (view.expansion.world.nests.some(nest => nest.hp > 0 && nest.tileIndex === tileIndex)) return 'nest';
+  if (view.expansion.civilization.sanctuaries.some(site => hexToIndex(site.position, view.map) === tileIndex)) return 'sanctuary';
+  return null;
+}
 
 type Rejection = Extract<StepResult, { ok: false }>['reason'];
 export function canResearch(player: PlayerState, techId: TechId, content: Content = GAME_CONTENT): boolean {
@@ -32,7 +47,9 @@ export function validateEconomyAction(state: GameState, actor: number, action: E
     const unit = state.units[action.unitId];
     if (!unit || unit.ownerId !== actor || unit.kind !== 'logistics' || unit.role !== 'settler' || !isMapUnit(unit)) return 'unit-unavailable';
     if (!unit.actionLeft) return 'no-action';
-    if (state.map.tiles[hexToIndex(unit.position, state.map)!] === 'ocean' || !workableFeature(state.map, hexToIndex(unit.position, state.map)!) || gymBlocksCity(state, hexToIndex(unit.position, state.map)!)
+    const tileIndex = hexToIndex(unit.position, state.map)!;
+    if (state.map.tiles[tileIndex] === 'ocean' || !workableFeature(state.map, tileIndex) || gymBlocksCity(state, tileIndex)
+      || siteBlocksCity(state, tileIndex) !== null
       || Object.values(state.cities).some(city => hexDistance(city.position, unit.position, state.map) < 4)) return 'invalid-city-site';
     return null;
   }
@@ -87,7 +104,7 @@ export function validateEconomyAction(state: GameState, actor: number, action: E
       if (!trainableSpeciesIds(player, state.setup.gameplayVersion, content, state.setup.eraProgression).includes(item.defId) || !Object.hasOwn(content.units, item.defId)) return 'invalid-production';
       if (content.species[item.defId].role === 'fast' && !player.research.unlockedIds.includes('riding')) return 'invalid-production';
       if (order.orderId === undefined && classTrainingBlocker(state, player, state.setup.eraProgression, stateBadges(state, actor), item.defId, content)) return 'invalid-production';
-      if (order.orderId === undefined && !deploymentTileExists(state.map, city.position, { kind: 'pokemon', speciesId: item.defId }, content)) return 'invalid-production';
+      if (order.orderId === undefined && !deploymentTileExists(state.map, city.position, { kind: 'pokemon', speciesId: item.defId }, content, state)) return 'invalid-production';
     } else if (item.kind !== 'logistics' || (item.defId !== 'settler' && item.defId !== 'trader' && item.defId !== 'builder')) return 'invalid-production';
     else if (item.defId === 'builder' ? !usesBuilders(state) || (item.escortId !== undefined && !player.registeredSpeciesIds.includes(item.escortId)) : false) return 'invalid-production';
     else if (!state.expansion?.cityNetwork ? item.defId !== 'settler' || item.escortId !== undefined

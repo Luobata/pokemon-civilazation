@@ -10,6 +10,7 @@ import type { TypeId } from '../content/species.ts';
 import type { LeaderId } from '../content/leaders.ts';
 import type { BallId, BuildingId, TechId, Yield } from '../content/economy.ts';
 import type { StarterId, SpeciesId, UnitIdentity } from '../content/units.ts';
+import type { StoneId } from '../content/world-systems.ts';
 import type { BiomeId } from '../content/rules.ts';
 import type { Hex, GridSize } from './hex.ts';
 import type { RngState } from './rng.ts';
@@ -174,7 +175,7 @@ export type PlayerView = {
 export type CombatTarget = { kind: 'unit' | 'city'; id: number };
 export type CombatAction = { type: 'Attack'; unitId: number; target: CombatTarget }
   | { type: 'Capture'; unitId: number; targetUnitId: number; ballId: BallId }
-  | { type: 'Evolve'; unitId: number; intoSpeciesId: SpeciesId };
+  | { type: 'Evolve'; unitId: number; intoSpeciesId: SpeciesId; stoneId?: StoneId };
 export type KnockdownCombatant = { id: number; ownerId: number | null; kind: 'pokemon' | 'logistics' | 'city'; typeId: TypeId | null };
 export type KnockdownRecord = { source: KnockdownCombatant; target: KnockdownCombatant; effectiveness: number; counter: boolean };
 export type CombatEvent =

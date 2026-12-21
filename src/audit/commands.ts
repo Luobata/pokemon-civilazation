@@ -2,6 +2,7 @@ import { CITY_PROJECT_IDS } from '../content/pace-v27.ts';
 import { DIPLOMACY_V30_TUNING } from '../content/pace-v30.ts';
 import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
 import { DISTRICTS } from '../content/districts.ts';
+import { STONE_IDS } from '../content/world-systems.ts';
 import { expansionActionType, parseExpansionAction } from '../core/expansion-commands.ts';
 import { GAME_CONTENT } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
@@ -17,7 +18,7 @@ const ACTION_KEYS: Partial<Record<Command['action']['type'], string[]>> = {
   SetResearch: ['type', 'techId'], BuyBall: ['type', 'cityId', 'quantity', 'ballId'],
   AssignWork: ['type', 'cityId', 'workedTileIds', 'lockedTileIds'], SetProductionQueue: ['type', 'cityId', 'orders'],
   Attack: ['type', 'unitId', 'target'], Capture: ['type', 'unitId', 'targetUnitId', 'ballId'],
-  Evolve: ['type', 'unitId', 'intoSpeciesId'], DeclareWar: ['type', 'targetPlayerId'],
+  Evolve: ['type', 'unitId', 'intoSpeciesId', 'stoneId'], DeclareWar: ['type', 'targetPlayerId'],
   MakePeace: ['type', 'targetPlayerId', 'reparations'], RespondPeace: ['type', 'targetPlayerId', 'accept'],
 };
 const pick = (value: RecordValue, keys: string[]) => Object.fromEntries(keys.filter(key => value[key] !== undefined).map(key => [key, value[key]]));
@@ -46,7 +47,8 @@ export function parseAuditAction(value: unknown, content: Content = GAME_CONTENT
     case 'SetProductionQueue': valid = integer(value.cityId) && Array.isArray(value.orders) && value.orders.every(order => production(order, content)); break;
     case 'Attack': valid = integer(value.unitId) && record(value.target) && (value.target.kind === 'unit' || value.target.kind === 'city') && integer(value.target.id); break;
     case 'Capture': valid = integer(value.unitId) && integer(value.targetUnitId) && member(value.ballId, content.balls); break;
-    case 'Evolve': valid = integer(value.unitId) && member(value.intoSpeciesId, content.species); break;
+    case 'Evolve': valid = integer(value.unitId) && member(value.intoSpeciesId, content.species)
+      && (value.stoneId === undefined || (typeof value.stoneId === 'string' && (STONE_IDS as readonly string[]).includes(value.stoneId))); break;
     case 'DeclareWar': valid = integer(value.targetPlayerId); break;
     case 'MakePeace': valid = integer(value.targetPlayerId) && (value.reparations === undefined
       || (record(value.reparations)

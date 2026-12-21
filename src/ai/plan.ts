@@ -14,7 +14,7 @@ import { planWorldAction } from '../core/world-systems.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
 import { planLeaderAction } from '../core/leader-systems.ts';
 import type { Command, MapUnit, PlayerView, ProductionItem } from '../core/model.ts';
-import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
+import { hexDistance, hexToIndex, indexToHex } from '../core/hex.ts';
 import { workRadius } from '../core/city.ts';
 import { sightFrom } from '../core/vision-query.ts';
 import { usesV28 } from '../core/v28.ts';
@@ -66,7 +66,7 @@ import { exhaustAttackBonus } from './encounter-plan.ts';
 import { isExhausted, viewFirstBallUsed } from '../core/wild-encounters.ts';
 import { researchCaptureScore } from './research-plan.ts';
 import { embarkResearchBonus, isBoarding, moverOf, nearestTravel, safeToBoard, travelCloser, travelDistance, walkerTravel } from './travel.ts';
-import { canEnterTile, waterAccess } from '../core/movement.ts';
+import { deploymentTileExists, waterAccess } from '../core/movement.ts';
 import { wanderersFor } from '../content/roster.ts';
 import { featureVision, isEmbarked } from '../core/terrain.ts';
 import type { Goal } from './strategies.ts';
@@ -208,10 +208,16 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   if (leaderAction) return result(leaderAction);
   const worldAction = planWorldAction(view, { base: content, world: WORLD_DEFINITIONS });
   if (worldAction) return result(worldAction);
+  const visible = new Set(view.visibleTileIds);
+  const civView = view.expansion
+    ? (isV30(view)
+      ? { ...view.expansion.civilization, sanctuaries: view.expansion.civilization.sanctuaries.filter(site => visible.has(hexToIndex(site.position, view.map)!)) }
+      : view.expansion.civilization)
+    : null;
   const civPolicy = withPreferredAllies(eraCivilizationPolicy(view), preferredAllies(view));
-  const civilizationAction = view.expansion
-    ? planCivilizationAction(view.expansion.civilization, { ...CIVILIZATION_CONTENT, world: content },
-      view.expansion.greatPeople
+  const civilizationAction = civView
+    ? planCivilizationAction(civView, { ...CIVILIZATION_CONTENT, world: content },
+      view.expansion!.greatPeople
         ? { maximumAllies: civPolicy?.maximumAllies ?? 2, blockedAllianceTargetPlayerIds: civPolicy?.blockedAllianceTargetPlayerIds ?? [], ...(civPolicy?.preferredAllianceTargetPlayerIds ? { preferredAllianceTargetPlayerIds: civPolicy.preferredAllianceTargetPlayerIds } : {}), disablePhantoms: true }
         : civPolicy,
       view.map)
@@ -227,7 +233,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   const combat = units.filter(unit => unit.kind === 'pokemon');
   const cities = [...view.economy.cities].sort((a, b) => a.id - b.id), known = knownCities(view);
   // Send a small team using only currently visible sanctuary information.
-  const sanctuary = view.expansion?.civilization.sanctuaries
+  const sanctuary = civView?.sanctuaries
     .filter(site => site.ownerId === null || (site.ownerId === actorId && !site.guardianDefeated))
     .sort((a, b) => Number(a.ownerId !== null) - Number(b.ownerId !== null)
       || Math.min(...combat.map(unit => hexDistance(unit.position, a.position, view.map)))
@@ -358,8 +364,8 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
         const species = content.species[id];
         if (species.role === 'fast' && !player.research.unlockedIds.includes('riding')) continue;
         if (classTrainingBlocker(view, player, view.eraProgression, badges, id, content)) continue;
-        // v24 AI: never a species with no tile next to the city it could be placed on (a water species inland would block the queue forever).
-        if (v24Ai && !neighbors(city.position, view.map).some(hex => { const tile = hexToIndex(hex, view.map); return tile !== null && canEnterTile({ kind: 'pokemon', speciesId: id }, view.map, tile, content); })) continue;
+        // v24 AI / v30 naval: never a species with no legal deployment tile next to the city (inland or lake-only for naval).
+        if (v24Ai && !deploymentTileExists(view.map, city.position, { kind: 'pokemon', speciesId: id }, content, view)) continue;
         queue({ kind: 'pokemon', defId: id }, 'military', species.attack + species.defense - species.trainCost
           + (preparingSiege && species.role === 'siege' && strategy.siegeTrainingBonus !== null ? ai[strategy.siegeTrainingBonus] : 0)
           + roleTrainingBonus(view, id, content, preparingSiege) + typeCounterBonus(view, id, content) + classTrainingBonus(view, id, content) + rivalTrainingBonus(view, id, content) + nemesisTrainingBonus(view, id, content), i);
@@ -373,7 +379,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     && player.ballInventory.pokeBall + player.ballInventory.greatBall === 0 && player.research.unlockedIds.includes('domestication') && player.gold >= content.balls.pokeBall.goldCost) {
     add({ type: 'BuyBall', cityId: cities[0].id, ballId: 'pokeBall', quantity: 1 }, 'capture', 20, cities[0].id);
   }
-  const visible = new Set(view.visibleTileIds), explored = new Set(view.knowledge.exploredTileIds);
+  const explored = new Set(view.knowledge.exploredTileIds);
   // v24: the polar sea rows hold nothing to find; exploring them only strands units on the ice.
   const polarRow = (tile: number) => view.map.features !== undefined && (Math.floor(tile / view.map.width) < 2 || Math.floor(tile / view.map.width) >= view.map.height - 2);
   const atWar = view.diplomacy.some(pair => pair.status === 'war' && (pair.a === actorId || pair.b === actorId));

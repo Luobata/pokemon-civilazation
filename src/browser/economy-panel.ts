@@ -25,6 +25,7 @@ import { TREE_GATES } from '../content/tech-tree.ts';
 import { treeGateOpen } from '../core/tech-tree.ts';
 import type { BallId, BuildingId } from '../content/economy.ts';
 import { growthThreshold, maxCityHp, productionCost } from '../core/city.ts';
+import { deploymentBlocker, deploymentTileExists } from '../core/movement.ts';
 import { cityDistrictDetails } from '../core/districts.ts';
 import type { Command, PlayerView, ProductionItem, ProductionOrder } from '../core/model.ts';
 import { BIOME_DISPLAY } from './canvas.ts';
@@ -120,15 +121,23 @@ function networkMarkup(view: PlayerView, cityId: number): string {
     ? `<ul>${bonuses.map(bonus => `<li>${escapeHtml(formatCityIdsInText(view, bonus.label))}<b>${Object.entries(bonus.yield).map(([key, value]) => `${YIELD_LABEL[key as keyof typeof YIELD_LABEL]} +${value}`).join('、')}</b></li>`).join('')}</ul>`
     : `<p class="unit-note">还没有来自其他城市的加成。${CITY_NETWORK_RULES.regionRadius} 格内的己方发电厂、花园会辐射过来；建属性道馆成为属性城市，同属性或互补属性的城市互相加成；用商队开通商路。</p>`}</section>`;
 }
-/** v19: registered species the city may not train yet, grouped by class, with what each still needs. */
-function lockedSpeciesMarkup(view: PlayerView, content: Content): string {
+/** v19 / v30: registered species the city may not train yet, grouped by class, with what each still needs. */
+function lockedSpeciesMarkup(view: PlayerView, content: Content, city: PlayerView['economy']['cities'][number]): string {
   if (!usesUnitClasses(view)) return '';
   const player = view.economy.player, badges = viewBadges(view);
   const locked = trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression)
-    .flatMap(id => { const blocker = classTrainingBlocker(view, player, view.eraProgression, badges, id, content); return blocker ? [{ id, blocker }] : []; });
+    .flatMap(id => {
+      const blocker = classTrainingBlocker(view, player, view.eraProgression, badges, id, content);
+      if (blocker) return [{ id, text: blocker.text }];
+      if (isV30(view)) {
+        const deployReason = deploymentBlocker(view.map, city.position, { kind: 'pokemon', speciesId: id }, content, view);
+        if (deployReason) return [{ id, text: deployReason }];
+      }
+      return [];
+    });
   if (!locked.length) return '';
   return `<details class="locked-species" id="locked-species"><summary>暂不能训练 ${locked.length} 种</summary><ul>${CLASS_IDS.flatMap(role => locked.filter(item => content.species[item.id].role === role)
-    .map(item => `<li><b>【${CLASS_NAMES[role]}】${content.species[item.id].name}</b><small>${item.blocker.text}</small></li>`)).join('')}</ul></details>`;
+    .map(item => `<li><b>【${CLASS_NAMES[role]}】${content.species[item.id].name}</b><small>${item.text}</small></li>`)).join('')}</ul></details>`;
 }
 /** v17: escort / carrier choice for settlers and traders (registered species; the type decides the new city's head start). */
 function escortSelectMarkup(view: PlayerView, content: Content): string {
@@ -289,7 +298,8 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
         && (!def.requiredTech || player.research.unlockedIds.includes(def.requiredTech));
     }).map(defId => ({ kind: 'building' as const, defId })),
     ...trainableSpeciesIds(player, view.gameplayVersion, contentForView(view), view.eraProgression)
-      .filter(defId => !classTrainingBlocker(view, player, view.eraProgression, viewBadges(view), defId, contentForView(view)))
+      .filter(defId => !classTrainingBlocker(view, player, view.eraProgression, viewBadges(view), defId, contentForView(view))
+        && (!isV30(view) || deploymentTileExists(view.map, city.position, { kind: 'pokemon', speciesId: defId }, CONTENT, view)))
       .sort((a, b) => CLASS_IDS.indexOf(CONTENT.species[a].role) - CLASS_IDS.indexOf(CONTENT.species[b].role) || (a < b ? -1 : 1))
       .map(defId => ({ kind: 'pokemon' as const, defId })),
     { kind: 'logistics', defId: 'settler' },
@@ -381,7 +391,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
       <div class="production-tabs" role="group" aria-label="生产类别">${(Object.keys(productionLabels) as ProductionItem['kind'][]).filter(kind => (kind !== 'district' || view.expansion?.districts) && (kind !== 'legend' || view.expansion?.legends)).map(kind => `<button data-production-kind="${kind}" aria-pressed="${kind === productionKind}" ${disabled ? 'disabled' : ''}>${productionLabels[kind]}</button>`).join('')}</div>
       ${productionKind === 'district' ? districtTypeCards(view, city.id, disabled) : productionKind === 'project' ? projectCardsMarkup(view, city, CONTENT, rate, disabled) : `${productionKind === 'logistics' && view.expansion?.cityNetwork ? escortSelectMarkup(view, CONTENT) : ''}
       ${options.length ? `<ul id="production-list" class="production-list" aria-label="可生产项目 · 点击加入队列">${optionRows}</ul>${queueFull ? '<p class="empty-note">队列已满（5/5）。完成或取消一项后才能继续加入。</p>' : ''}` : productionKind === 'legend' ? '' : '<p class="empty-note">当前没有可建项目。研究新科技可解锁更多建筑。</p>'}
-      ${productionKind === 'pokemon' ? lockedSpeciesMarkup(view, CONTENT) : ''}`}
+      ${productionKind === 'pokemon' ? lockedSpeciesMarkup(view, CONTENT, city) : ''}`}
       <p class="production-help">${productionHelp}</p>
       ${productionKind === 'legend' ? legendProductionMarkup(view, city) : ''}
       ${cityDistrictMarkup(view, city.id)}</section></div>

@@ -43,9 +43,14 @@ export type EvolutionCondition =
   | 'night'
   | { biome: BiomeId }
   | { stone: 'fireStone' | 'waterStone' | 'leafStone' | 'thunderStone' | 'moonStone' };
+export type StoneAlternative = {
+  stoneId: 'fireStone' | 'waterStone' | 'leafStone' | 'thunderStone' | 'moonStone';
+  since: number;
+};
 export type RosterEvolution = {
   speciesId: string; xp: number; gold: number; requiresTraining: boolean;
   minGeneration?: number; condition?: EvolutionCondition;
+  stoneAlternative?: StoneAlternative;
 };
 export type RosterSpecies = {
   name: string; dex: number; generation: number;
@@ -62,8 +67,8 @@ const landOcean: BiomeId[] = ['grassland', 'forest', 'mountain', 'desert', 'snow
 /** Standard evolution prices (same as the existing lines). */
 const toStage2 = (speciesId: string, minGeneration?: number): RosterEvolution =>
   ({ speciesId, xp: 100, gold: 30, requiresTraining: false, ...(minGeneration ? { minGeneration } : {}) });
-const toStage3 = (speciesId: string, minGeneration?: number, condition?: EvolutionCondition): RosterEvolution =>
-  ({ speciesId, xp: 250, gold: 80, requiresTraining: true, ...(minGeneration ? { minGeneration } : {}), ...(condition ? { condition } : {}) });
+const toStage3 = (speciesId: string, minGeneration?: number, condition?: EvolutionCondition, stoneAlternative?: StoneAlternative): RosterEvolution =>
+  ({ speciesId, xp: 250, gold: 80, requiresTraining: true, ...(minGeneration ? { minGeneration } : {}), ...(condition ? { condition } : {}), ...(stoneAlternative ? { stoneAlternative } : {}) });
 
 export const ROSTER_V14_SPECIES: Record<string, RosterSpecies> = {
   // ===== Generation 1 (#1–151) =====
@@ -90,8 +95,8 @@ export const ROSTER_V14_SPECIES: Record<string, RosterSpecies> = {
   // Branching seed: day -> espeon, night -> umbreon, forest -> leafeon, snow -> glaceon, generation 6 -> sylveon. Countered by fighting.
   eevee: { name: '伊布', dex: 133, generation: 1, typeId: 'normal', stage: 1, role: 'melee', maxHp: 55, attack: 55, defense: 55, move: 3, range: 1, power: 10, vision: 2, rare: false, immunities: ['ghost'], trainCost: 20, upkeep: 1, terrain: 'land', spawnBiomes: ['grassland'], evolutions: [
     toStage3('espeon', 2, 'day'),
-    toStage3('umbreon', 2, 'night'),
-    toStage3('leafeon', 4, { biome: 'forest' }),
+    toStage3('umbreon', 2, 'night', { stoneId: 'moonStone', since: 30 }),
+    toStage3('leafeon', 4, { biome: 'forest' }, { stoneId: 'leafStone', since: 30 }),
     toStage3('glaceon', 4, { biome: 'snow' }),
     toStage3('sylveon', 6),
   ] },
