@@ -6,7 +6,7 @@ import { isNight } from '../../src/content/era-abilities.ts';
 import { contentFor } from '../../src/content/units.ts';
 import { hexDistance, indexToHex } from '../../src/core/hex.ts';
 import type { DedicationId } from '../../src/content/dedications.ts';
-import type { Command, GameSetup } from '../../src/core/model.ts';
+import { isMapUnit, type Command, type GameSetup } from '../../src/core/model.ts';
 import { reachablePaths } from '../../src/core/movement.ts';
 import { observe } from '../../src/core/vision.ts';
 import { openScreen } from './ui.ts';
@@ -116,6 +116,29 @@ function buildRealV30EeveeSaves(): FixturePair {
       if (daySave && nightSave) {
         cachedPair = { daySave, nightSave, unitId: eevee.id };
         return cachedPair;
+      }
+    }
+
+    // After capturing Eevee, keep starter and Eevee defending around HQ so W3 dual-type wilds never crowd every HQ neighbor.
+    if (capturedEeveeId !== null) {
+      const hqNow = session.getState().cities[session.getState().players[0].headquartersCityId];
+      for (const uid of [starterId, capturedEeveeId]) {
+        const cur = session.getState();
+        const unit = cur.units[uid];
+        if (!unit || unit.location !== 'map' || unit.actionLeft !== 1) continue;
+        const wilds = Object.values(cur.units).filter(isMapUnit).filter(u => u.ownerId === null && u.kind === 'pokemon');
+        const adj = wilds.find(w => hexDistance(unit.position, w.position, cur.map) === 1);
+        if (adj && unit.hp >= 40) {
+          tryIssue({ type: 'Attack', unitId: unit.id, target: { kind: 'unit', id: adj.id } });
+        } else if (hqNow && hexDistance(unit.position, hqNow.position, cur.map) > 1) {
+          const view = observe(cur, 0, content);
+          const paths = reachablePaths(view, unit.id, content);
+          const best = Object.keys(paths).map(Number)
+            .sort((a, b) => hexDistance(indexToHex(a, cur.map), hqNow.position, cur.map) - hexDistance(indexToHex(b, cur.map), hqNow.position, cur.map) || a - b)[0];
+          if (best !== undefined && hexDistance(indexToHex(best, cur.map), hqNow.position, cur.map) < hexDistance(unit.position, hqNow.position, cur.map)) {
+            tryIssue({ type: 'Move', unitId: unit.id, to: indexToHex(best, cur.map) });
+          }
+        }
       }
     }
 
