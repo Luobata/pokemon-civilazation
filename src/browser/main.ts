@@ -5,7 +5,7 @@ import type { EraProgression, GameplayVersion } from '../content/eras.ts';
 import { audio, audioSettingsMarkup, bindAudioSettings } from './audio/index.ts';
 import type { SoundId } from './audio/index.ts';
 import { usesMovementPoints, reachablePaths } from '../core/movement.ts';
-import { leagueCountdownToast } from './notifications.ts';
+import { callToArmsToasts, leagueCountdownToast } from './notifications.ts';
 import { renderLeagueResult } from './league-card.ts';
 import { captureNoTargetReason, captureTargetReason } from './capture-reason.ts';
 import { attackTargetReason } from './attack-reason.ts';
@@ -34,7 +34,7 @@ import { renderLeaderPanel, renderLeaderSetup, selectedLeaderId } from './leader
 import { loadPokemonSprites } from './sprites.ts';
 import { closeScreen, installScreens, onScreenChange, openScreen, revealPanel } from './screens.ts';
 import { clientTurnEnded, initialClientMode, installClient, saveFileViaShell, syncClient } from './shell/client.ts';
-import { renderDiplomacyPanel, hasPendingPeace } from './diplomacy-panel.ts';
+import { renderDiplomacyPanel, hasPendingPeace, pendingCallToArms, reopenCallToArmsDialog } from './diplomacy-panel.ts';
 import { DiplomacySceneController, diplomacyScenesEnabled, setDiplomacyScenesEnabled } from './diplomacy-scene.ts';
 import { ChronicleLog } from './chronicle.ts';
 import { cityName, rememberCityNames } from './city-names.ts';
@@ -161,6 +161,10 @@ export function showLegendArrival(id: LegendWonderId) { legendArrivals.push(id);
 const rail = createNotificationRail(document.querySelector<HTMLElement>('#toast-host')!, target => {
   if (target.kind === 'screen') {
     openScreen(target.screen);
+    if (target.screen === 'diplomacy' && pendingCallToArms(currentView()).length) {
+      reopenCallToArmsDialog();
+      controls();
+    }
     if (target.screen === 'world') {
       const card = document.querySelector<HTMLDetailsElement>('details[data-system="s27-championship"]');
       if (card) { card.open = true; card.scrollIntoView({ block: 'nearest' }); }
@@ -228,6 +232,7 @@ const reviewedUnits = new ReviewedUnits();
 export const diplomacyScene = new DiplomacySceneController(() => { if (session) requestFrame(); });
 export const chronicle = new ChronicleLog();
 let countdownRound = -1;
+const announcedCallToArms = new Set<string>();
 let turnState: TurnStep | null = null;
 // Phones start with the opening goals folded into a chip: the map is small enough already.
 let goalsCollapsed = initialClientMode.phone;
@@ -460,6 +465,12 @@ function controls() {
   renderTurnButton(view, reminders, ended, pendingPeace);
   if (!busy()) presentation.syncIdleCityMemory(view);
   if (!busy() && !ended && view.round !== countdownRound) { countdownRound = view.round; rail.push(leagueCountdownToast(view)); }
+  if (!busy() && !ended && view.activePlayerId === view.playerId) {
+    for (const item of callToArmsToasts(view)) {
+      const key = `${view.seed}:${view.round}:${item.key}`;
+      if (!announcedCallToArms.has(key)) { announcedCallToArms.add(key); rail.push(item); }
+    }
+  }
   rail.sync(view, busy(), { unitId: ui.selected, cityId: ui.selectedCity });
   const orders = document.querySelector<HTMLButtonElement>('#orders')!;
   orders.hidden = ended || !reminders.length;
@@ -554,7 +565,11 @@ function issue(action: Command['action'], successNotice?: string) {
   const result = session.issue(action);
   if (!result.ok && isPreviewedChallenge(action)) challengeCardResult(view, null);
   if (!result.ok) {
-    const reason = result.reason === 'diplomacy-unavailable' ? '当前关系或冷却时机不允许该外交操作'
+    const callPendingDissolve = action.type === 'DissolveAlliance' && result.reason === 'invalid-command'
+      && pendingCallToArms(view).some(req => req.defenderId === action.targetPlayerId);
+    const reason = callPendingDissolve ? '有待处理的协防请求，请先回应后再解盟'
+      : result.reason === 'diplomacy-unavailable' ? '当前关系或冷却时机不允许该外交操作'
+      : result.reason === 'reparations-unaffordable' ? '金币不足，无法支付该笔停战赔款'
       : result.reason === 'game-ended' ? '对局已结束'
       : result.reason === 'invalid-city-site' ? '此处不能建城：需要陆地，且距所有城市至少 4 格'
       : result.reason === 'no-action' ? '本回合已行动，请结束回合后再试' : result.reason;
@@ -861,7 +876,7 @@ function newGame() {
     clearSelectionState(ui);
     ui.selectedCity = currentView().economy.player.headquartersCityId;
     ui.deferredFocus = null; ui.frameDurations.length = 0;
-    rail.clear(); countdownRound = -1; reviewedUnits.clear();
+    rail.clear(); countdownRound = -1; announcedCallToArms.clear(); reviewedUnits.clear();
     presentation.reset(true); resetGoTo();
     const freshView = currentView();
     rememberCityNames(freshView);
@@ -1114,7 +1129,7 @@ function load(text: string) {
   clearSelectionState(ui);
   ui.selectedCity = currentView().economy.cities[0]?.id ?? null;
   ui.deferredFocus = null; ui.frameDurations.length = 0; ui.notice = '读档完成';
-  rail.clear(); countdownRound = -1; reviewedUnits.clear();
+  rail.clear(); countdownRound = -1; announcedCallToArms.clear(); reviewedUnits.clear();
   presentation.reset(true); resetGoTo();
   const loadedView = currentView();
   rememberCityNames(loadedView);

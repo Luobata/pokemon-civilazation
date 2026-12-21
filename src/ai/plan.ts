@@ -17,7 +17,6 @@ import type { Command, MapUnit, PlayerView, ProductionItem } from '../core/model
 import { hexDistance, hexToIndex, indexToHex } from '../core/hex.ts';
 import { workRadius } from '../core/city.ts';
 import { sightFrom } from '../core/vision-query.ts';
-import { isV30 } from '../content/eras.ts';
 import { usesV28 } from '../core/v28.ts';
 import { shouldFortify } from './stance-plan.ts';
 import { GAME_CONTENT, unitDefinition, contentForView } from '../content/units.ts';
@@ -32,7 +31,9 @@ import type { AiThresholds } from './thresholds.ts';
 
 import { seekUnknownHeadquarters } from './targets.ts';
 import { AI_STRATEGIES } from './strategies.ts';
-import { campaignPlan, eraCivilizationPolicy, hasEraProgression } from './war-plan.ts';
+import { activeViewCallToArms } from '../core/alliances.ts';
+import { DIPLOMACY_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { campaignPlan, eraCivilizationPolicy, hasEraProgression, visibleOrRememberedCombatCount } from './war-plan.ts';
 import { captureRoleBonus, recruitResearchBonus, roleTrainingBonus, treeResearchBenefit } from './role-plan.ts';
 import { trainableSpeciesIds } from '../core/role-tactics.ts';
 import { designatedWorkers, improvementSuggestions, wantsBuilder } from './improvement-plan.ts';
@@ -137,6 +138,25 @@ export function siegeObjectives(view: PlayerView, ai: AiThresholds = AI_THRESHOL
 function withPreferredAllies<P extends { maximumAllies: number; blockedAllianceTargetPlayerIds: readonly number[] }>(policy: P | undefined, preferred: readonly number[]): P | undefined {
   return policy && preferred.length ? { ...policy, preferredAllianceTargetPlayerIds: preferred } : policy;
 }
+/** W6 (v30+): view-only decision for any active pending defensive call-to-arms addressed to `view.playerId`. */
+function planCallToArmsAction(view: PlayerView, ai: AiThresholds): Command['action'] | null {
+  if (!isV30(view)) return null;
+  const req = activeViewCallToArms(view)[0];
+  if (!req) return null;
+
+  const ownCombat = visibleOrRememberedCombatCount(view, view.playerId);
+  const aggressorCombat = visibleOrRememberedCombatCount(view, req.aggressorId);
+  const personality = view.economy.player.personality;
+  const minRatio = personality === 'aggressive' ? ai.callToArmsAggressiveJoinRatio : ai.callToArmsJoinRatio;
+  const strongEnough = ownCombat * 1000 >= aggressorCombat * minRatio;
+  const defenderRel = view.expansion?.civilization.relations.find(rel => rel.targetPlayerId === req.defenderId);
+  const trustOk = (defenderRel?.trust ?? 0) >= ai.callToArmsMinTrust;
+  const champ = view.expansion?.civilization.championship;
+  const leagueSoon = champ !== undefined && !champ.victory && champ.nextRound >= view.round
+    && champ.nextRound - view.round <= ai.callToArmsConservativeLeagueWindow;
+  const blockedByLeague = personality === 'conservative' && leagueSoon;
+  return { type: 'RespondCallToArms', defenderId: req.defenderId, aggressorId: req.aggressorId, join: strongEnough && trustOk && !blockedByLeague };
+}
 export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, memory: readonly RejectedCitySite[] = []): Command {
   const actorId = view.playerId, player = view.economy.player, content = query.content === GAME_CONTENT ? contentForView(view) : query.content, ai = query.ai ?? AI_THRESHOLDS;
   const strategy = AI_STRATEGIES[player.personality], declaration = strategy.declareWar;
@@ -146,6 +166,9 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   // v22: a pending era dedication is chosen before anything else (never left open at the end of the turn).
   const dedicationAction = planDedicationAction(view);
   if (dedicationAction) return result(dedicationAction);
+  // W6 (v30+): answer any pending defensive call-to-arms first so all later decisions see the updated war/alliance state.
+  const callToArmsAction = planCallToArmsAction(view, ai);
+  if (callToArmsAction) return result(callToArmsAction);
   const promotionAction = planPromotionAction(view, content);
   if (promotionAction) return result(promotionAction);
   const policyAction = planPolicyAction(view);
@@ -235,6 +258,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     group.sort((a, b) => b.benefit - a.benefit || stable(a, b));
     candidates.set(goal, group);
   }
+  const v30 = isV30(view);
   for (const pair of view.diplomacy) {
     if (pair.a !== actorId && pair.b !== actorId) continue;
     const enemy = pair.a === actorId ? pair.b : pair.a;
@@ -243,12 +267,41 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     const relationCampaign = eraCampaign?.target.ownerId === enemy ? eraCampaign : null;
     // v28 §1-E: a weary AI makes peace without having lost a city (wearyOfWar is false otherwise).
     const weary = wearyOfWar(view);
-    if (pair.proposal?.recipientId === actorId) add({ type: 'RespondPeace', targetPlayerId: enemy, accept: relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary) }, 'diplomacy', 1000, actorId, enemy);
-    else if (pair.status === 'war' && !pair.proposal && view.round - pair.changedAtRound >= 5
-      && (pair.rejectedAtRound[actorId] === undefined || view.round - pair.rejectedAtRound[actorId] >= 5)
-      && relationCampaign === null
-      && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary)) add({ type: 'MakePeace', targetPlayerId: enemy }, 'diplomacy', 100, actorId, enemy);
-    else if (pair.status === 'peace' && !view.expansion?.civilization.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null) && view.round >= pair.cooldownUntilRound && declaration !== null && (declaration.enabled === null || ai[declaration.enabled])
+    const enemyCombat = v30 ? visibleOrRememberedCombatCount(view, enemy) : 0;
+    const disadvantaged = v30 && enemyCombat > 0
+      && combat.length * 1000 < enemyCombat * ai.peaceReparationsOfferRatio
+      && lost >= ai.peaceReparationsOfferLostCities;
+    if (pair.proposal?.recipientId === actorId) {
+      let accept: boolean;
+      if (v30 && pair.proposal.reparations) {
+        const rep = pair.proposal.reparations;
+        if (rep.payerId === actorId) {
+          const maxPay = Math.floor(player.gold * ai.peaceReparationsAcceptPayGoldPercent / 100);
+          accept = player.gold >= rep.gold && rep.gold <= maxPay && disadvantaged;
+        } else {
+          const enemyLost = pair.citiesLostSinceWar[enemy] ?? 0;
+          const minGold = ai.peaceReparationsAcceptReceiveBase + ai.peaceReparationsAcceptReceivePerCity * enemyLost;
+          const thirdPartyAlarm = (view.expansion?.victoryWatch ?? []).some(
+            alarm => alarm.playerId !== actorId && alarm.playerId !== enemy && alarm.percent >= ai.peaceReparationsThirdPartyWatchPercent,
+          );
+          accept = rep.gold >= minGold || thirdPartyAlarm;
+        }
+      } else {
+        accept = relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary);
+      }
+      add({ type: 'RespondPeace', targetPlayerId: enemy, accept }, 'diplomacy', 1000, actorId, enemy);
+    } else if (pair.status === 'war' && !pair.proposal && view.round - pair.changedAtRound >= 5
+      && (pair.rejectedAtRound[actorId] === undefined || view.round - pair.rejectedAtRound[actorId] >= 5)) {
+      const offerGold = v30 && disadvantaged && player.personality !== 'aggressive'
+        ? Math.min(ai.peaceReparationsOfferMaxGold, Math.floor(player.gold * ai.peaceReparationsOfferGoldPercent / 100))
+        : 0;
+      if (v30 && offerGold >= DIPLOMACY_V30_TUNING.reparationsMinGold
+        && offerGold <= DIPLOMACY_V30_TUNING.reparationsMaxGold && player.gold >= offerGold) {
+        add({ type: 'MakePeace', targetPlayerId: enemy, reparations: { payerId: actorId, gold: offerGold } }, 'diplomacy', 100, actorId, enemy);
+      } else if (relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary)) {
+        add({ type: 'MakePeace', targetPlayerId: enemy }, 'diplomacy', 100, actorId, enemy);
+      }
+    } else if (pair.status === 'peace' && !view.expansion?.civilization.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null) && view.round >= pair.cooldownUntilRound && declaration !== null && (declaration.enabled === null || ai[declaration.enabled])
       && combat.length * 1000 >= knownCombatCount(view, enemy) * ai[declaration.strength]
       && known.some(city => city.ownerId === enemy && units.some(unit => hexDistance(unit.position, city.position, view.map) <= ai[declaration.borderDistance]))) {
       // v28 §1-E: denounce first when the war would have no cause (always a plain declaration in v27).
@@ -305,7 +358,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
       queue({ kind: 'building', defId: id }, 'economy', (y.food + y.production * 2 + y.gold * 2 + y.research * 2) * 100 - building.cost
         + (id === 'trainingGround' && bondThreatened.has(city.id) ? 1000 : 0), i);
     }
-    if (combat.length < Math.max(4, cities.length * 2) && (income > upkeep || player.gold >= 80)) {
+    if (!(isV30(view) && player.bankrupt) && combat.length < Math.max(4, cities.length * 2) && (income > upkeep || player.gold >= 80)) {
       const badges = viewBadges(view);
       for (const [i, id] of trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression).entries()) {
         const species = content.species[id];

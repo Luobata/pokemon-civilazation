@@ -1,0 +1,241 @@
+import { planNext } from '../../../src/ai/plan.ts';
+import { rememberCityRejection } from '../../../src/ai/memory.ts';
+import type { RejectedCitySite } from '../../../src/ai/memory.ts';
+import { RULE_QUERIES } from '../../../src/ai/query.ts';
+import { deserializeSave, serializeSave } from '../../../src/app/save.ts';
+import type { CommandLog } from '../../../src/app/session.ts';
+import { FAITH_RULES } from '../../../src/content/faith-legends.ts';
+import { FAITH_V30_TUNING } from '../../../src/content/pace-v30.ts';
+import { contentFor } from '../../../src/content/units.ts';
+import { viewPurifyStatus, viewSpreadTargetStatus } from '../../../src/core/faith-legends.ts';
+import { createGame } from '../../../src/core/game.ts';
+import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../../src/core/hex.ts';
+import { isMapUnit } from '../../../src/core/model.ts';
+import type { Command, GameSetup, GameState, MapUnit } from '../../../src/core/model.ts';
+import { reachablePaths } from '../../../src/core/movement.ts';
+import { step } from '../../../src/core/step.ts';
+import { observe, visibleTiles } from '../../../src/core/vision.ts';
+
+export type FaithV30Fixture = {
+  save: string;
+  ownHqId: number;
+  enemyCityId: number;
+  round: number;
+  initialForeignPressure: number;
+  initialGold: number;
+  initialOfferingPoints: number;
+  offeringCap: number;
+};
+
+let cached: FaithV30Fixture | null = null;
+
+function buildFixture(): FaithV30Fixture {
+  const setup: GameSetup = {
+    seed: 4,
+    width: 24,
+    height: 16,
+    roundLimit: 100,
+    expansionVersion: 1,
+    eraProgression: 'simple-v1',
+    gameplayVersion: 30,
+    players: [
+      { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
+      { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'joy' },
+    ],
+  };
+  const content = contentFor(setup);
+  let state: GameState = createGame(setup, content);
+  const commands: Command[] = [];
+  const memory: RejectedCitySite[] = [];
+  const exec = (action: Command['action']): boolean => {
+    const command: Command = { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action };
+    const res = step(state, command, content);
+    if (!res.ok) return false;
+    commands.push(command);
+    state = res.state;
+    return true;
+  };
+
+  const landDist = (from: { q: number; r: number }, to: { q: number; r: number }) => {
+    const start = hexToIndex(from, state.map), goal = hexToIndex(to, state.map);
+    if (start === null || goal === null) return Infinity;
+    const queue: [number, number][] = [[start, 0]];
+    const seen = new Set<number>([start]);
+    while (queue.length) {
+      const [cur, dist] = queue.shift()!;
+      if (cur === goal) return dist;
+      for (const n of neighbors(indexToHex(cur, state.map), state.map)) {
+        const idx = hexToIndex(n, state.map);
+        if (idx !== null && !seen.has(idx) && state.map.tiles[idx] !== 'ocean' && !(state.map.features?.peaks?.includes(idx))) {
+          seen.add(idx);
+          queue.push([idx, dist + 1]);
+        }
+      }
+    }
+    return Infinity;
+  };
+
+  const hq0 = state.players[0].headquartersCityId;
+  const hq1 = state.players[1].headquartersCityId;
+  const sanctuaries = state.expansion!.civilization.sanctuaries;
+  const pickSanctuary = (origin: { q: number; r: number }, excludeId?: string) =>
+    [...sanctuaries]
+      .filter(site => site.id !== excludeId)
+      .sort((a, b) => landDist(origin, a.position) - landDist(origin, b.position) || a.id.localeCompare(b.id))[0]!;
+  const targetSanctuary = {
+    0: pickSanctuary(state.cities[hq0].position),
+    1: pickSanctuary(state.cities[hq1].position, pickSanctuary(state.cities[hq0].position).id),
+  };
+
+  const stepOneToward = (actorId: number, goal: { q: number; r: number }): boolean => {
+    const view = observe(state, actorId, content);
+    const units = Object.values(state.units)
+      .filter((u): u is MapUnit => isMapUnit(u) && u.ownerId === actorId && u.kind === 'pokemon' && u.actionLeft > 0)
+      .sort((a, b) => landDist(a.position, goal) - landDist(b.position, goal) || a.id - b.id);
+    for (const unit of units) {
+      const currentDist = landDist(unit.position, goal);
+      if (currentDist === 0) return false;
+      const paths = reachablePaths(view, unit.id, content);
+      let bestTile: { q: number; r: number } | null = null;
+      let bestDist = currentDist;
+      for (const [idxText, path] of Object.entries(paths)) {
+        if (path.length <= 1) continue;
+        const pos = indexToHex(Number(idxText), state.map);
+        const d = landDist(pos, goal);
+        if (d < bestDist) { bestDist = d; bestTile = pos; }
+      }
+      if (bestTile && exec({ type: 'Move', unitId: unit.id, to: bestTile })) return true;
+    }
+    return false;
+  };
+
+  let rivalSpreadDone = false;
+  let enemyCityId = hq1;
+  for (let steps = 0; steps < 6000 && !state.outcome && state.round <= 60; steps++) {
+    const actorId = state.activePlayerId as 0 | 1;
+    const civ = state.expansion!.civilization;
+    const faith = state.expansion!.faith!;
+    const player = state.players[actorId];
+    const myHq = player.headquartersCityId;
+    const otherHq = actorId === 0 ? hq1 : hq0;
+
+    // Stop cleanly at the start of seat 0's turn once every browser spec precondition holds.
+    if (actorId === 0 && rivalSpreadDone && faith.faiths[0]) {
+      const ownHqConvertedAgo = state.round - (faith.convertedAtRound?.[hq0] ?? state.round);
+      const foreignPressure = faith.pressure[hq0]?.[1] ?? 0;
+      const visible = visibleTiles(state, 0, content);
+      const visibleEnemyInRange = Object.values(state.cities).find(c =>
+        c.ownerId === 1
+        && faith.cityFaith[c.id] !== 0
+        && visible.has(hexToIndex(c.position, state.map)!)
+        && hexDistance(state.cities[hq0].position, c.position, state.map) <= FAITH_RULES.spreadRange);
+      if (
+        visibleEnemyInRange
+        && ownHqConvertedAgo >= FAITH_V30_TUNING.spreadSourceMinRounds
+        && foreignPressure >= FAITH_V30_TUNING.pressureWarnThreshold
+        && player.gold >= FAITH_V30_TUNING.purifyGoldCost
+        && civ.players[0].offeringPoints >= 15
+      ) {
+        enemyCityId = visibleEnemyInRange.id;
+        break;
+      }
+    }
+
+    // Scripted faith milestones take priority when legal; regular AI handles economy, cities & exploration.
+    const mySanctuary = civ.sanctuaries.find(site => site.ownerId === actorId);
+    const goalSite = targetSanctuary[actorId];
+    if (!mySanctuary) {
+      const onSite = Object.values(state.units).find(u =>
+        u.ownerId === actorId && isMapUnit(u) && hexDistance(u.position, goalSite.position, state.map) === 0);
+      if (onSite && player.gold >= 80 && exec({ type: 'EstablishSanctuary', siteId: goalSite.id, unitId: onSite.id })) continue;
+      if (stepOneToward(actorId, goalSite.position)) continue;
+    } else {
+      const otherIdx = hexToIndex(state.cities[otherHq].position, state.map)!;
+      if (!visibleTiles(state, actorId, content).has(otherIdx)) {
+        const vantage = neighbors(state.cities[otherHq].position, state.map)
+          .flatMap(n => neighbors(n, state.map))
+          .filter(pos => {
+            const idx = hexToIndex(pos, state.map);
+            return idx !== null && state.map.tiles[idx] !== 'ocean' && !(state.map.features?.peaks?.includes(idx))
+              && hexDistance(pos, state.cities[otherHq].position, state.map) === 2;
+          })
+          .sort((a, b) => landDist(state.cities[myHq].position, a) - landDist(state.cities[myHq].position, b))[0] ?? state.cities[otherHq].position;
+        if (stepOneToward(actorId, vantage)) continue;
+      }
+      if (exec({ type: 'MakeOffering', cityId: myHq, resource: 'food' })) continue;
+      if (player.gold >= FAITH_V30_TUNING.purifyGoldCost + 25 && exec({ type: 'MakeOffering', cityId: myHq, resource: 'gold' })) continue;
+    }
+
+    if (!faith.faiths[actorId]
+      && civ.players[actorId].lifetimeOfferings >= FAITH_RULES.foundLifetime
+      && civ.players[actorId].offeringPoints >= FAITH_RULES.foundCost) {
+      if (exec({
+        type: 'FoundFaith',
+        legend: actorId === 0 ? 'lugia' : 'hooh',
+        tenets: actorId === 0 ? ['missionaries', 'shrineGold'] : ['missionaries', 'harmony'],
+      })) continue;
+    }
+
+    if (actorId === 1 && !rivalSpreadDone && faith.faiths[1] && exec({ type: 'SpreadFaith', cityId: hq0 })) {
+      rivalSpreadDone = true;
+      continue;
+    }
+
+    // Let the real AI handle economy/production/units while preserving gold/offering/faith preconditions.
+    const view = observe(state, actorId, content);
+    const planned = planNext(view, { ...RULE_QUERIES, content }, memory);
+    const goldSpend = ['BuyBall', 'RushProduction', 'RushRecovery', 'SpecialTraining', 'TeachMove', 'BuildLeaderBuilding', 'RecruitLeaderUnit', 'UseLeaderAbility', 'BuildContestHall', 'HoldContest'].includes(planned.action.type);
+    const keepScoutNearEnemy = actorId === 0 && planned.action.type === 'Move' && (() => {
+      const u = state.units[planned.action.unitId];
+      return u !== undefined && isMapUnit(u) && hexDistance(u.position, state.cities[hq1].position, state.map) <= 2;
+    })();
+    const blocked = (actorId === 0 && (planned.action.type === 'SpreadFaith' || planned.action.type === 'SummonPhantom' || planned.action.type === 'PurifyCity'))
+      || keepScoutNearEnemy
+      || (actorId === 1 && rivalSpreadDone && planned.action.type === 'SpreadFaith')
+      || (!mySanctuary && goldSpend && player.gold < 110)
+      || (actorId === 0 && goldSpend && player.gold < FAITH_V30_TUNING.purifyGoldCost + 40)
+      || planned.action.type === 'DeclareWar';
+    const chosen = blocked ? { type: 'EndTurn' as const } : planned.action;
+    if (!exec(chosen)) {
+      rememberCityRejection(memory, view, planned, 'invalid-command');
+      if (!exec({ type: 'EndTurn' })) break;
+    }
+  }
+
+  const view0 = observe(state, 0, content);
+  const foreignPressure = view0.expansion!.faith!.ownCityForeignPressure![hq0]?.[0]?.pressure ?? 0;
+  const enemyCity = view0.cities.find(c => c.id === enemyCityId);
+  if (
+    state.activePlayerId !== 0
+    || foreignPressure < FAITH_V30_TUNING.pressureWarnThreshold
+    || !viewPurifyStatus(view0, hq0).ok
+    || !enemyCity
+    || !viewSpreadTargetStatus(view0, enemyCity).ok
+  ) {
+    throw new Error(`Failed to construct v30 faith fixture (round=${state.round}, active=${state.activePlayerId}, foreignPressure=${foreignPressure}, offering=${view0.expansion!.civilization.player.offeringPoints})`);
+  }
+  const log: CommandLog = {
+    version: 1,
+    schemaVersion: state.schemaVersion,
+    rulesVersion: state.rulesVersion,
+    contentVersion: state.contentVersion,
+    setup: state.setup,
+    commands,
+  };
+  const save = serializeSave(state, log);
+  deserializeSave(save, content);
+  return {
+    save,
+    ownHqId: hq0,
+    enemyCityId,
+    round: state.round,
+    initialForeignPressure: foreignPressure,
+    initialGold: state.players[0].gold,
+    initialOfferingPoints: view0.expansion!.civilization.player.offeringPoints,
+    offeringCap: view0.expansion!.faith!.offeringCap!,
+  };
+}
+
+export function faithV30Fixture(): FaithV30Fixture {
+  return cached ??= buildFixture();
+}

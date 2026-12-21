@@ -91,7 +91,7 @@ describe('W2a: v30 skeleton', () => {
     expect(() => createGame({ ...setup30, disasters: 'low' })).toThrow();
   });
 
-  test('pace-v30 exposes faith/league/world/diplomacy sections and W4 world tuning', () => {
+  test('pace-v30 exposes faith/league/world/diplomacy sections with W2 faith, W3 league/world, W4 world, and W6 diplomacy populated', () => {
     expect(Object.keys(PACE30_TUNING).sort()).toEqual(['diplomacy', 'faith', 'league', 'world']);
     expect(PACE30_TUNING).toEqual({
       faith: FAITH_V30_TUNING,
@@ -99,7 +99,16 @@ describe('W2a: v30 skeleton', () => {
       world: WORLD_V30_TUNING,
       diplomacy: DIPLOMACY_V30_TUNING,
     });
-    expect(WORLD_V30_TUNING.leagueScoreMultiplier).toBe(1080);
+    expect(PACE30_TUNING.faith.offeringCapBase).toBe(60);
+    expect(PACE30_TUNING.league).toEqual({ npcTeamSizePermille: { 4: 850, 5: 920, 6: 1000 }, exhibition: true });
+    expect(PACE30_TUNING.world).toEqual({
+      bankruptAttackPermille: 850,
+      deficitGraceRounds: 1,
+      deficitMaxDisbandPerRound: 1,
+      leagueScoreMultiplier: 1080,
+    });
+    expect(PACE30_TUNING.diplomacy.reparationsMinGold).toBe(10);
+    expect(PACE30_TUNING.diplomacy.reparationsMaxGold).toBe(300);
     expect(pace30Tuning()).toBe(PACE30_TUNING);
   });
 

@@ -29,7 +29,7 @@ const UNITS = ['unit-action-bar.spec.ts', 'selection.spec.ts', 'promotions.spec.
 const CITY = ['city-panel.spec.ts', 'districts.spec.ts', 'economy.spec.ts', 'expansion*.spec.ts', 'tile-info.spec.ts', 'improvements-v23.spec.ts',
   'city-network.spec.ts', 'dedications.spec.ts', 'playtest-fixes-2cd.spec.ts', 'opening.spec.ts'];
 const RESEARCH = ['tech-tree.spec.ts', 'research-tasks.spec.ts', 'eras.spec.ts', 'era-honors.spec.ts', 'governments.spec.ts', 'gameplay-v2.spec.ts'];
-const DIPLOMACY = ['diplomacy.spec.ts', 'leaders.spec.ts', 'playtest-fixes-2e.spec.ts', 'civ-glossary.spec.ts', 'phase3-character.spec.ts'];
+const DIPLOMACY = ['diplomacy.spec.ts', 'diplomacy-v30.spec.ts', 'leaders.spec.ts', 'playtest-fixes-2e.spec.ts', 'civ-glossary.spec.ts', 'phase3-character.spec.ts'];
 const WORLD = ['world-ui.spec.ts', 'gym-circuit.spec.ts', 'rivals.spec.ts', 'late-game-v26.spec.ts', 'legends.spec.ts', 'regional-dex.spec.ts',
   'strength.spec.ts', 'era-honors.spec.ts', 'playtest-fixes-*.spec.ts', 'presentation-batch3.spec.ts', 'depth-v26-battles.spec.ts'];
 const NOTICES = ['turn-feedback.spec.ts', 'interaction-review.spec.ts', 'presentation-batch3.spec.ts', 'playtest-fixes-2.spec.ts'];
@@ -118,6 +118,8 @@ export const SPEC_RULES: SpecRule[] = [
     'src/core/legend-favor.ts', 'src/core/max-raids.ts', 'src/core/raids.ts', 'src/core/opening-safety.ts', 'src/core/wild-encounters.ts', 'public/trainers/**'],
   specs: PACE_V27, why: 'gameplay v27 panels and the numbers they show' },
   { files: ['src/browser/render/**'], specs: ['pace-v27-events.spec.ts'], why: 'Max raid aura and shield pips in flat, 2.5D and painted' },
+  { files: ['src/content/faith-legends.ts', 'src/content/pace-v30.ts', 'src/core/faith-legends.ts', 'src/core/offerings-phantoms.ts', 'src/ai/faith-plan.ts'],
+    specs: ['faith-v30.spec.ts', 'expansion.spec.ts'], why: 'gameplay v30 faith anti-rush rules, pressure bars, purification and spread targets' },
   { files: ['src/content/pace-v30.ts'], specs: ['w4-content-world.spec.ts'], why: 'gameplay v30 tuning and W4 world/content UI' },
 ];
 

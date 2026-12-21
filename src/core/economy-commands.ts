@@ -100,6 +100,7 @@ export function validateEconomyAction(state: GameState, actor: number, action: E
         || (def.requiredTech && !player.research.unlockedIds.includes(def.requiredTech))) return 'invalid-production';
       buildings.add(item.defId);
     } else if (item.kind === 'pokemon') {
+      if (order.orderId === undefined && isV30(state) && player.bankrupt) return 'invalid-production';
       if (!trainableSpeciesIds(player, state.setup.gameplayVersion, content, state.setup.eraProgression).includes(item.defId) || !Object.hasOwn(content.units, item.defId)) return 'invalid-production';
       if (content.species[item.defId].role === 'fast' && !player.research.unlockedIds.includes('riding')) return 'invalid-production';
       if (order.orderId === undefined && classTrainingBlocker(state, player, state.setup.eraProgression, stateBadges(state, actor), item.defId, content)) return 'invalid-production';

@@ -1,4 +1,5 @@
 import { CITY_PROJECT_IDS } from '../content/pace-v27.ts';
+import { DIPLOMACY_V30_TUNING } from '../content/pace-v30.ts';
 import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
 import { DISTRICTS } from '../content/districts.ts';
 import { STONE_IDS } from '../content/world-systems.ts';
@@ -9,7 +10,7 @@ import type { Command } from '../core/model.ts';
 
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): value is RecordValue => value !== null && typeof value === 'object' && !Array.isArray(value);
-const integer = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value);
+const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value);
 const member = (value: unknown, table: object) => typeof value === 'string' && Object.hasOwn(table, value);
 const integers = (value: unknown) => Array.isArray(value) && value.every(integer);
 const ACTION_KEYS: Partial<Record<Command['action']['type'], string[]>> = {
@@ -18,7 +19,7 @@ const ACTION_KEYS: Partial<Record<Command['action']['type'], string[]>> = {
   AssignWork: ['type', 'cityId', 'workedTileIds', 'lockedTileIds'], SetProductionQueue: ['type', 'cityId', 'orders'],
   Attack: ['type', 'unitId', 'target'], Capture: ['type', 'unitId', 'targetUnitId', 'ballId'],
   Evolve: ['type', 'unitId', 'intoSpeciesId', 'stoneId'], DeclareWar: ['type', 'targetPlayerId'],
-  MakePeace: ['type', 'targetPlayerId'], RespondPeace: ['type', 'targetPlayerId', 'accept'],
+  MakePeace: ['type', 'targetPlayerId', 'reparations'], RespondPeace: ['type', 'targetPlayerId', 'accept'],
 };
 const pick = (value: RecordValue, keys: string[]) => Object.fromEntries(keys.filter(key => value[key] !== undefined).map(key => [key, value[key]]));
 function production(value: unknown, content: Content): boolean {
@@ -48,13 +49,20 @@ export function parseAuditAction(value: unknown, content: Content = GAME_CONTENT
     case 'Capture': valid = integer(value.unitId) && integer(value.targetUnitId) && member(value.ballId, content.balls); break;
     case 'Evolve': valid = integer(value.unitId) && member(value.intoSpeciesId, content.species)
       && (value.stoneId === undefined || (typeof value.stoneId === 'string' && (STONE_IDS as readonly string[]).includes(value.stoneId))); break;
-    case 'DeclareWar': case 'MakePeace': valid = integer(value.targetPlayerId); break;
+    case 'DeclareWar': valid = integer(value.targetPlayerId); break;
+    case 'MakePeace': valid = integer(value.targetPlayerId) && (value.reparations === undefined
+      || (record(value.reparations)
+        && integer(value.reparations.payerId)
+        && integer(value.reparations.gold)
+        && value.reparations.gold >= DIPLOMACY_V30_TUNING.reparationsMinGold
+        && value.reparations.gold <= DIPLOMACY_V30_TUNING.reparationsMaxGold)); break;
     case 'RespondPeace': valid = integer(value.targetPlayerId) && typeof value.accept === 'boolean'; break;
   }
   if (!valid) throw new Error('命令字段无效：请检查整数 ID、坐标、枚举值和布尔值');
   const clean = pick(value, ACTION_KEYS[value.type as Command['action']['type']]!);
   if (record(clean.to)) clean.to = pick(clean.to, ['q', 'r']);
   if (record(clean.target)) clean.target = pick(clean.target, ['kind', 'id']);
+  if (record(clean.reparations)) clean.reparations = pick(clean.reparations, ['payerId', 'gold']);
   if (Array.isArray(clean.orders)) clean.orders = clean.orders.map((order: RecordValue) => ({
     ...pick(order, ['orderId']), item: pick(order.item as RecordValue, (order.item as RecordValue).kind === 'district' ? ['kind', 'defId', 'tileIndex'] : (order.item as RecordValue).kind === 'logistics' ? ['kind', 'defId', 'escortId'] : ['kind', 'defId']),
   }));

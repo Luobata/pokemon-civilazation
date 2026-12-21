@@ -303,7 +303,16 @@ export class PresentationController {
       case 'BattleResolved': return battleActivityText(payload, view, this.knownUnitLabels);
       case 'Captured': return `文明 ${payload.playerId + 1} 捕捉${payload.success ? '成功' : '失败'}`;
       case 'Evolved': return `文明 ${payload.playerId + 1} 进化为${speciesDisplay(payload.speciesId).name}`;
-      case 'DiplomacyChanged': return `文明 ${payload.relation.a + 1}/${payload.relation.b + 1}：${payload.relation.status === 'war' ? '战争' : '和平'}${payload.relation.proposal ? '，停战待回应' : ''}`;
+      case 'DiplomacyChanged': return `文明 ${payload.relation.a + 1}/${payload.relation.b + 1}：${payload.relation.status === 'war' ? '战争' : '和平'}${payload.relation.proposal ? (payload.relation.proposal.reparations ? `，赔款停战（${payload.relation.proposal.reparations.gold} 金）待回应` : '，停战待回应') : ''}`;
+      case 'ReparationsPaid': return `文明 ${payload.payerId + 1} 向文明 ${payload.payeeId + 1} 支付停战赔款 ${payload.gold} 金`;
+      case 'ReparationsRefunded': return `退还文明 ${payload.playerId + 1} 停战托管金 ${payload.gold} 金`;
+      case 'CallToArmsIssued': return `文明 ${payload.defenderId + 1} 向文明 ${payload.playerId + 1} 发出协防请求（对抗文明 ${payload.aggressorId + 1}）`;
+      case 'CallToArmsResponded': return `文明 ${payload.playerId + 1} ${payload.join ? `响应文明 ${payload.defenderId + 1} 协防，向文明 ${payload.aggressorId + 1} 宣战` : `拒绝了文明 ${payload.defenderId + 1} 的协防请求`}`;
+      case 'AllianceChanged': return payload.status === 'rejected'
+        ? `文明 ${payload.playerIds[0] + 1}/${payload.playerIds[1] + 1} 结盟提议被拒绝`
+        : payload.status === 'expired'
+          ? `文明 ${payload.playerIds[0] + 1}/${payload.playerIds[1] + 1} 结盟提议已过期`
+          : '';
       case 'CityFounded': return `文明 ${payload.playerId + 1} 建立城市「${cityName(view, payload.cityId, payload.playerId)}」`;
       case 'CityRenamed': return `文明 ${payload.playerId + 1} 将城市改名为「${payload.name}」`;
       case 'UnitTrained': return `文明 ${payload.playerId + 1} 训练单位`;
@@ -329,6 +338,7 @@ export class PresentationController {
       case 'EraAbilityUsed': return `文明 ${payload.playerId + 1} 发动${ERA_ABILITIES[payload.ability].name}${payload.typeId ? `（${TYPE_NAMES[payload.typeId]}）` : ''}`;
       case 'FaithFounded': return `文明 ${payload.playerId + 1} 创立${LEGENDS[payload.legend].name}信仰`;
       case 'CityConverted': return `${cityName(view, payload.cityId)}改宗${LEGENDS[payload.legend].name}信仰`;
+      case 'CityPurified': return `${cityName(view, payload.cityId)}净化外来信仰${payload.detached && payload.previousLegend ? `，脱离${LEGENDS[payload.previousLegend].name}信仰` : ''}`;
       case 'ContestHallBuilt': return `${cityName(view, payload.cityId)}建成华丽大赛馆`;
       case 'ContestHeld': return `文明 ${payload.playerId + 1} 举办华丽大赛，人气 +${payload.appeal}`;
       case 'BerryGifted': return `文明 ${payload.playerId + 1} 赠送${RARE_BERRIES[payload.berry].name}给文明 ${payload.targetPlayerId + 1}`;

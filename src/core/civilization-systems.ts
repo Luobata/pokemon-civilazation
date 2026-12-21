@@ -1,8 +1,11 @@
 // Civilization expansion coordinator: offerings/phantoms, sanctuaries, championship, and deep alliances.
-import { isV30 } from '../content/eras.ts';
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import type { CivilizationContent, PhantomCategory } from '../content/civilization-systems.ts';
-import { applyRelationAction, planRelationAction, resolveRelationRound, validateRelationAction } from './alliances.ts';
+import { isV30 } from '../content/pace-v30.ts';
+import {
+  applyCallToArmsAction, applyRelationAction, isCallToArmsActive, planRelationAction, resolveRelationRound,
+  validateCallToArmsAction, validateRelationAction,
+} from './alliances.ts';
 import { applyChampionshipAction, championshipNpcEntrants, resolveChampionshipRound, seasonNpcEntrants, validateChampionshipAction } from './championship.ts';
 import {
   PHANTOM_IDS, RELATION_ACTIONS, atPeaceWithAll, baseRelation, checkCivilizationVictory, civilization,
@@ -14,6 +17,7 @@ import type {
   CivilizationState, CivilizationView,
 } from './civilization-model.ts';
 import { clonePlain } from './clone.ts';
+import { isUnderOfferingCap, offeringCap } from './faith-legends.ts';
 import { hexToIndex } from './hex.ts';
 import type { Hex, MapShape } from './hex.ts';
 import type { EventPayload, GameState } from './model.ts';
@@ -28,7 +32,7 @@ export {
 export type {
   CivilizationPlayerState, SanctuarySite, BattleCombatant, BattleStrike, BattleRound, BattleTrace,
   ChampionshipEntrant, ChampionshipMatch, ChampionshipSeason, CivilizationRelation, CivilizationVictory,
-  CivilizationState, CivilizationAction, CivilizationEvent, CivilizationPlanningCity, CivilizationPlanningUnit,
+  CallToArmsRequest, CivilizationState, CivilizationAction, CivilizationEvent, CivilizationPlanningCity, CivilizationPlanningUnit,
   CivilizationPlanningState, CivilizationSanctuaryView, CivilizationRelationView, CivilizationPlanningPolicy,
   ChampionshipNpc, CivilizationView,
 } from './civilization-model.ts';
@@ -52,6 +56,7 @@ export function initializeCivilization(state: CivilizationHost, content: Civiliz
       registrations: {}, history: [], titlesByPlayer: {}, victory: null,
     },
     relations: Object.fromEntries(state.diplomacy.map(pair => [relationKey(pair.a, pair.b), emptyRelation(state.round)])),
+    ...(isV30(state) ? { callToArms: [] } : {}),
     victory: null,
   };
   if (state.expansion) state.expansion.civilization = created;
@@ -75,6 +80,11 @@ export function isCivilizationAction(value: unknown): value is CivilizationActio
   if (type === 'ChallengeGuardian') return typeof action.siteId === 'string'
     && Array.isArray(action.unitIds) && action.unitIds.every(id => typeof id === 'number');
   if (type === 'RegisterChampionshipTeam') return Array.isArray(action.unitIds) && action.unitIds.every(id => typeof id === 'number');
+  if (type === 'RespondCallToArms') {
+    return typeof action.defenderId === 'number'
+      && typeof action.aggressorId === 'number'
+      && typeof action.join === 'boolean';
+  }
   if (RELATION_ACTIONS.includes(type as (typeof RELATION_ACTIONS)[number])) {
     return typeof action.targetPlayerId === 'number'
       && (action.accept === undefined || typeof action.accept === 'boolean');
@@ -97,6 +107,7 @@ export function validateCivilizationAction(state: CivilizationHost, actorId: num
     return validateSanctuaryAction(state, actorId, action, content);
   }
   if (action.type === 'RegisterChampionshipTeam') return validateChampionshipAction(state, actorId, action, content);
+  if (action.type === 'RespondCallToArms') return validateCallToArmsAction(state, actorId, action);
   return validateRelationAction(state, actorId, action, content);
 }
 
@@ -110,6 +121,8 @@ export function applyCivilizationAction(state: CivilizationHost, actorId: number
     events.push(...applySanctuaryAction(state, actorId, action, content));
   } else if (action.type === 'RegisterChampionshipTeam') {
     events.push(...applyChampionshipAction(state, actorId, action, content));
+  } else if (action.type === 'RespondCallToArms') {
+    events.push(...applyCallToArmsAction(state, actorId, action, content));
   } else {
     events.push(...applyRelationAction(state, actorId, action, content));
   }
@@ -150,6 +163,8 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
       return idx !== null && (visibleTileIds.has(idx) || exploredTileIds.has(idx));
     })
     : visibleSanctuaries;
+  const cap = offeringCap(state, playerId);
+  const underCap = isUnderOfferingCap(civilizationState.players[playerId]?.offeringPoints ?? 0, cap);
   return {
     version: 1,
     playerId,
@@ -193,12 +208,14 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
           targetEliminated: state.players[otherId]?.eliminated ?? true,
         };
       }).sort((a, b) => a.targetPlayerId - b.targetPlayerId),
+    ...(isV30(state) ? { callToArms: clone((civilizationState.callToArms ?? []).filter(req => req.allyId === playerId && isCallToArmsActive(state, req))) } : {}),
     planning: {
       playerId,
       gold: state.players[playerId]?.gold ?? 0,
       activeResearchTechId: state.players[playerId]?.research.techId ?? null,
       atPeaceWithAll: atPeaceWithAll(state, playerId),
-      canOffer: civilizationState.sanctuaries.some(site => site.ownerId === playerId),
+      canOffer: civilizationState.sanctuaries.some(site => site.ownerId === playerId) && underCap,
+      ...(cap !== null ? { offeringCap: cap } : {}),
       cities: Object.values(state.cities).filter(city => city.ownerId === playerId).sort((a, b) => a.id - b.id)
         .map(city => ({ id: city.id, food: city.food, hasProduction: city.queue.length > 0 })),
       units: ownedUnits.filter(unit => unit.kind === 'pokemon').map(unit => ({

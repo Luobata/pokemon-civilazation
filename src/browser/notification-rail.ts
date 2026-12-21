@@ -2,7 +2,7 @@
 // Hover or focus opens an item's card; clicking the icon or its button does the action; × or right-click dismisses.
 // Persistent notifications stay until handled (clicked, their target visited, or resolved elsewhere) or dismissed;
 // informational ones fade INFO_MS after the player has control again, so nothing vanishes during AI turns.
-import { toastResolved } from './notifications.ts';
+import { faithWarningToasts, toastResolved } from './notifications.ts';
 import type { Toast, ToastTarget } from './notifications.ts';
 import type { PlayerView } from '../core/model.ts';
 import { uiIcon } from './ui-icons.ts';
@@ -13,7 +13,7 @@ const GLYPH_ICONS: Record<string, UiIconName> = {
   '⚗': 'research', '✦': 'pokedex', '◎': 'clipboard', '🏛': 'building', '▣': 'district', '★': 'star', '⏸': 'turns', '⇄': 'handshake',
   '⚑': 'building', '↑': 'citizen', '↓': 'damaged', '✚': 'medicine', '✔': 'check', '◓': 'pokeBall', '◆': 'badge', '◇': 'gym', '♚': 'trophy',
   '⚔': 'swords', '✕': 'damaged', '✖': 'heart', '☠': 'damaged', '!': 'swords', '…': 'move', '⌃': 'eraScore', '✉': 'handshake', '◷': 'eraScore',
-  '✧': 'wonder', '♛': 'wonder',
+  '✧': 'wonder', '♛': 'wonder', '☀': 'faith',
   // v27 ① ②: a startled civilian, an exhausted wild Pokémon.
   '‼': 'startled', '≋': 'exhausted',
 };
@@ -53,6 +53,7 @@ export function railMarkup(entries: readonly Toast[], peekId: number | null): st
 
 export function createNotificationRail(host: HTMLElement, activate: (target: NonNullable<ToastTarget>) => void, now: () => number = () => Date.now()): NotificationRail {
   const entries: Entry[] = [];
+  const faithWarned = new Set<string>();
   let peekId: number | null = null, peekTimer = 0, fadeTimer = 0, markup = '', lastFocus: RailFocus = { unitId: null, cityId: null }, lastView: PlayerView | null = null;
 
   function render() {
@@ -113,19 +114,21 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
     if (item && (event.key === 'Delete' || event.key === 'Backspace')) { event.preventDefault(); dismiss(Number(item.dataset.toast)); }
   });
 
+  function push(item: Toast | null) {
+    if (!item) return;
+    if (item.key) remove(entry => entry.toast.key === item.key);
+    entries.unshift({ toast: item, expiresAt: null, fresh: true });
+    // Overflow: drop the oldest informational item first, then the oldest routine one, then the oldest of any kind.
+    while (entries.length > MAX_ITEMS) {
+      const informational = entries.map(entry => !entry.toast.persistent && !entry.toast.strategic).lastIndexOf(true);
+      const routine = entries.map(entry => !entry.toast.strategic).lastIndexOf(true);
+      entries.splice(informational >= 0 ? informational : routine >= 0 ? routine : entries.length - 1, 1);
+    }
+    render();
+  }
+
   return {
-    push(item) {
-      if (!item) return;
-      if (item.key) remove(entry => entry.toast.key === item.key);
-      entries.unshift({ toast: item, expiresAt: null, fresh: true });
-      // Overflow: drop the oldest informational item first, then the oldest routine one, then the oldest of any kind.
-      while (entries.length > MAX_ITEMS) {
-        const informational = entries.map(entry => !entry.toast.persistent && !entry.toast.strategic).lastIndexOf(true);
-        const routine = entries.map(entry => !entry.toast.strategic).lastIndexOf(true);
-        entries.splice(informational >= 0 ? informational : routine >= 0 ? routine : entries.length - 1, 1);
-      }
-      render();
-    },
+    push,
     dismiss,
     sync(view, busy, focus) {
       lastView = view;
@@ -136,6 +139,16 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
       lastFocus = { ...focus };
       remove(entry => !entry.fresh && !entry.toast.resolve && entry.toast.target !== null
         && ((entry.toast.target.kind === 'unit' && entry.toast.target.unitId === visitedUnit) || (entry.toast.target.kind === 'city' && entry.toast.target.cityId === visitedCity)));
+      if (!busy && !view.outcome) {
+        const warnings = faithWarningToasts(view);
+        const activeKeys = new Set(warnings.map(item => item.key).filter((key): key is string => key !== undefined));
+        for (const key of [...faithWarned]) if (!activeKeys.has(key)) faithWarned.delete(key);
+        for (const warning of warnings) {
+          if (!warning.key || faithWarned.has(warning.key)) continue;
+          faithWarned.add(warning.key);
+          if (!entries.some(entry => entry.toast.key === warning.key)) push(warning);
+        }
+      }
       if (busy) return;
       // The player has control again: informational items start to fade, the newest arrival opens briefly.
       const fresh = entries.filter(entry => entry.fresh);
@@ -147,6 +160,6 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
       if (screen === null) return;
       remove(entry => !entry.fresh && !entry.toast.resolve && entry.toast.target?.kind === 'screen' && entry.toast.target.screen === screen);
     },
-    clear() { entries.length = 0; peekId = null; window.clearTimeout(peekTimer); window.clearTimeout(fadeTimer); render(); },
+    clear() { entries.length = 0; faithWarned.clear(); peekId = null; window.clearTimeout(peekTimer); window.clearTimeout(fadeTimer); render(); },
   };
 }

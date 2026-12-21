@@ -1,6 +1,7 @@
 import { cloneStateForStep } from './clone.ts';
 import { applyExpansionAction, recordExpansion, resolveExpansionRound, validateExpansionAction } from './expansion.ts';
 import { isExpansionAction } from './expansion-commands.ts';
+import { expireCallToArms } from './alliances.ts';
 import { applyDiplomacyAction, expirePeaceProposals, validateDiplomacyAction } from './diplomacy.ts';
 import { finishGame } from './victory.ts';
 import { applyCombatAction, validateCombatAction } from './combat.ts';
@@ -13,6 +14,7 @@ import { isMapUnit } from './model.ts';
 import { applyEconomyAction, validateEconomyAction } from './economy-commands.ts';
 import { resolveEconomy } from './economy.ts';
 import { contentFor } from '../content/units.ts';
+import { isV30 } from '../content/eras.ts';
 import type { Content } from '../content/units.ts';
 import { hexToIndex } from './hex.ts';
 import { canEnterTile, harborTiles, movementBudget, pathCost, reachablePaths, usesMovementPoints, waterAccess } from './movement.ts';
@@ -32,10 +34,10 @@ const EMBARKED_BLOCKED = new Set(['ImproveTile', 'RepairImprovement', 'PillageIm
 const KNOWLEDGE_INVARIANT_ACTIONS = new Set<string>([
   'SetResearch', 'SetProductionQueue', 'AssignWork', 'BuyBall', 'SetCharter',
   'DeclareWar', 'MakePeace', 'RespondPeace',
-  'ProposeAlliance', 'RespondAlliance', 'DissolveAlliance', 'BetrayAlliance', 'ProposeTrade', 'RespondTrade',
+  'ProposeAlliance', 'RespondAlliance', 'DissolveAlliance', 'BetrayAlliance', 'ProposeTrade', 'RespondTrade', 'RespondCallToArms',
   'MakeOffering', 'SummonPhantom', 'RegisterChampionshipTeam',
   'BuildContestHall', 'HoldContest', 'EnterContest', 'GiftBerry',
-  'FoundFaith', 'SpreadFaith', 'PromoteUnit',
+  'FoundFaith', 'SpreadFaith', 'PurifyCity', 'PromoteUnit',
   'RushProduction', 'SpecialTraining', 'TeachMove', 'RaidDynamax',
   'SetStance', 'AppointGovernor', 'PromoteGovernor', 'Denounce', 'RenameCity', 'RecruitGreatPerson', 'PassGreatPerson',
 ]);
@@ -132,6 +134,7 @@ export function step(state: GameState, command: Command, content: Content = cont
     layTraderRoad(next, moving, path);
   } else if (action.type === 'EndTurn') {
     events.push(...expirePeaceProposals(next, command.actorId));
+    events.push(...expireCallToArms(next, command.actorId));
     const nextIndex = (state.turnOrder.indexOf(state.activePlayerId) + 1) % state.turnOrder.length;
     next.activePlayerId = state.turnOrder[nextIndex];
     if (nextIndex === 0) {
@@ -144,6 +147,12 @@ export function step(state: GameState, command: Command, content: Content = cont
       knowledgeRefreshed = true;
       events.push(...recordExpansion(state, next, command, events, content));
       expansionRecorded = true;
+      // W3 (v30 §2.5 E1): at the full round-end settlement boundary, any civilization ending at
+      // gold >= 0 (including via round-end expansion income) clears both bankrupt and deficitRounds.
+      if (isV30(next)) for (const player of Object.values(next.players)) if (player.gold >= 0) {
+        delete player.deficitRounds;
+        delete player.bankrupt;
+      }
       if (!next.outcome && next.round >= (next.setup.roundLimit ?? 100)) events.push(...finishGame(next, 'score', undefined, content));
       else if (!next.outcome) next.round++;
       for (const unit of Object.values(next.units)) { unit.actionLeft = !next.outcome && isMapUnit(unit) ? 1 : 0; delete unit.movesSpent; }
@@ -168,5 +177,8 @@ export function step(state: GameState, command: Command, content: Content = cont
   }
   if (!knowledgeRefreshed) refreshKnowledge(next, content);
   if (!expansionRecorded) events.push(...recordExpansion(state, next, command, events, content));
+  // W3 (v30 §2.5 E1): once gold recovers to ≥ 0 mid-turn, lift bankruptcy status immediately
+  // without resetting deficitRounds (only the round-end boundary clears consecutive deficit count).
+  if (isV30(next)) for (const player of Object.values(next.players)) if (player.bankrupt && player.gold >= 0) delete player.bankrupt;
   return { ok: true, state: next, events: events.map((payload, index) => ({ seq: next.commandSeq, index, payload })) };
 }

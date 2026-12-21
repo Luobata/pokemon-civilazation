@@ -21,12 +21,18 @@ import type { MapFeatures } from './terrain.ts';
 export type AiPersonality = 'expansion' | 'aggressive' | 'conservative';
 export type Score = { playerId: number; total: number; cities: number; population: number; species: number; techs: number; knockdowns: number };
 export type GameOutcome = { kind: 'conquest' | 'score' | 'playerDefeat' | 'pokedex' | 'origin' | 'championship' | 'contest' | 'faith'; winners: number[]; ranking: Score[]; round: number };
+export type PeaceReparationsOffer = { payerId: number; gold: number };
+export type PeaceReparationsProposal = PeaceReparationsOffer & { escrowed: boolean };
 export type Diplomacy = { a: number; b: number; status: 'peace' | 'war'; changedAtRound: number; declaredBy: number | null;
   cooldownUntilRound: number; rejectedAtRound: Record<number, number>; citiesLostSinceWar: Record<number, number>;
-  proposal: { proposerId: number; recipientId: number } | null };
-export type DiplomacyAction = { type: 'DeclareWar'; targetPlayerId: number } | { type: 'MakePeace'; targetPlayerId: number }
+  proposal: { proposerId: number; recipientId: number; reparations?: PeaceReparationsProposal } | null };
+export type DiplomacyAction = { type: 'DeclareWar'; targetPlayerId: number }
+  | { type: 'MakePeace'; targetPlayerId: number; reparations?: PeaceReparationsOffer }
   | { type: 'RespondPeace'; targetPlayerId: number; accept: boolean };
-export type DiplomacyEvent = { type: 'DiplomacyChanged'; relation: Diplomacy };
+export type DiplomacyEvent =
+  | { type: 'DiplomacyChanged'; relation: Diplomacy }
+  | { type: 'ReparationsPaid'; public: true; payerId: number; payeeId: number; gold: number }
+  | { type: 'ReparationsRefunded'; playerId: number; gold: number };
 /** Per-game sight-blocking rule; `off` (or absent) is the plain-radius sight every older game used. */
 export type VisionOcclusion = 'off' | 'peaks' | 'forest';
 export const VISION_OCCLUSIONS: readonly VisionOcclusion[] = ['off', 'peaks', 'forest'];
@@ -92,6 +98,10 @@ export type PlayerState = {
   ballInventory: Record<BallId, number>; registeredSpeciesIds: SpeciesId[];
   /** `progressByTech` has one key per technology of the game's content. `tree` (v22 only): research follows the branching tree. */
   research: { techId: TechId | null; progressByTech: Record<TechId, number>; unlockedIds: TechId[]; reserve: number; tree?: true };
+  /** W3 (v30 §2.5 E1): consecutive round-end deficit count (absent when solvent or before v30). */
+  deficitRounds?: number;
+  /** W3 (v30 §2.5 E1): active bankruptcy status — −15% overworld attack, no map healing, no new Pokémon training (absent before v30). */
+  bankrupt?: true;
 };
 export type EconomyAction =
   | { type: 'FoundCity'; unitId: number }
@@ -111,6 +121,7 @@ export type EconomyEvent = { playerId: number } & (
   | { type: 'ProductionWaiting'; cityId: number; enteredAtRound: number; sourceOrderId: number; definitionId: string }
   | { type: 'UnitTrained'; cityId: number; orderId: number; unit: UnitState }
   | { type: 'UnitRemoved'; unitId: number; reason: 'deficitDisbanded' }
+  | { type: 'GoldDeficit'; gold: number; deficitRounds: number }
   | { type: 'GoldSettled'; income: number; upkeep: number; refundedUpkeep: number; goldBefore: number; goldAfter: number }
   | { type: 'ResearchProgressed'; techId: TechId | null; progress: number; reserve: number }
   | { type: 'TechCompleted'; techId: TechId }
@@ -157,7 +168,9 @@ export type PlayerView = {
   diplomacy: GameState['diplomacy'];
   outcome: GameOutcome | null; roundLimit: 100 | 200 | 300;
   civilizations: { id: number; eliminated: boolean; leaderId?: LeaderId }[];
-  economy: { player: PlayerState; cities: (CityState & { yields: Yield; availableTileIds: number[] })[] };
+  economy: { player: PlayerState; cities: (CityState & { yields: Yield; availableTileIds: number[] })[];
+    /** W3 (v30 §2.5 E2): projected gold after round-end income and upkeep (absent before v30). */
+    projectedNextGold?: number };
 };
 export type CombatTarget = { kind: 'unit' | 'city'; id: number };
 export type CombatAction = { type: 'Attack'; unitId: number; target: CombatTarget }
@@ -190,6 +203,6 @@ export type VisibleEvent = { seq: number; payload:
   | Exclude<EventPayload, { type: 'Moved' }>
 };
 export type StepResult = { ok: true; state: GameState; events: GameEvent[] }
-  | { ok: false; reason: 'game-ended' | 'diplomacy-unavailable' | 'not-your-turn' | 'stale-command' | 'invalid-command' | 'unit-unavailable' | 'no-action' | 'unreachable' | 'city-unavailable' | 'invalid-production' | 'contested-territory' | 'invalid-work' | 'research-unavailable' | 'purchase-unavailable' | 'invalid-city-site' | 'attack-unavailable' | 'capture-unavailable' | 'evolution-unavailable'
+  | { ok: false; reason: 'game-ended' | 'diplomacy-unavailable' | 'reparations-unaffordable' | 'not-your-turn' | 'stale-command' | 'invalid-command' | 'unit-unavailable' | 'no-action' | 'unreachable' | 'city-unavailable' | 'invalid-production' | 'contested-territory' | 'invalid-work' | 'research-unavailable' | 'purchase-unavailable' | 'invalid-city-site' | 'attack-unavailable' | 'capture-unavailable' | 'evolution-unavailable'
     /** v24 C: a rival trainer's Pokémon cannot be caught. */
     | 'capture-rival' };
