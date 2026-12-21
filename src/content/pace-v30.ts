@@ -71,8 +71,22 @@ export const WORLD_V30_TUNING: WorldV30Tuning = {
 };
 
 // ---------- Diplomacy section (W6) ----------
-export type DiplomacyV30Tuning = Record<string, never>;
-export const DIPLOMACY_V30_TUNING: DiplomacyV30Tuning = {};
+export type DiplomacyV30Tuning = {
+  reparationsMinGold: number;
+  reparationsMaxGold: number;
+  reparationsCooldownRounds: number;
+  callToArmsJoinTrust: number;
+  callToArmsRefuseTrust: number;
+  callToArmsRefuseCooldownRounds: number;
+};
+export const DIPLOMACY_V30_TUNING: DiplomacyV30Tuning = {
+  reparationsMinGold: 10,
+  reparationsMaxGold: 300,
+  reparationsCooldownRounds: 10,
+  callToArmsJoinTrust: 15,
+  callToArmsRefuseTrust: -25,
+  callToArmsRefuseCooldownRounds: 10,
+};
 
 export type Pace30Tuning = {
   faith: FaithV30Tuning;

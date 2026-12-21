@@ -29,6 +29,7 @@ export function expansionActionFields(content: Content = GAME_CONTENT): Record<E
   ProposeAlliance: { targetPlayerId: 'id' }, RespondAlliance: { targetPlayerId: 'id', accept: 'boolean' },
   DissolveAlliance: { targetPlayerId: 'id' }, BetrayAlliance: { targetPlayerId: 'id' },
     ProposeTrade: { targetPlayerId: 'id' }, RespondTrade: { targetPlayerId: 'id', accept: 'boolean' },
+  RespondCallToArms: { defenderId: 'id', aggressorId: 'id', join: 'boolean' },
   ImproveTile: { unitId: 'id', tileIndex: 'id', kind: IMPROVEMENT_IDS },
   SetCharter: { charterId: CHARTER_IDS },
   SetPolicies: { policyIds: 'policyIds' },

@@ -107,6 +107,12 @@ export type CivilizationVictory = {
   tablets?: string[];
   season?: number;
 };
+export type CallToArmsRequest = {
+  allyId: number;
+  aggressorId: number;
+  defenderId: number;
+  round: number;
+};
 export type CivilizationState = {
   version: 1;
   initializedRound: number;
@@ -124,6 +130,8 @@ export type CivilizationState = {
     victory: { playerId: number; season: number; round: number } | null;
   };
   relations: Record<string, CivilizationRelation>;
+  /** W6 (v30+): pending defensive call-to-arms requests (omitted before v30 to preserve legacy serialization). */
+  callToArms?: CallToArmsRequest[];
   victory: CivilizationVictory | null;
 };
 export type CivilizationAction =
@@ -133,6 +141,7 @@ export type CivilizationAction =
   | { type: 'EstablishSanctuary'; siteId: string; unitId: number }
   | { type: 'ChallengeGuardian'; siteId: string; unitIds: number[] }
   | { type: 'RegisterChampionshipTeam'; unitIds: number[] }
+  | { type: 'RespondCallToArms'; defenderId: number; aggressorId: number; join: boolean }
   | { type: 'ProposeAlliance' | 'RespondAlliance' | 'DissolveAlliance' | 'ProposeTrade' | 'RespondTrade' | 'BetrayAlliance';
       targetPlayerId: number;
       accept?: boolean;
@@ -150,9 +159,11 @@ export type CivilizationEvent =
   | { type: 'ChampionshipLineupAnnounced'; public: true; season: number; round: number; entrants: { entrantId: string; name: string; speciesIds: SpeciesId[] }[] }
   | { type: 'ChampionshipTeamRegistered'; playerId: number; unitIds: number[]; power: number; season: number }
   | { type: 'ChampionshipResolved'; public: true; playerId: number | null; season: ChampionshipSeason }
-  | { type: 'AllianceChanged'; public: boolean; playerIds: [number, number]; status: 'proposed' | 'active' | 'dissolved' | 'betrayed'; proposerId?: number }
+  | { type: 'AllianceChanged'; public: boolean; playerIds: [number, number]; status: 'proposed' | 'active' | 'dissolved' | 'betrayed' | 'rejected' | 'expired'; proposerId?: number }
   | { type: 'TradeChanged'; public: boolean; playerIds: [number, number]; status: 'proposed' | 'active' | 'expired' | 'ended'; proposerId?: number }
   | { type: 'TradeSettled'; playerId: number; targetPlayerId: number; gold: number; trust: number }
+  | { type: 'CallToArmsIssued'; playerId: number; defenderId: number; aggressorId: number }
+  | { type: 'CallToArmsResponded'; public: true; playerId: number; defenderId: number; aggressorId: number; join: boolean }
   | { type: 'CivilizationProductionConsumed'; playerId: number; cityId: number; amount: number }
   | { type: 'CivilizationVictoryAchieved'; playerId: number; kind: 'origin' | 'championship'; round: number };
 export type CivilizationPlanningCity = { id: number; food: number; hasProduction: boolean };
@@ -225,6 +236,8 @@ export type CivilizationView = {
     lineup?: ChampionshipNpc[];
   };
   relations: CivilizationRelationView[];
+  /** W6 (v30+): pending call-to-arms requests addressed to this viewer (omitted before v30). */
+  callToArms?: CallToArmsRequest[];
   planning: CivilizationPlanningState;
 };
 

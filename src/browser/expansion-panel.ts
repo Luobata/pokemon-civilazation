@@ -10,6 +10,7 @@ import { victoryTargets } from '../content/opening.ts';
 import { RARE_BERRIES, RARE_BERRY_IDS, RARE_BERRY_RULES } from '../content/rare-berries.ts';
 import type { Command, PlayerView } from '../core/model.ts';
 import { LEADER_KITS } from '../core/leader-systems.ts';
+import { activeViewCallToArms } from '../core/alliances.ts';
 import { viewAtPeaceWithAll } from '../core/civilization-model.ts';
 import { hexDistance } from '../core/hex.ts';
 import { unitDefinition, contentForView, techOf } from '../content/units.ts';
@@ -243,6 +244,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
       + leagueLineupMarkup(view)
       + (civ.championship.lineup?.length && !viewLeagueRoster(view).length ? `<p>本届公布的联盟训练家：${civ.championship.lineup.map(npc => `${escape(npc.name)}（${npc.roster.map(member => CONTENT.species[member.speciesId]?.name ?? member.speciesId).join('、')}）`).join('；')}</p>` : '')
     + `<p>阵容：${own.slice(0, 6).map(unit => `#${unit.id} ${unit.kind === 'pokemon' ? CONTENT.species[unit.speciesId].name : ''}`).join('、')}</p><p>最近冠军：${civ.championship.history.map(season => `第${season.season}届 ${season.championPlayerId === null ? (viewLeagueTrainer(view, season.championEntrantId) ? escape(trainerDisplayName(viewLeagueTrainer(view, season.championEntrantId)!)) : 'NPC') : `文明${season.championPlayerId + 1}`}`).join('；') || '尚未举办'}</p>`);
+  const pendingCallDefenders = v30 ? new Set(activeViewCallToArms(view).map(req => req.defenderId)) : new Set<number>();
   html += card('s28-deep-diplomacy', '联盟、贸易与信任', '<p>和平时期可提议结盟与贸易。贸易每五轮给双方 4 金币并增进信任；背叛需 20 金币，信任降至 -50 并进入冷却。</p>'
     + civ.relations.filter(relation => !view.civilizations.find(civ => civ.id === relation.targetPlayerId)?.eliminated).map(relation => {
       const targetPlayerId = relation.targetPlayerId;
@@ -252,7 +254,13 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
       let controls = `<p>${civFlag(view, targetPlayerId)}${civName(view, targetPlayerId)} · 信任 ${relation.trust} · ${relation.allianceSinceRound !== null ? '同盟' : '无同盟'} · ${relation.tradeSinceRound !== null ? '贸易生效' : '无贸易'}</p>`;
       if (relation.allianceProposal?.proposerId === targetPlayerId) controls += button('接受同盟', { type: 'RespondAlliance', targetPlayerId, accept: true }, relation.atPeace) + button('拒绝同盟', { type: 'RespondAlliance', targetPlayerId, accept: false }, relation.atPeace);
       else if (relation.allianceSinceRound === null) controls += button('提议同盟', { type: 'ProposeAlliance', targetPlayerId }, relation.allianceProposal === null && view.round >= relation.betrayalCooldownUntilRound && canPropose(relation.allianceLastProposalRound, relation.allianceLastRejectedRound));
-      else controls += button('解散同盟', { type: 'DissolveAlliance', targetPlayerId }) + button('背叛 · 20 金', { type: 'BetrayAlliance', targetPlayerId }, player.gold >= 20);
+      else {
+        const callPending = pendingCallDefenders.has(targetPlayerId);
+        const dissolveReason = callPending ? '有待处理的协防请求，请先在外交面板或协防弹窗中回应' : undefined;
+        controls += button('解散同盟', { type: 'DissolveAlliance', targetPlayerId }, !callPending, dissolveReason)
+          + button('背叛 · 20 金', { type: 'BetrayAlliance', targetPlayerId }, player.gold >= 20)
+          + (callPending ? `<small class="cta-dissolve-reason" data-cta-dissolve-blocked="${targetPlayerId}">请先回应来自 ${escape(civName(view, targetPlayerId))} 的协防请求，不能通过普通解盟跳过。</small>` : '');
+      }
       if (relation.tradeProposal?.proposerId === targetPlayerId) controls += button('接受贸易', { type: 'RespondTrade', targetPlayerId, accept: true }, relation.atPeace) + button('拒绝贸易', { type: 'RespondTrade', targetPlayerId, accept: false }, relation.atPeace);
       else if (relation.tradeSinceRound === null) controls += button('提议贸易', { type: 'ProposeTrade', targetPlayerId }, relation.tradeProposal === null && canPropose(relation.tradeLastProposalRound, relation.tradeLastRejectedRound));
       return controls;

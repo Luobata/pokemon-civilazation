@@ -1,6 +1,7 @@
 import type { SpeciesId } from '../content/species.ts';
 import { bindEraPanel, renderEraPanel } from './era-panel.ts';
 import { LEADERS, LEADER_IDS, type LeaderId } from '../content/leaders.ts';
+import { isV30 } from '../content/pace-v30.ts';
 import type { EraProgression } from '../content/eras.ts';
 import { EXPANSION_ACTION_FIELDS } from '../core/expansion-commands.ts';
 import { hexToIndex, indexToHex } from '../core/hex.ts';
@@ -100,12 +101,12 @@ function updateOwnerControls(): void {
   }
 }
 
-const BASE_ACTIONS: Record<string, Record<string, 'id' | 'ids' | 'string' | 'boolean' | readonly string[] | 'hex' | 'target' | 'orders'>> = {
+const BASE_ACTIONS: Record<string, Record<string, 'id' | 'ids' | 'string' | 'boolean' | readonly string[] | 'hex' | 'target' | 'orders' | 'reparations'>> = {
   EndTurn: {}, Move: { unitId: 'id', to: 'hex' }, FoundCity: { unitId: 'id' }, SetResearch: { techId: 'string' },
   SetProductionQueue: { cityId: 'id', orders: 'orders' }, AssignWork: { cityId: 'id', workedTileIds: 'ids', lockedTileIds: 'ids' },
   BuyBall: { cityId: 'id', ballId: ['pokeBall', 'greatBall'], quantity: 'id' }, Attack: { unitId: 'id', target: 'target' },
   Capture: { unitId: 'id', targetUnitId: 'id', ballId: ['pokeBall', 'greatBall'] }, Evolve: { unitId: 'id', intoSpeciesId: 'string' },
-  DeclareWar: { targetPlayerId: 'id' }, MakePeace: { targetPlayerId: 'id' }, RespondPeace: { targetPlayerId: 'id', accept: 'boolean' },
+  DeclareWar: { targetPlayerId: 'id' }, MakePeace: { targetPlayerId: 'id', reparations: 'reparations' }, RespondPeace: { targetPlayerId: 'id', accept: 'boolean' },
 };
 
 function defaultFor(rule: unknown): unknown {
@@ -115,6 +116,7 @@ function defaultFor(rule: unknown): unknown {
   if (rule === 'hex') return { q: 0, r: 0 };
   if (rule === 'target') return { kind: 'unit', id: 0 };
   if (rule === 'orders') return [{ item: { kind: 'logistics', defId: 'settler' } }];
+  if (rule === 'reparations') return { payerId: view?.playerId ?? 0, gold: 50 };
   if (Array.isArray(rule)) return rule[0];
   return null;
 }
@@ -124,7 +126,10 @@ actionSelect.value = 'EndTurn';
 function actionForType(type: string): Record<string, unknown> {
   const action: Record<string, unknown> = { type };
   const fields = type in BASE_ACTIONS ? BASE_ACTIONS[type] : EXPANSION_ACTION_FIELDS[type as keyof typeof EXPANSION_ACTION_FIELDS] as Record<string, unknown>;
-  for (const [key, rule] of Object.entries(fields)) action[key] = defaultFor(rule);
+  for (const [key, rule] of Object.entries(fields)) {
+    if (type === 'MakePeace' && key === 'reparations' && view && !isV30(view)) continue;
+    action[key] = defaultFor(rule);
+  }
   if (ui.selected !== null && 'unitId' in fields) action.unitId = ui.selected;
   if (ui.selectedCity !== null && 'cityId' in fields) action.cityId = ui.selectedCity;
   return action;

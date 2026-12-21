@@ -1,6 +1,7 @@
 import { cloneStateForStep } from './clone.ts';
 import { applyExpansionAction, recordExpansion, resolveExpansionRound, validateExpansionAction } from './expansion.ts';
 import { isExpansionAction } from './expansion-commands.ts';
+import { expireCallToArms } from './alliances.ts';
 import { applyDiplomacyAction, expirePeaceProposals, validateDiplomacyAction } from './diplomacy.ts';
 import { finishGame } from './victory.ts';
 import { applyCombatAction, validateCombatAction } from './combat.ts';
@@ -33,7 +34,7 @@ const EMBARKED_BLOCKED = new Set(['ImproveTile', 'RepairImprovement', 'PillageIm
 const KNOWLEDGE_INVARIANT_ACTIONS = new Set<string>([
   'SetResearch', 'SetProductionQueue', 'AssignWork', 'BuyBall', 'SetCharter',
   'DeclareWar', 'MakePeace', 'RespondPeace',
-  'ProposeAlliance', 'RespondAlliance', 'DissolveAlliance', 'BetrayAlliance', 'ProposeTrade', 'RespondTrade',
+  'ProposeAlliance', 'RespondAlliance', 'DissolveAlliance', 'BetrayAlliance', 'ProposeTrade', 'RespondTrade', 'RespondCallToArms',
   'MakeOffering', 'SummonPhantom', 'RegisterChampionshipTeam',
   'BuildContestHall', 'HoldContest', 'EnterContest', 'GiftBerry',
   'FoundFaith', 'SpreadFaith', 'PurifyCity', 'PromoteUnit',
@@ -133,6 +134,7 @@ export function step(state: GameState, command: Command, content: Content = cont
     layTraderRoad(next, moving, path);
   } else if (action.type === 'EndTurn') {
     events.push(...expirePeaceProposals(next, command.actorId));
+    events.push(...expireCallToArms(next, command.actorId));
     const nextIndex = (state.turnOrder.indexOf(state.activePlayerId) + 1) % state.turnOrder.length;
     next.activePlayerId = state.turnOrder[nextIndex];
     if (nextIndex === 0) {

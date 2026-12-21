@@ -20,12 +20,18 @@ import type { MapFeatures } from './terrain.ts';
 export type AiPersonality = 'expansion' | 'aggressive' | 'conservative';
 export type Score = { playerId: number; total: number; cities: number; population: number; species: number; techs: number; knockdowns: number };
 export type GameOutcome = { kind: 'conquest' | 'score' | 'playerDefeat' | 'pokedex' | 'origin' | 'championship' | 'contest' | 'faith'; winners: number[]; ranking: Score[]; round: number };
+export type PeaceReparationsOffer = { payerId: number; gold: number };
+export type PeaceReparationsProposal = PeaceReparationsOffer & { escrowed: boolean };
 export type Diplomacy = { a: number; b: number; status: 'peace' | 'war'; changedAtRound: number; declaredBy: number | null;
   cooldownUntilRound: number; rejectedAtRound: Record<number, number>; citiesLostSinceWar: Record<number, number>;
-  proposal: { proposerId: number; recipientId: number } | null };
-export type DiplomacyAction = { type: 'DeclareWar'; targetPlayerId: number } | { type: 'MakePeace'; targetPlayerId: number }
+  proposal: { proposerId: number; recipientId: number; reparations?: PeaceReparationsProposal } | null };
+export type DiplomacyAction = { type: 'DeclareWar'; targetPlayerId: number }
+  | { type: 'MakePeace'; targetPlayerId: number; reparations?: PeaceReparationsOffer }
   | { type: 'RespondPeace'; targetPlayerId: number; accept: boolean };
-export type DiplomacyEvent = { type: 'DiplomacyChanged'; relation: Diplomacy };
+export type DiplomacyEvent =
+  | { type: 'DiplomacyChanged'; relation: Diplomacy }
+  | { type: 'ReparationsPaid'; public: true; payerId: number; payeeId: number; gold: number }
+  | { type: 'ReparationsRefunded'; playerId: number; gold: number };
 /** Per-game sight-blocking rule; `off` (or absent) is the plain-radius sight every older game used. */
 export type VisionOcclusion = 'off' | 'peaks' | 'forest';
 export const VISION_OCCLUSIONS: readonly VisionOcclusion[] = ['off', 'peaks', 'forest'];
@@ -196,6 +202,6 @@ export type VisibleEvent = { seq: number; payload:
   | Exclude<EventPayload, { type: 'Moved' }>
 };
 export type StepResult = { ok: true; state: GameState; events: GameEvent[] }
-  | { ok: false; reason: 'game-ended' | 'diplomacy-unavailable' | 'not-your-turn' | 'stale-command' | 'invalid-command' | 'unit-unavailable' | 'no-action' | 'unreachable' | 'city-unavailable' | 'invalid-production' | 'contested-territory' | 'invalid-work' | 'research-unavailable' | 'purchase-unavailable' | 'invalid-city-site' | 'attack-unavailable' | 'capture-unavailable' | 'evolution-unavailable'
+  | { ok: false; reason: 'game-ended' | 'diplomacy-unavailable' | 'reparations-unaffordable' | 'not-your-turn' | 'stale-command' | 'invalid-command' | 'unit-unavailable' | 'no-action' | 'unreachable' | 'city-unavailable' | 'invalid-production' | 'contested-territory' | 'invalid-work' | 'research-unavailable' | 'purchase-unavailable' | 'invalid-city-site' | 'attack-unavailable' | 'capture-unavailable' | 'evolution-unavailable'
     /** v24 C: a rival trainer's Pokémon cannot be caught. */
     | 'capture-rival' };

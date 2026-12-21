@@ -628,7 +628,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     expect(viewGoldSinkQuote(observe(state29, 0, content), { type: 'RushProduction', cityId: city29.id }, content).ok).toBe(true);
   });
 
-  test('C1 pve-science map (seed 2027, 24x16) v30 AI run to round 40 has zero escapable rampager civilian knockdowns', () => {
+  test('C1 pve-science map (seed 2027, 24x16) v30 AI run has zero escapable rampager civilian knockdowns through round 40 and positive rampager startles by round 60', () => {
     const setup: GameSetup = {
       seed: 2027,
       width: 24,
@@ -647,40 +647,70 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     const query = { ...RULE_QUERIES, content };
     const memory: RejectedCitySite[] = [];
     let state = createGame(setup, content);
-    let improperRampagerCivilianKills = 0;
-    let startledCount = 0;
-    while (!state.outcome && state.round <= 40 && state.commandSeq < 50_000) {
-      const before = state;
-      const rampagersBefore = new Set(before.expansion?.world.rampagingUnitIds ?? []);
-      const view = observe(before, before.activePlayerId, content);
-      const command = planNext(view, query, memory);
-      const res = step(before, command, content);
-      if (res.ok) {
-        const rampagers = new Set([...rampagersBefore, ...(res.state.expansion?.world.rampagingUnitIds ?? [])]);
-        for (const ev of res.events) {
-          if (ev.payload.type === 'CivilianFled') startledCount++;
-          if (ev.payload.type === 'BattleResolved' && rampagers.has(ev.payload.attackerId)) {
-            for (const kd of ev.payload.knockdowns ?? []) {
-              if (kd.target.kind === 'logistics') {
-                const attacker = before.units[ev.payload.attackerId] ?? res.state.units[ev.payload.attackerId];
-                const victim = before.units[kd.target.id];
-                const escorted = victim && isMapUnit(victim) ? stateProtectedCivilian(before, victim, content) : false;
-                const escape = attacker && victim && isMapUnit(attacker) && isMapUnit(victim) ? fleeTile(before, attacker, victim, content) : null;
-                if (escorted || escape !== null) improperRampagerCivilianKills++;
+    let completedRound40 = false;
+    let rampagerBattlesThrough40 = 0;
+    let improperKillsThrough40 = 0;
+    let totalStartledThrough60 = 0;
+    let rampagerStartledThrough60 = 0;
+    let wildStartledThrough60 = 0;
+    let improperKillsThrough60 = 0;
+
+    const recordStep = (before: GameState, after: GameState, events: ReturnType<typeof step> extends infer R ? R extends { ok: true; events: infer E } ? E : never : never) => {
+      const rampagers = new Set([
+        ...(before.expansion?.world.rampagingUnitIds ?? []),
+        ...(after.expansion?.world.rampagingUnitIds ?? []),
+      ]);
+      const inFirst40 = before.round <= 40;
+      for (const ev of events) {
+        if (ev.payload.type === 'CivilianFled') {
+          totalStartledThrough60++;
+          if (rampagers.has(ev.payload.wildId)) rampagerStartledThrough60++;
+          else wildStartledThrough60++;
+        }
+        if (ev.payload.type === 'BattleResolved' && rampagers.has(ev.payload.attackerId)) {
+          if (inFirst40) rampagerBattlesThrough40++;
+          for (const kd of ev.payload.knockdowns ?? []) {
+            if (kd.target.kind === 'logistics') {
+              const attacker = before.units[ev.payload.attackerId] ?? after.units[ev.payload.attackerId];
+              const victim = before.units[kd.target.id];
+              const escorted = victim && isMapUnit(victim) ? stateProtectedCivilian(before, victim, content) : false;
+              const escape = attacker && victim && isMapUnit(attacker) && isMapUnit(victim) ? fleeTile(before, attacker, victim, content) : null;
+              if (escorted || escape !== null) {
+                improperKillsThrough60++;
+                if (inFirst40) improperKillsThrough40++;
               }
             }
           }
         }
+      }
+      if (after.round > 40) completedRound40 = true;
+    };
+
+    while (!state.outcome && state.round <= 60 && state.commandSeq < 50_000) {
+      const before = state;
+      const view = observe(before, before.activePlayerId, content);
+      const command = planNext(view, query, memory);
+      const res = step(before, command, content);
+      if (res.ok) {
+        recordStep(before, res.state, res.events);
         state = res.state;
       } else {
         rememberCityRejection(memory, view, command, res.reason);
         const ended = step(before, { actorId: view.playerId, expectedSeq: view.commandSeq, action: { type: 'EndTurn' } }, content);
         if (!ended.ok) break;
+        recordStep(before, ended.state, ended.events);
         state = ended.state;
       }
     }
-    expect(startledCount).toBeGreaterThan(0);
-    expect(improperRampagerCivilianKills).toBe(0);
+    // Stage 1 (module-plan.md §2.4 C1 checkpoint): actually completed round 40 with active rampager combat and 0 improper civilian kills.
+    expect(completedRound40).toBe(true);
+    expect(rampagerBattlesThrough40).toBeGreaterThan(0);
+    expect(improperKillsThrough40).toBe(0);
+    // Stage 2 (same trajectory continued through round 60): non-vacuous rampager-sourced CivilianFled > 0 and cumulative improper kills still 0.
+    expect(state.round).toBeGreaterThan(60);
+    expect(rampagerStartledThrough60 + wildStartledThrough60).toBe(totalStartledThrough60);
+    expect(rampagerStartledThrough60).toBeGreaterThan(0);
+    expect(improperKillsThrough60).toBe(0);
   }, 60_000);
 
   test('E1 round-end boundary (legal EndTurn + save/replay): trade gold recovering to 0 or > 0 clears deficitRounds so next deficit keeps grace buffer and sustained deficit disbands max 1', () => {

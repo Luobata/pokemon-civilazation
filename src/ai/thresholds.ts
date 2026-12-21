@@ -20,6 +20,19 @@ const defaults = {
   expansionMaySiege: true,
   expansionSiegeStrength: 2000,
   expansionBorderDistance: 5,
+  // W6 (v30): reparations peace and optional call-to-arms thresholds (ratios in thousandths).
+  peaceReparationsOfferRatio: 700,
+  peaceReparationsOfferLostCities: 1,
+  peaceReparationsOfferMaxGold: 150,
+  peaceReparationsOfferGoldPercent: 50,
+  peaceReparationsAcceptPayGoldPercent: 60,
+  peaceReparationsAcceptReceiveBase: 50,
+  peaceReparationsAcceptReceivePerCity: 25,
+  peaceReparationsThirdPartyWatchPercent: 75,
+  callToArmsJoinRatio: 600,
+  callToArmsAggressiveJoinRatio: 400,
+  callToArmsMinTrust: 20,
+  callToArmsConservativeLeagueWindow: 10,
 };
 export const AI_THRESHOLDS = Object.freeze(defaults);
 export type AiThresholds = typeof AI_THRESHOLDS;

@@ -40,6 +40,7 @@ import { GREAT_PEOPLE_BY_ID } from '../content/great-people.ts';
 import { NEST_TIER_NAMES } from '../core/nest-growth.ts';
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
+import { activeViewCallToArms } from '../core/alliances.ts';
 import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
@@ -48,7 +49,8 @@ export type ToastTarget = { kind: 'screen'; screen: 'research' | 'legends' | 'er
 export type ToastTone = 'research' | 'production' | 'growth' | 'wonder' | 'war' | 'info';
 /** When a persistent notification has been handled without clicking it (the player made the choice elsewhere). */
 export type ToastResolve = { kind: 'research' } | { kind: 'city-queued'; cityId: number } | { kind: 'peace-answered'; otherId: number }
-  | { kind: 'unit-recovered'; unitId: number } | { kind: 'dedication' } | { kind: 'faith-pressure'; cityId: number };
+  | { kind: 'unit-recovered'; unitId: number } | { kind: 'dedication' } | { kind: 'faith-pressure'; cityId: number }
+  | { kind: 'call-to-arms-answered'; defenderId: number; aggressorId: number };
 export type Toast = { id: number; tone: ToastTone; icon: string; title: string; detail: string; action?: string; target: ToastTarget;
   persistent: boolean; resolve?: ToastResolve; /** A newer notification with the same key replaces the older one. */ key?: string;
   /** Playtest 2026-11 U8: a strategic event (war, a city lost or taken, a legend clue, the rival, the league, a wonder lost) is drawn apart from routine pings. */
@@ -154,10 +156,53 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       const relation = payload.relation;
       if (relation.a !== me && relation.b !== me) return null;
       const other = relation.a === me ? relation.b : relation.a;
-      if (relation.proposal && relation.proposal.recipientId === me) return toast('info', '✉', `${civName(view, other)}提议停战`, '在外交页面接受或拒绝。', { kind: 'screen', screen: 'diplomacy' }, '外交',
-        decision({ kind: 'peace-answered', otherId: other }, `peace:${other}`));
+      if (relation.proposal && relation.proposal.recipientId === me) {
+        const rep = relation.proposal.reparations;
+        const detail = rep
+          ? rep.payerId === me
+            ? `对方要求你支付 ${rep.gold} 金停战赔款；在外交页面接受或拒绝。`
+            : `对方愿支付 ${rep.gold} 金停战赔款（已托管）；在外交页面接受或拒绝。`
+          : '在外交页面接受或拒绝。';
+        return toast('info', '✉', `${civName(view, other)}提议${rep ? '赔款' : ''}停战`, detail, { kind: 'screen', screen: 'diplomacy' }, '外交',
+          decision({ kind: 'peace-answered', otherId: other }, `peace:${other}`));
+      }
       if (relation.status === 'war' && relation.changedAtRound >= view.round - 1 && relation.declaredBy !== me) return strategic(toast('war', '⚔', `${civName(view, other)}向你宣战！`, '保护城市和开拓队。', { kind: 'screen', screen: 'diplomacy' }, '外交',
         decision(undefined, `war:${other}`)));
+      return null;
+    }
+    case 'ReparationsPaid': {
+      if (payload.payeeId === me) {
+        return toast('growth', '✉', `收到停战赔款 ${payload.gold} 金`, `${civName(view, payload.payerId)} 支付了 ${payload.gold} 金停战赔款；双方进入 10 轮固定停战冷却。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
+      }
+      if (payload.payerId === me) {
+        return toast('info', '✉', `已支付停战赔款 ${payload.gold} 金`, `向 ${civName(view, payload.payeeId)} 支付了 ${payload.gold} 金停战赔款；双方进入 10 轮固定停战冷却。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
+      }
+      return toast('info', '✉', `${civName(view, payload.payerId)} 向 ${civName(view, payload.payeeId)} 赔款 ${payload.gold} 金停战`, '双方已缔结赔款停战协定（固定冷却 10 轮）。', { kind: 'screen', screen: 'diplomacy' }, '外交');
+    }
+    case 'ReparationsRefunded':
+      if (payload.playerId !== me) return null;
+      return toast('info', '✉', `退还停战托管金 ${payload.gold} 金`, '停战提案被拒、过期或对方出局，已托管的赔款已全额退回国库。', { kind: 'screen', screen: 'diplomacy' }, '外交');
+    case 'CallToArmsIssued':
+      if (payload.playerId !== me) return null;
+      return strategic(toast('war', '⚔', `${civName(view, payload.defenderId)} 请求协防`,
+        `${civName(view, payload.aggressorId)} 向盟友宣战：参战信任 +15 但本届大会不能报名；拒绝解除同盟、信任 −25、10 轮冷却。`,
+        { kind: 'screen', screen: 'diplomacy' }, '处理协防',
+        decision({ kind: 'call-to-arms-answered', defenderId: payload.defenderId, aggressorId: payload.aggressorId }, `cta:${payload.defenderId}:${payload.aggressorId}`)));
+    case 'CallToArmsResponded':
+      return payload.join
+        ? toast('war', '⚔', `${payload.playerId === me ? '你' : civName(view, payload.playerId)}响应协防，向${civName(view, payload.aggressorId)}宣战`,
+          `响应了${civName(view, payload.defenderId)}的协防请求（信任 +15）。`, { kind: 'screen', screen: 'diplomacy' }, '外交')
+        : toast('info', '✕', `${payload.playerId === me ? '你' : civName(view, payload.playerId)}拒绝了${civName(view, payload.defenderId)}的协防请求`,
+          '同盟已解除，信任 −25，10 轮内不能重新结盟。', { kind: 'screen', screen: 'diplomacy' }, '外交');
+    case 'AllianceChanged': {
+      if (!payload.playerIds.includes(me)) return null;
+      const other = payload.playerIds[0] === me ? payload.playerIds[1] : payload.playerIds[0];
+      if (payload.status === 'rejected' && (payload.proposerId === undefined || payload.proposerId === me)) {
+        return toast('info', '✕', `${civName(view, other)}拒绝了你的结盟提议`, '10 轮后可以再次提议结盟。', { kind: 'screen', screen: 'world' }, '查看');
+      }
+      if (payload.status === 'expired') {
+        return toast('info', '…', `与${civName(view, other)}的结盟提议已过期`, '结盟提案在 5 轮内未获回应，已自动取消。', { kind: 'screen', screen: 'world' }, '查看');
+      }
       return null;
     }
     case 'ImprovementPillaged': {
@@ -351,6 +396,15 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
   }
 }
 
+/** Pending W6 call-to-arms requests as rail notifications (useful when loading a save with an open request). */
+export function callToArmsToasts(view: PlayerView): Toast[] {
+  if (!isV30(view)) return [];
+  const me = view.playerId;
+  return activeViewCallToArms(view)
+    .map(req => toastFor({ type: 'CallToArmsIssued', playerId: me, defenderId: req.defenderId, aggressorId: req.aggressorId }, view))
+    .filter((item): item is Toast => item !== null);
+}
+
 /** Playtest 2026-11 B1: the notice 5 rounds and 1 round before a league season (null on other rounds). */
 export function leagueCountdownToast(view: PlayerView): Toast | null {
   const note = leagueCountdown(view);
@@ -433,6 +487,11 @@ export function toastResolved(item: Toast, view: PlayerView): boolean {
   if (resolve?.kind === 'research') return view.economy.player.research.techId !== null;
   if (resolve?.kind === 'city-queued') { const city = view.economy.cities.find(candidate => candidate.id === resolve.cityId); return !city || city.queue.length > 0; }
   if (resolve?.kind === 'peace-answered') return !view.diplomacy.some(pair => pair.proposal?.recipientId === view.playerId && pair.proposal.proposerId === resolve.otherId);
+  if (resolve?.kind === 'call-to-arms-answered') {
+    return !activeViewCallToArms(view).some(
+      req => req.defenderId === resolve.defenderId && req.aggressorId === resolve.aggressorId,
+    );
+  }
   if (resolve?.kind === 'dedication') return !view.expansion?.eraHonors?.dedication?.pending;
   if (resolve?.kind === 'unit-recovered') return !view.recoveringUnits.some(unit => unit.id === resolve.unitId);
   if (resolve?.kind === 'faith-pressure') {
