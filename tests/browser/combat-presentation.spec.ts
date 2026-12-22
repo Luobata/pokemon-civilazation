@@ -18,6 +18,15 @@ const shots = `${process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots'}/c
 mkdirSync(shots, { recursive: true });
 // DPR 2, like the performance budget (and crisp effect screenshots).
 test.use({ deviceScaleFactor: 2 });
+const CAPTURE_DIAG_RESERVE_MS = 5_000;
+let testStartedAt = 0;
+test.beforeEach(() => { testStartedAt = Date.now(); });
+function captureBudgetMs(requestedMs: number): number {
+  const testTimeout = test.info().timeout;
+  if (testTimeout <= 0) return requestedMs;
+  const elapsed = testStartedAt ? Math.max(0, Date.now() - testStartedAt) : 0;
+  return Math.min(requestedMs, Math.max(1_000, testTimeout - elapsed - CAPTURE_DIAG_RESERVE_MS));
+}
 
 type CanvasCall = { op: string; text?: string; x: number; y: number; w?: number; h?: number; lineWidth?: number; strokeStyle?: string; fillStyle?: string };
 /** Records text and rect draws on the map canvas; the rect list is reset at the start of every map frame. */
@@ -132,7 +141,12 @@ test('V1: damage numbers are outlined and pop on the target; the counter-attack 
   // The camera holds still while the battle plays; it moves on to the next unit afterwards.
   const target = await screenOf(page, fixture.targetPosition), attacker = await screenOf(page, fixture.attacker);
   const clip = await prepareShot(page, fixture.targetPosition);
-  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { effect: 'number', tone: 'counter', progress: .2 }, name: 'v1-counter-number' }]);
+  const finishCapture = await armCaptureMoments(
+    page,
+    clip,
+    [{ moment: { effect: 'number', tone: 'counter', progress: .2 }, name: 'v1-counter-number' }],
+    { maxStepMs: 25, timeoutMs: 10_000, settleMode: 'busy' },
+  );
   await clickHex(page, fixture.targetPosition);
   await finishCapture();
   await idle(page);
@@ -346,64 +360,194 @@ async function prepareShot(page: Page, hex: Hex) {
   return { x: Math.max(0, Math.min(p.width - 520, p.x - 260)), y: Math.max(0, Math.min(p.height - 360, p.y - 200)), width: 520, height: 360 };
 }
 type CaptureTarget = { moment: Moment; name: string };
+type CapturedMomentMeta = { frame: number; progress?: number; alpha?: number };
+type CaptureDiag = {
+  frames: number;
+  missing: string[];
+  captured: Record<string, CapturedMomentMeta>;
+  seenEffects: Record<string, number>;
+  seenPoses: Record<number, number>;
+  reason: string | null;
+};
 type CaptureHandle = {
   done: boolean;
+  failed: string | null;
   stop(): void;
   encode(): Record<string, string>;
-  diag(): { frames: number; missing: string[]; seenEffects: Record<string, number>; seenPoses: Record<number, number> };
+  diag(): CaptureDiag;
+};
+type CaptureOptions = {
+  /** Cap per-frame timeline step (ms) while presentation is active so slow software frames never skip narrow windows. */
+  maxStepMs?: number;
+  /** Default wait timeout (ms), always clamped inside the test's remaining Playwright timeout budget. */
+  timeoutMs?: number;
+  /** Fail fast once a blocking presentation has started and returned to idle without hitting all moments. */
+  settleMode?: 'busy' | 'none';
 };
 /**
- * Arms a single in-page animation-frame watcher BEFORE the trigger click so short-lived effects (e.g. 170 ms ranged
- * projectiles) are never missed across Playwright IPC round-trips, and blits matched crops to offscreen canvases
- * without running `toDataURL('image/png')` mid-animation (preventing one capture from stalling the next).
+ * Arms a deterministic in-page animation-frame watcher BEFORE the trigger click:
+ * - Intercepts `requestAnimationFrame` while armed so each rendered frame is inspected synchronously right after
+ *   `main.ts` paints `#map` (eliminating rAF ordering races with `sampleFrames` or subsequent frames).
+ * - Caps per-frame timeline advance (`maxStepMs`) only while a presentation is active, so slow DPR=2 software frames
+ *   under concurrent workers cannot leap past narrow effect windows (e.g. the 85 ms mid-late ranged projectile window).
+ * - Blits matched crops to offscreen canvases (<1 ms) and defers PNG encoding until all targets finish.
+ * - Fails fast on presentation settle or strictly inside the remaining Playwright test timeout budget so `diag` is
+ *   never swallowed by an outer test timeout, and always restores native `requestAnimationFrame` on exit.
  */
-async function armCaptureMoments(page: Page, clip: Awaited<ReturnType<typeof prepareShot>>, targets: readonly CaptureTarget[]) {
-  await page.evaluate(({ clip, targets }) => {
+async function armCaptureMoments(
+  page: Page,
+  clip: Awaited<ReturnType<typeof prepareShot>>,
+  targets: readonly CaptureTarget[],
+  options: CaptureOptions = {},
+) {
+  const maxStepMs = options.maxStepMs ?? 25;
+  const defaultTimeoutMs = options.timeoutMs ?? 10_000;
+  const settleMode = options.settleMode ?? 'busy';
+  await page.evaluate(({ clip, targets, maxStepMs, settleMode }) => {
     const win = window as unknown as ExposedMain & { __capture?: CaptureHandle };
     win.__capture?.stop();
     const pending = [...targets];
     const canvases: Record<string, HTMLCanvasElement> = {};
+    const captured: Record<string, CapturedMomentMeta> = {};
     const seenEffects: Record<string, number> = {};
     const seenPoses: Record<number, number> = {};
-    let frames = 0, rafId = 0, active = true;
+    let frames = 0, active = true, restored = false;
+    let sawBusy = false, idleAfterBusy = 0;
+
+    const origRAF = window.requestAnimationFrame;
+    const nativeRAF = origRAF.bind(window);
+    const nativeCAF = window.cancelAnimationFrame.bind(window);
+    let watcherId = 0;
+    let lastRawNow: number | null = null, virtualNow: number | null = null, wasPacing = false;
+
+    const isSkipBusy = () => {
+      const skip = document.querySelector<HTMLButtonElement>('#skip');
+      return Boolean(skip && !skip.disabled);
+    };
+    const hasPresentationActivity = () => {
+      const frame = win.__main.developerAdapter.getPresentation().frame;
+      return isSkipBusy() || frame.effects.some(effect => effect.kind !== 'tap') || frame.poses.length > 0;
+    };
+    const restoreRAF = () => {
+      if (restored) return;
+      restored = true;
+      window.requestAnimationFrame = origRAF;
+      if (watcherId) { nativeCAF(watcherId); watcherId = 0; }
+    };
     const handle: CaptureHandle = {
       done: pending.length === 0,
-      stop() { active = false; if (rafId) cancelAnimationFrame(rafId); },
+      failed: null,
+      stop() { active = false; restoreRAF(); },
       encode() {
         const out: Record<string, string> = {};
         for (const [name, canvas] of Object.entries(canvases)) out[name] = canvas.toDataURL('image/png');
         return out;
       },
-      diag() { return { frames, missing: pending.map(t => t.name), seenEffects, seenPoses }; },
+      diag() {
+        return {
+          frames,
+          missing: pending.map(t => t.name),
+          captured: { ...captured },
+          seenEffects: { ...seenEffects },
+          seenPoses: { ...seenPoses },
+          reason: handle.failed,
+        };
+      },
     };
-    const tick = () => {
+    const stepClock = (rawNow: number): number => {
+      if (rawNow !== lastRawNow) {
+        if (virtualNow === null || lastRawNow === null || !wasPacing || maxStepMs <= 0) {
+          virtualNow = rawNow;
+        } else {
+          const realDt = Math.max(0, rawNow - lastRawNow);
+          virtualNow += Math.min(realDt, maxStepMs);
+        }
+        lastRawNow = rawNow;
+        frames++;
+      }
+      return virtualNow!;
+    };
+    const inspect = () => {
       if (!active) return;
-      frames++;
       const frame = win.__main.developerAdapter.getPresentation().frame;
       for (const effect of frame.effects) seenEffects[effect.kind] = Math.max(seenEffects[effect.kind] ?? -1, effect.progress);
       for (const pose of frame.poses) if (pose.alpha !== undefined) seenPoses[pose.id] = Math.min(seenPoses[pose.id] ?? 2, pose.alpha);
       for (let i = pending.length - 1; i >= 0; i--) {
         const { moment, name } = pending[i]!;
-        const now = 'effect' in moment
-          ? frame.effects.some(effect => effect.kind === moment.effect && effect.progress >= moment.progress && (!moment.tone || (effect as { tone?: string }).tone === moment.tone))
-          : frame.poses.some(pose => pose.id === moment.pose && pose.alpha !== undefined && pose.alpha < moment.alphaBelow);
-        if (!now) continue;
+        let matched: CapturedMomentMeta | null = null;
+        if ('effect' in moment) {
+          const hit = frame.effects.find(effect => effect.kind === moment.effect && effect.progress >= moment.progress && (!moment.tone || (effect as { tone?: string }).tone === moment.tone));
+          if (hit) matched = { frame: frames, progress: hit.progress };
+        } else {
+          const hit = frame.poses.find(pose => pose.id === moment.pose && pose.alpha !== undefined && pose.alpha < moment.alphaBelow);
+          if (hit) matched = { frame: frames, alpha: hit.alpha };
+        }
+        if (!matched) continue;
         const map = document.querySelector<HTMLCanvasElement>('#map')!, ratio = map.width / map.clientWidth, crop = document.createElement('canvas');
         crop.width = Math.round(clip.width * ratio); crop.height = Math.round(clip.height * ratio);
         crop.getContext('2d')!.drawImage(map, clip.x * ratio, clip.y * ratio, clip.width * ratio, clip.height * ratio, 0, 0, crop.width, crop.height);
         canvases[name] = crop;
+        captured[name] = matched;
         pending.splice(i, 1);
       }
-      if (!pending.length) { handle.done = true; active = false; return; }
-      rafId = requestAnimationFrame(tick);
+      if (!pending.length) { handle.done = true; handle.stop(); }
+    };
+    const watch: FrameRequestCallback = rawNow => {
+      watcherId = 0;
+      if (!active) return;
+      stepClock(rawNow);
+      inspect();
+      if (!active) return;
+      const busyNow = isSkipBusy();
+      const activeNow = hasPresentationActivity();
+      wasPacing = activeNow;
+      if (settleMode === 'busy') {
+        if (busyNow) { sawBusy = true; idleAfterBusy = 0; }
+        else if (sawBusy && !activeNow) {
+          idleAfterBusy++;
+          if (idleAfterBusy >= 6) {
+            handle.failed = 'presentation settled to idle before capturing all moments';
+            handle.stop();
+            return;
+          }
+        }
+      }
+      if (active) watcherId = nativeRAF(watch);
     };
     win.__capture = handle;
-    if (!handle.done) rafId = requestAnimationFrame(tick);
-  }, { clip, targets });
+    if (!handle.done) {
+      window.requestAnimationFrame = (cb: FrameRequestCallback) => nativeRAF(rawNow => {
+        if (!active) { cb(rawNow); return; }
+        const now = stepClock(rawNow);
+        try {
+          cb(now);
+        } finally {
+          if (active) {
+            inspect();
+            if (active && hasPresentationActivity()) wasPacing = true;
+          }
+        }
+      });
+      watcherId = nativeRAF(watch);
+    }
+  }, { clip, targets, maxStepMs, settleMode });
 
-  return async (timeout = 30_000) => {
+  return async (timeout?: number) => {
+    const effectiveTimeout = captureBudgetMs(timeout ?? defaultTimeoutMs);
+    let state: { done: boolean; failed: string | null } | undefined;
     try {
-      await page.waitForFunction(() => Boolean((window as unknown as { __capture?: CaptureHandle }).__capture?.done), undefined, { polling: 'raf', timeout });
+      await page.waitForFunction(
+        () => {
+          const cap = (window as unknown as { __capture?: CaptureHandle }).__capture;
+          return Boolean(cap && (cap.done || cap.failed));
+        },
+        undefined,
+        { polling: 'raf', timeout: effectiveTimeout },
+      );
+      state = await page.evaluate(() => {
+        const cap = (window as unknown as { __capture?: CaptureHandle }).__capture;
+        return cap ? { done: cap.done, failed: cap.failed } : undefined;
+      });
     } catch (error) {
       const diag = await page.evaluate(() => {
         const cap = (window as unknown as { __capture?: CaptureHandle }).__capture;
@@ -412,18 +556,28 @@ async function armCaptureMoments(page: Page, clip: Awaited<ReturnType<typeof pre
         return info;
       }).catch(() => undefined);
       throw new Error(
-        `captureMoment timed out after ${timeout}ms (diag=${JSON.stringify(diag)}): ${error instanceof Error ? error.message : String(error)}`,
+        `captureMoment timed out after ${effectiveTimeout}ms (diag=${JSON.stringify(diag)}): ${error instanceof Error ? error.message : String(error)}`,
         { cause: error },
       );
     }
-    const encoded = await page.evaluate(() => {
+    if (!state?.done) {
+      const diag = await page.evaluate(() => {
+        const cap = (window as unknown as { __capture?: CaptureHandle }).__capture;
+        const info = cap?.diag();
+        cap?.stop();
+        return info;
+      });
+      throw new Error(`captureMoment failed fast (${state?.failed ?? 'incomplete'}): diag=${JSON.stringify(diag)}`);
+    }
+    const result = await page.evaluate(() => {
       const cap = (window as unknown as { __capture?: CaptureHandle }).__capture!;
       cap.stop();
-      return cap.encode();
+      return { encoded: cap.encode(), captured: cap.diag().captured };
     });
-    for (const [name, data] of Object.entries(encoded)) {
+    for (const [name, data] of Object.entries(result.encoded)) {
       writeFileSync(`${shots}/${name}.png`, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
     }
+    return result.captured;
   };
 }
 
@@ -436,10 +590,15 @@ test('V3: the attacker lunges, a ranged hit flies in its type colour, lands with
   const clip = await prepareShot(page, fixture.targetPosition);
   await settle(page);
   const frames = await sampleFrames(page, 75);
-  const finishCapture = await armCaptureMoments(page, clip, [
-    { moment: { effect: 'projectile', progress: .5 }, name: 'v3-projectile' },
-    { moment: { effect: 'impact', progress: .15 }, name: 'v3-impact' },
-  ]);
+  const finishCapture = await armCaptureMoments(
+    page,
+    clip,
+    [
+      { moment: { effect: 'projectile', progress: .5 }, name: 'v3-projectile' },
+      { moment: { effect: 'impact', progress: .15 }, name: 'v3-impact' },
+    ],
+    { maxStepMs: 25, timeoutMs: 10_000, settleMode: 'busy' },
+  );
   await clickHex(page, fixture.targetPosition);
   await finishCapture();
   await idle(page);
@@ -474,7 +633,12 @@ test('V5: a knocked-down Pokémon sinks, turns grey and fades with a 休养 tag 
   await settle(page);
   const frames = await sampleFrames(page, 70);
   // Early in the fade, so the grey afterimage and its tag are both in the shot.
-  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { pose: fixture.target.id, alphaBelow: .62 }, name: 'v5-knockdown' }]);
+  const finishCapture = await armCaptureMoments(
+    page,
+    clip,
+    [{ moment: { pose: fixture.target.id, alphaBelow: .62 }, name: 'v5-knockdown' }],
+    { maxStepMs: 25, timeoutMs: 30_000, settleMode: 'busy' },
+  );
   await clickHex(page, fixture.targetPosition);
   await finishCapture();
   await idle(page);
@@ -504,7 +668,12 @@ test('V6: an AI takes our city — the old banner tears off and the new colour s
   await focusOn(page, fixture.city, 8);
   const clip = await prepareShot(page, fixture.city);
   const frames = await sampleFrames(page, 2400);
-  const finishCapture = await armCaptureMoments(page, clip, [{ moment: { effect: 'sweep', progress: .28 }, name: 'v6-city-capture' }]);
+  const finishCapture = await armCaptureMoments(
+    page,
+    clip,
+    [{ moment: { effect: 'sweep', progress: .28 }, name: 'v6-city-capture' }],
+    { maxStepMs: 80, timeoutMs: 30_000, settleMode: 'busy' },
+  );
   await page.locator('#end-turn').click({ modifiers: ['Shift'] });
   await finishCapture();
   await expect(page.locator('#end-turn')).toBeEnabled({ timeout: 30_000 });
