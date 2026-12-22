@@ -4,6 +4,7 @@ import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { deserializeSave, serializeSave } from '../../src/app/save.ts';
+import type { SaveFile } from '../../src/app/save.ts';
 import { isLeaderId } from '../../src/content/leaders.ts';
 import { contentFor, STARTER_IDS, unitDefinition } from '../../src/content/units.ts';
 import { hexDistance, hexToIndex, indexToHex } from '../../src/core/hex.ts';
@@ -731,9 +732,12 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
     expect(resumed.meta.settlement).toBeNull();
 
     // At round 13, validate every generated legal action against core step()
+    // (resumeMatch above already verified authoritative replay via deserializeSave; avoid repeating the same 179-command replay here).
     const { packet } = await getSeatState(dir, 0, { token: tok0 });
     expect(packet.legalActions).not.toBeNull();
-    const save = deserializeSave(await readFile(path.join(dir, 'save.json'), 'utf8'));
+    const save = JSON.parse(await readFile(path.join(dir, 'save.json'), 'utf8')) as SaveFile;
+    expect(save.state.commandSeq).toBe(resumed.meta.commandSeq);
+    expect(save.log.commands).toHaveLength(resumed.verifiedCommands);
     const content = contentFor(save.state.setup);
     const actions = collectCatalogActions(packet.legalActions!);
     expect(actions.length).toBeGreaterThan(5);

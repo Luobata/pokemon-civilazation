@@ -359,19 +359,20 @@ export async function runBotLoop(options: {
     expectedSeq: number,
     reason: string,
   ): Promise<ActResult> => {
+    const includeState = action.type !== 'EndTurn';
     if (isHttp) {
       return httpJson<ActResult>(
         options.url!,
         `/api/arena/matches/${encodeURIComponent(matchId)}/act`,
         options.token!,
-        { method: 'POST', body: { action, expectedSeq, reason, includeState: true } },
+        { method: 'POST', body: { action, expectedSeq, reason, includeState } },
       );
     }
     return submitSeatAction(options.matchDir!, options.seatId!, action, {
       expectedSeq,
       reason,
       token: options.token,
-      includeState: true,
+      includeState,
     });
   };
 

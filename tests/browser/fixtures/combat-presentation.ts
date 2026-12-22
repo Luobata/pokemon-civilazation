@@ -3,6 +3,7 @@ import { planNext } from '../../../src/ai/plan.ts';
 import { rememberCityRejection } from '../../../src/ai/memory.ts';
 import type { RejectedCitySite } from '../../../src/ai/memory.ts';
 import { GameSession } from '../../../src/app/session.ts';
+import { serializeSave } from '../../../src/app/save.ts';
 import { contentFor } from '../../../src/content/units.ts';
 import { hexDistance } from '../../../src/core/hex.ts';
 import type { Hex } from '../../../src/core/hex.ts';
@@ -37,39 +38,61 @@ function classify(preview: Extract<AttackPreview, { ok: true }>, distance: numbe
   return null;
 }
 
-/** Plays seed `seed` until `need` is found (recording any other situation met on the way) or the game ends. */
+type SeedCursor = { content: ReturnType<typeof contentFor>; driver: GameSession; memory: RejectedCitySite[]; done: boolean };
+const cursors = new Map<number, SeedCursor>();
+
+function cursorFor(seed: number): SeedCursor {
+  let cursor = cursors.get(seed);
+  if (!cursor) {
+    const setup = setupFor(seed), content = contentFor(setup);
+    cursor = { content, driver: new GameSession(setup, content), memory: [], done: false };
+    cursors.set(seed, cursor);
+  }
+  return cursor;
+}
+
+/** Plays (or resumes) seed `seed` until `need` is found (recording any other situation met on the way) or the game ends. */
 function search(seed: number, found: Found, need: keyof Found) {
-  const setup = setupFor(seed), content = contentFor(setup);
-  const driver = new GameSession(setup);
-  const memory: RejectedCitySite[] = [];
-  while (!found[need]) {
+  const cursor = cursorFor(seed);
+  const { content, driver, memory } = cursor;
+  while (!found[need] && !cursor.done) {
     const state = driver.getState();
-    if (state.outcome || state.round > 90 || state.activePlayerId !== 0) return;
+    if (state.outcome || state.round > 90 || state.activePlayerId !== 0) { cursor.done = true; return; }
     const view = driver.getView();
-    for (const unit of view.units) if (unit.ownerId === 0 && unit.kind === 'pokemon' && unit.actionLeft) {
-      for (const other of view.units) if (other.ownerId !== 0) {
-        const target = { kind: 'unit' as const, id: other.id };
-        const preview = previewAttack(view, unit.id, target, content);
-        if (!preview.ok) continue;
-        const scenario = classify(preview, hexDistance(unit.position, other.position, view.map), other.ownerId !== null && other.kind === 'pokemon');
-        if (scenario && !found[scenario]) found[scenario] = { save: driver.save(), seed, round: view.round, unitId: unit.id, target, attacker: unit.position, targetPosition: other.position, preview };
+    const scanAttacks = !found.counter || !found.ranged || (need === 'knockdown' && !found.knockdown);
+    if (scanAttacks) {
+      for (const unit of view.units) if (unit.ownerId === 0 && unit.kind === 'pokemon' && unit.actionLeft) {
+        const range = content.species[unit.speciesId].range;
+        for (const other of view.units) if (other.ownerId !== 0) {
+          const distance = hexDistance(unit.position, other.position, view.map);
+          if (distance < 1 || distance > range) continue;
+          const target = { kind: 'unit' as const, id: other.id };
+          const preview = previewAttack(view, unit.id, target, content);
+          if (!preview.ok) continue;
+          const scenario = classify(preview, distance, other.ownerId !== null && other.kind === 'pokemon');
+          if (scenario && !found[scenario]) found[scenario] = { save: driver.save(), seed, round: view.round, unitId: unit.id, target, attacker: unit.position, targetPosition: other.position, preview };
+        }
       }
+      if (found[need]) return;
     }
     const command = planNext(view, { ...RULE_QUERIES, content }, memory);
-    const before = command.action.type === 'EndTurn' && (!found.ai || !found.capture) ? driver.save() : null;
+    const wantEndTurn = command.action.type === 'EndTurn' && (!found.ai || !found.capture);
+    const beforeLog = wantEndTurn ? driver.exportLog() : null;
     let result = driver.issue(command.action);
     if (!result.ok) {
       rememberCityRejection(memory, view, command, result.reason);
       result = driver.issue({ type: 'EndTurn' });
       if (!result.ok) throw new Error(`Combat presentation fixture rejected EndTurn: ${result.reason}`);
     }
-    if (before) {
+    if (beforeLog) {
       const battles = driver.presentationQueue.flatMap(event => event.payload.type === 'BattleResolved' && state.units[event.payload.attackerId]?.ownerId !== 0 ? [event.payload] : []);
-      if (battles.length && !found.ai) found.ai = { save: before, seed, round: view.round, battles: battles.map(battle => battle.positions) };
+      let beforeSave: string | null = null;
+      const getBeforeSave = () => beforeSave ?? (beforeSave = serializeSave(state, beforeLog));
+      if (battles.length && !found.ai) found.ai = { save: getBeforeSave(), seed, round: view.round, battles: battles.map(battle => battle.positions) };
       const capture = battles.find(battle => battle.capturedCity && battle.target.kind === 'city');
       if (capture && !found.capture) {
         const cityId = capture.target.id;
-        found.capture = { save: before, seed, round: view.round, cityId, city: capture.positions[1], attacker: capture.positions[0],
+        found.capture = { save: getBeforeSave(), seed, round: view.round, cityId, city: capture.positions[1], attacker: capture.positions[0],
           previousOwner: state.cities[cityId].ownerId, ownerId: driver.getState().cities[cityId]?.ownerId ?? null };
       }
     }

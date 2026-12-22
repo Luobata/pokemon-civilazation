@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { generateRealGame, realGameLog } from './fixtures/real-game.ts';
 import { createGame } from '../../src/core/game.ts';
 import { contentFor } from '../../src/content/units.ts';
@@ -87,7 +88,9 @@ test('complete small-map game with milestone screenshots and identical command r
   });
   expect(finalLog.commands).toEqual(game.commands);
   expect(errors).toEqual([]);
-  await writeFile(process.env.M6_UI_OUTPUT ?? '/tmp/m6-ui-results.json', JSON.stringify({
+  const uiOut = process.env.M6_UI_OUTPUT ?? 'test-results/m6-ui-results.json';
+  await mkdir(dirname(uiOut), { recursive: true });
+  await writeFile(uiOut, JSON.stringify({
     seed: game.setup.seed, commands: game.commands.length, round: game.finalState.round,
     outcome: game.finalState.outcome, milestones: game.milestones,
     screenshots: [...taken].map(name => `${acceptance}/m6ui-${name}.png`), visualChecks,

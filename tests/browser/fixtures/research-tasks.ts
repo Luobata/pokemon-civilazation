@@ -56,6 +56,6 @@ let cached: ResearchFixture | undefined;
 /** Seat 0 can finish "knock out 2" on a wild species with one attack. */
 export function knockoutTaskFixture(): ResearchFixture {
   if (cached) return cached;
-  for (const seed of [2, 1, 3, 4, 5, 6]) { const found = play(seed); if (found) return cached = found; }
+  for (const seed of [3, 2, 1, 4, 5, 6]) { const found = play(seed); if (found) return cached = found; }
   throw new Error('No seed reached the research knockout moment');
 }

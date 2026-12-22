@@ -1,7 +1,7 @@
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
 import { CITY_PROJECT_IDS, CITY_PROJECT_INFO } from '../../src/content/pace-v27.ts';
 import { DEDICATION_IDS, DEDICATIONS } from '../../src/content/dedications.ts';
-import { DISTRICT_IDS, DISTRICTS } from '../../src/content/districts.ts';
+import { DISTRICT_IDS, DISTRICTS, districtTech } from '../../src/content/districts.ts';
 import { BALLS } from '../../src/content/economy.ts';
 import type { BallId, BuildingId, TechId } from '../../src/content/economy.ts';
 import { TREE_BUILDING_TECH, TREE_CLASS_HMS, TREE_DISTRICT_TECH, TREE_EFFECTS, TREE_RECRUITS } from '../../src/content/tech-tree.ts';
@@ -30,7 +30,7 @@ import { tradeDestinations } from '../../src/core/city-network.ts';
 import { cityProjectBlocker, viewCityProjectInput, viewProjectsDone } from '../../src/core/city-projects.ts';
 import { CONTEST_RULES } from '../../src/core/contests.ts';
 import { viewContestEntryBlocker } from '../../src/core/contest-seasons.ts';
-import { districtSites } from '../../src/core/districts.ts';
+import { districtBlocker, districtViewInput } from '../../src/core/districts.ts';
 import { canResearch } from '../../src/core/economy-commands.ts';
 import { canMega, primaryEssence } from '../../src/core/era-abilities.ts';
 import { viewGoldSinkQuote, viewTmTypes } from '../../src/core/gold-sinks.ts';
@@ -238,10 +238,36 @@ function buildPolicyPresets(view: PlayerView): LegalActionEntry[] {
   return results;
 }
 
+type MoveContext = {
+  roads: ReturnType<typeof moveTerrain>;
+  harbors: ReturnType<typeof harborTiles>;
+  knownForeign: ReturnType<typeof knownCities>;
+  visibleEnemies: PlayerView['units'];
+  resourceIndices: Set<number>;
+  sanctuaryIndices: Set<number>;
+  gymIndices: Set<number>;
+  nestIndices: Set<number>;
+};
+
+function createMoveContext(view: PlayerView, content: Content): MoveContext {
+  return {
+    roads: moveTerrain(view),
+    harbors: harborTiles(view.map, view.cities, view.playerId, content),
+    knownForeign: knownCities(view).filter(c => c.ownerId !== view.playerId),
+    visibleEnemies: view.units.filter(u => u.ownerId !== view.playerId),
+    resourceIndices: new Set((view.expansion?.world.resources ?? []).filter(r => r.remaining > 0).map(r => r.tileIndex)),
+    sanctuaryIndices: new Set((view.expansion?.civilization.sanctuaries ?? []).filter(s => s.ownerId === null || (s.ownerId === view.playerId && !s.guardianDefeated))
+      .map(s => hexToIndex(s.position, view.map)).filter((i): i is number => i !== null)),
+    gymIndices: new Set((view.expansion?.gymCircuit?.gyms ?? []).filter(g => !(view.expansion?.gymCircuit?.badges[view.playerId] ?? []).includes(g.id)).map(g => g.tileIndex)),
+    nestIndices: new Set((view.expansion?.world.nests ?? []).map(n => n.tileIndex)),
+  };
+}
+
 function summarizeMoveDestinations(
   view: PlayerView,
   unit: MapUnit,
   content: Content,
+  moveCtx: MoveContext,
   rejectedCitySites?: ReadonlySet<string>,
 ): LegalUnitActions['move'] {
   if (!unit.actionLeft) return null;
@@ -249,17 +275,9 @@ function summarizeMoveDestinations(
   const indices = Object.keys(paths).map(Number);
   if (!indices.length) return null;
 
-  const roads = moveTerrain(view);
+  const { roads, harbors, knownForeign, visibleEnemies, resourceIndices, sanctuaryIndices, gymIndices, nestIndices } = moveCtx;
   const budget = movementBudget(view, unit, content);
   const spent = unit.movesSpent ?? 0;
-  const harbors = harborTiles(view.map, view.cities, view.playerId, content);
-  const knownForeign = knownCities(view).filter(c => c.ownerId !== view.playerId);
-  const visibleEnemies = view.units.filter(u => u.ownerId !== view.playerId);
-  const resourceIndices = new Set((view.expansion?.world.resources ?? []).filter(r => r.remaining > 0).map(r => r.tileIndex));
-  const sanctuaryIndices = new Set((view.expansion?.civilization.sanctuaries ?? []).filter(s => s.ownerId === null || (s.ownerId === view.playerId && !s.guardianDefeated))
-    .map(s => hexToIndex(s.position, view.map)).filter((i): i is number => i !== null));
-  const gymIndices = new Set((view.expansion?.gymCircuit?.gyms ?? []).filter(g => !(view.expansion?.gymCircuit?.badges[view.playerId] ?? []).includes(g.id)).map(g => g.tileIndex));
-  const nestIndices = new Set((view.expansion?.world.nests ?? []).map(n => n.tileIndex));
   const isSettler = unit.kind === 'logistics' && unit.role === 'settler';
 
   const scored = indices.map(index => {
@@ -410,6 +428,15 @@ export function buildLegalActions(
 
   // 5. Units
   const unitsCatalog: LegalUnitActions[] = [];
+  const moveCtx = createMoveContext(view, content);
+  const stonePaths = stoneEvolutionsFor(content);
+  const gen = playerGeneration(player, view.eraProgression);
+  const tmTypes = viewTmTypes(view);
+  const canTryCapture = player.research.unlockedIds.includes('domestication')
+    && (player.ballInventory.pokeBall > 0 || player.ballInventory.greatBall > 0);
+  const foreignUnits = view.units.filter(u => u.ownerId !== view.playerId);
+  const wildPokemon = foreignUnits.filter((u): u is Extract<MapUnit, { kind: 'pokemon' }> => u.ownerId === null && u.kind === 'pokemon');
+  const foreignCities = view.cities.filter(c => c.ownerId !== view.playerId);
   for (const unit of ownUnits) {
     const def = unitDefinition(unit, content);
     const budget = movementBudget(view, unit, content);
@@ -434,49 +461,53 @@ export function buildLegalActions(
 
     if (unit.actionLeft) {
       if (unit.kind === 'pokemon') {
-        // Attacks against visible enemy/wild units
-        for (const other of view.units) {
-          if (other.ownerId === view.playerId) continue;
-          const prev = previewAttack(view, unit.id, { kind: 'unit', id: other.id }, content);
-          if (prev.ok) {
-            const targetDef = unitDefinition(other, content);
-            attacks.push({
-              label: `攻击单位 #${other.id} ${targetDef.name}(HP ${other.hp}, 伤 ${prev.damage.min}-${prev.damage.max}, 反 ${prev.counter.damage}, 击坠:${prev.knockdown})`,
-              action: { type: 'Attack', unitId: unit.id, target: { kind: 'unit', id: other.id } },
-              meta: { damage: prev.damage, counter: prev.counter, knockdown: prev.knockdown, targetOwnerId: other.ownerId },
-            });
-          }
-        }
-        // Attacks against visible foreign cities
-        for (const city of view.cities) {
-          if (city.ownerId === view.playerId) continue;
-          const prev = previewAttack(view, unit.id, { kind: 'city', id: city.id }, content);
-          if (prev.ok) {
-            const hp = view.combat.cities[city.id]?.hp ?? 0;
-            attacks.push({
-              label: `攻城 #${city.id}(文明${city.ownerId ?? '中立'}, HP ${hp}, 伤 ${prev.damage.min}-${prev.damage.max}, 反 ${prev.counter.damage})`,
-              action: { type: 'Attack', unitId: unit.id, target: { kind: 'city', id: city.id } },
-              meta: { damage: prev.damage, counter: prev.counter, knockdown: prev.knockdown, cityOwnerId: city.ownerId, isHq: city.headquartersOf === city.ownerId },
-            });
-          }
-        }
-        // Captures
-        for (const other of view.units) {
-          if (other.ownerId !== null || other.kind !== 'pokemon') continue;
-          for (const ballId of ['pokeBall', 'greatBall'] as BallId[]) {
-            const prev = previewCapture(view, unit.id, other.id, ballId, content);
+        const range = content.species[unit.speciesId].range;
+        if (!embarked) {
+          // Attacks against visible enemy/wild units
+          for (const other of foreignUnits) {
+            if (hexDistance(unit.position, other.position, view.map) > range) continue;
+            const prev = previewAttack(view, unit.id, { kind: 'unit', id: other.id }, content);
             if (prev.ok) {
-              captures.push({
-                label: `用${BALLS[ballId].name}捕捉 #${other.id} ${content.species[other.speciesId].name}(成功率 ${prev.probability}%)`,
-                action: { type: 'Capture', unitId: unit.id, targetUnitId: other.id, ballId },
-                meta: { probability: prev.probability, speciesId: other.speciesId },
+              const targetDef = unitDefinition(other, content);
+              attacks.push({
+                label: `攻击单位 #${other.id} ${targetDef.name}(HP ${other.hp}, 伤 ${prev.damage.min}-${prev.damage.max}, 反 ${prev.counter.damage}, 击坠:${prev.knockdown})`,
+                action: { type: 'Attack', unitId: unit.id, target: { kind: 'unit', id: other.id } },
+                meta: { damage: prev.damage, counter: prev.counter, knockdown: prev.knockdown, targetOwnerId: other.ownerId },
               });
+            }
+          }
+          // Attacks against visible foreign cities
+          for (const city of foreignCities) {
+            if (hexDistance(unit.position, city.position, view.map) > range) continue;
+            const prev = previewAttack(view, unit.id, { kind: 'city', id: city.id }, content);
+            if (prev.ok) {
+              const hp = view.combat.cities[city.id]?.hp ?? 0;
+              attacks.push({
+                label: `攻城 #${city.id}(文明${city.ownerId ?? '中立'}, HP ${hp}, 伤 ${prev.damage.min}-${prev.damage.max}, 反 ${prev.counter.damage})`,
+                action: { type: 'Attack', unitId: unit.id, target: { kind: 'city', id: city.id } },
+                meta: { damage: prev.damage, counter: prev.counter, knockdown: prev.knockdown, cityOwnerId: city.ownerId, isHq: city.headquartersOf === city.ownerId },
+              });
+            }
+          }
+          // Captures
+          if (canTryCapture) {
+            for (const other of wildPokemon) {
+              if (hexDistance(unit.position, other.position, view.map) !== 1) continue;
+              for (const ballId of ['pokeBall', 'greatBall'] as BallId[]) {
+                if (player.ballInventory[ballId] < 1) continue;
+                const prev = previewCapture(view, unit.id, other.id, ballId, content);
+                if (prev.ok) {
+                  captures.push({
+                    label: `用${BALLS[ballId].name}捕捉 #${other.id} ${content.species[other.speciesId].name}(成功率 ${prev.probability}%)`,
+                    action: { type: 'Capture', unitId: unit.id, targetUnitId: other.id, ballId },
+                    meta: { probability: prev.probability, speciesId: other.speciesId },
+                  });
+                }
+              }
             }
           }
         }
         // Regular evolutions (including rare candy)
-        const stonePaths = stoneEvolutionsFor(content);
-        const gen = playerGeneration(player, view.eraProgression);
         const tileIndex = hexToIndex(unit.position, view.map);
         const biome = tileIndex === null ? null : (view.map.tiles[tileIndex] ?? null);
         for (const evo of evolutionOptions(content, unit.speciesId)) {
@@ -506,7 +537,6 @@ export function buildLegalActions(
         }
         // Clear nests
         if (!embarked) {
-          const range = content.species[unit.speciesId].range;
           for (const nest of exp?.world.nests ?? []) {
             if (hexDistance(unit.position, nest.position, view.map) <= range) {
               nests.push({
@@ -636,7 +666,7 @@ export function buildLegalActions(
       }
       // TeachMove (free or affordable TMs, up to 3 samples to keep compact)
       let tmAdded = 0;
-      for (const typeId of viewTmTypes(view)) {
+      for (const typeId of tmTypes) {
         const tmQuote = viewGoldSinkQuote(view, { type: 'TeachMove', unitId: unit.id, typeId }, content);
         if (tmQuote.ok && tmAdded < 3) {
           goldSinks.push({
@@ -653,7 +683,7 @@ export function buildLegalActions(
       }
     }
 
-    const move = summarizeMoveDestinations(view, unit, content, options.rejectedCitySites);
+    const move = summarizeMoveDestinations(view, unit, content, moveCtx, options.rejectedCitySites);
     const hasAny = attacks.length || captures.length || foundCity || evolutions.length || improvements.length || repairs.length
       || pillage || tradeRoutes.length || nests.length || harvests.length || sanctuaryEstablish || promotions.length
       || eraAbilities.length || goldSinks.length || stances.length || move;
@@ -693,6 +723,10 @@ export function buildLegalActions(
   const projectsDone = viewProjectsDone(view);
   const leaderKit = player.leaderId ? LEADER_KITS[player.leaderId] : null;
   const ownsAnySanctuary = (exp?.civilization.sanctuaries ?? []).some(s => s.ownerId === view.playerId);
+  const unlockedDistrictIds = exp?.districts
+    ? DISTRICT_IDS.filter(distId => player.research.unlockedIds.includes(districtTech(distId)))
+    : [];
+  const distInput = unlockedDistrictIds.length > 0 ? districtViewInput(view) : null;
 
   for (const city of ownCities) {
     const hallShare = exp?.contests?.own.building[city.id] !== undefined ? Math.max(1, Math.floor(city.yields.production / 2)) : 0;
@@ -729,23 +763,56 @@ export function buildLegalActions(
     if (exp?.cityNetwork && city.buildingIds.includes(CITY_NETWORK_RULES.trader.building)) {
       pushProd('职能:商队(trader)', { kind: 'logistics', defId: 'trader' }, '开通国内商路增加粮食与金币');
     }
-    // Trainable Pokémon (check deployment tile existence too!)
+    // Trainable Pokémon (check deployment tile existence too; cache by terrain/role capability per city)
+    const deployCache = new Map<string, boolean>();
     for (const speciesId of trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression)) {
-      if (content.species[speciesId].role === 'fast' && !player.research.unlockedIds.includes('riding')) continue;
-      if (classTrainingBlocker(view, player, view.eraProgression, badges, speciesId, content)) continue;
-      if (!deploymentTileExists(view.map as Parameters<typeof deploymentTileExists>[0], city.position, { kind: 'pokemon', speciesId }, content)) continue;
       const s = content.species[speciesId];
+      if (s.role === 'fast' && !player.research.unlockedIds.includes('riding')) continue;
+      if (classTrainingBlocker(view, player, view.eraProgression, badges, speciesId, content)) continue;
+      const deployKey = `${s.terrain.join(',')}|${s.role === 'naval' ? 'N' : s.typeId === 'flying' ? 'F' : 'G'}`;
+      let canDeploy = deployCache.get(deployKey);
+      if (canDeploy === undefined) {
+        canDeploy = deploymentTileExists(view.map as Parameters<typeof deploymentTileExists>[0], city.position, { kind: 'pokemon', speciesId }, content);
+        deployCache.set(deployKey, canDeploy);
+      }
+      if (!canDeploy) continue;
       pushProd(`宝可梦:${s.name}(${s.role}, 攻${s.attack}/防${s.defense})`, { kind: 'pokemon', defId: speciesId });
     }
-    // Districts (top valid tiles per district kind)
-    if (exp?.districts) {
-      for (const distId of DISTRICT_IDS) {
-        const dDef = DISTRICTS[distId];
-        const dEff = `${formatYieldEffect(dDef.base)}（邻接加成）`;
-        const sites = districtSites(view, city.id, distId).filter(s => s.reason === null).slice(0, MAX_DISTRICT_SITES_PER_KIND);
-        for (const site of sites) {
-          const pos = indexToHex(site.tileIndex, view.map);
-          pushProd(`设施区:${dDef.name}@(${pos.q},${pos.r})`, { kind: 'district', defId: distId, tileIndex: site.tileIndex }, dEff);
+    // Districts (top valid tiles per district kind; only scan tiles within workRadius in ascending tileIndex order)
+    if (distInput) {
+      const ownedDistrictKinds = new Set<string>();
+      let ownedDistrictCount = 0;
+      for (const item of distInput.completed) {
+        if (item.cityId === city.id) { ownedDistrictCount++; ownedDistrictKinds.add(item.kind); }
+      }
+      for (const item of distInput.projects) {
+        if (item.cityId === city.id) { ownedDistrictCount++; ownedDistrictKinds.add(item.kind); }
+      }
+      if (ownedDistrictCount < 2) {
+        const radius = workRadius(city);
+        const candidateSet = new Set<number>();
+        for (let dr = -radius; dr <= radius; dr++) {
+          const dqMin = Math.max(-radius, -dr - radius);
+          const dqMax = Math.min(radius, -dr + radius);
+          for (let dq = dqMin; dq <= dqMax; dq++) {
+            if (dq === 0 && dr === 0) continue;
+            const idx = hexToIndex({ q: city.position.q + dq, r: city.position.r + dr }, view.map);
+            if (idx !== null) candidateSet.add(idx);
+          }
+        }
+        const candidateTiles = [...candidateSet].sort((a, b) => a - b);
+        for (const distId of unlockedDistrictIds) {
+          if (ownedDistrictKinds.has(distId)) continue;
+          const dDef = DISTRICTS[distId];
+          const dEff = `${formatYieldEffect(dDef.base)}（邻接加成）`;
+          let found = 0;
+          for (const tileIndex of candidateTiles) {
+            if (districtBlocker(distInput, city.id, distId, tileIndex) !== null) continue;
+            const pos = indexToHex(tileIndex, view.map);
+            pushProd(`设施区:${dDef.name}@(${pos.q},${pos.r})`, { kind: 'district', defId: distId, tileIndex }, dEff);
+            found++;
+            if (found >= MAX_DISTRICT_SITES_PER_KIND) break;
+          }
         }
       }
     }

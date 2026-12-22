@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { cpus, platform, release } from 'node:os';
+import { dirname } from 'node:path';
 import { reachableFixture, verifyImportedReplay } from './fixtures/reachable.ts';
 import { generateRealGame, realGameSave } from './fixtures/real-game.ts';
 import { openDevDrawer } from './ui.ts';
@@ -137,5 +138,7 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
     method: 'Accepted commands replayed identically in Node and Chromium; peak map-unit state loaded through the normal save importer; god view with the full map fitted into the viewport; synchronous Canvas2D CPU draw duration, excluding GPU presentation and frame scheduling; 20 warm-up + 240 measured drawMap calls.',
     results,
   };
-  await writeFile(process.env.M6_PERF_OUTPUT ?? '/tmp/m6-perf-results.json', JSON.stringify(output, null, 2));
+  const perfOut = process.env.M6_PERF_OUTPUT ?? 'test-results/m6-perf-results.json';
+  await mkdir(dirname(perfOut), { recursive: true });
+  await writeFile(perfOut, JSON.stringify(output, null, 2));
 });
