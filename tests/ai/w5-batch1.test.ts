@@ -18,8 +18,9 @@ import { GAME_CONTENT } from '../../src/content/units.ts';
 import { createCity } from '../../src/core/city.ts';
 import { createGame } from '../../src/core/game.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../src/core/hex.ts';
+import { initialMaxLedger } from '../../src/core/max-raids.ts';
 import type { AiPersonality, GameSetup, GameState } from '../../src/core/model.ts';
-import { previewCapture } from '../../src/core/preview.ts';
+import { previewAttack, previewCapture } from '../../src/core/preview.ts';
 import { protectedCivilian } from '../../src/core/stacking.ts';
 import { step } from '../../src/core/step.ts';
 import { createMapUnit } from '../../src/core/unit.ts';
@@ -1260,7 +1261,7 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
       const { state, content, settlerId, escortId, nestPos } = buildSameTileNestScenario({
         personality: 'aggressive',
         escortActionLeft: 1,
-        adjacentWildPos: { q: 3, r: 5 },
+        adjacentWildPos: { q: 4, r: 6 },
       });
       const view = observe(state, 0, content);
       const cmd1 = planNext(view, { ...RULE_QUERIES, content });
@@ -1317,6 +1318,410 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
       const eFinal = vFinal.units.find(u => u.id === escortId)!;
       expect(eFinal.position).toEqual(sFinal.position);
       expect(protectedCivilian(vFinal.units, sFinal, vFinal.map, content)).toBe(true);
+    }
+  });
+
+  test('A5 zero-damage shield-breaking Max Raid attack is recognized as a competing action (settler never enters nest radius 2 alone), contrasted with non-competing controls', () => {
+    const buildMaxRaidEscortScenario = (options: {
+      personality: AiPersonality;
+      shields: number;
+      includeBoss?: boolean;
+      detourTile?: boolean;
+    }) => {
+      // HQ at (2, 5): blocks q=2..5 as city sites so (5, 5) is NOT a city site (cannot FoundCity on arrival!).
+      // Strict corridor r=5, q=2..10; optional safe detour tile at (4, 6)-(4, 7) (dist 3 from nest at (7, 5)).
+      const { state, content } = cleanState({
+        gameplayVersion: 30,
+        personality: options.personality,
+        round: 15,
+        capitalPos: { q: 2, r: 5 },
+      });
+      for (let idx = 0; idx < state.map.tiles.length; idx++) {
+        const h = indexToHex(idx, state.map);
+        const inCorridor = h.r === 5 && h.q >= 2 && h.q <= 10;
+        const inDetour = Boolean(options.detourTile && h.q === 4 && (h.r === 6 || h.r === 7));
+        if (!inCorridor && !inDetour) state.map.tiles[idx] = 'ocean';
+      }
+      // Mountain at (3, 5) gives steelix Max Raid boss enough defense that rattata deals 0 HP damage while shields stand.
+      state.map.tiles[hexToIndex({ q: 3, r: 5 }, state.map)!] = 'mountain';
+      exploreAll(state);
+
+      const nestPos = { q: 7, r: 5 };
+      const nestId = state.nextEntityId++;
+      state.expansion!.world.nests[nestId] = {
+        id: nestId, tileIndex: hexToIndex(nestPos, state.map)!, position: nestPos,
+        speciesId: 'rattata', hp: 30, maxHp: 30, nextSpawnRound: 99, activeUnitIds: [],
+      };
+      const obsId = state.nextEntityId++;
+      state.units[obsId] = createMapUnit({ kind: 'logistics', role: 'trader' }, obsId, 0, { q: 8, r: 5 }, content, 0, 0);
+
+      const settlerId = state.nextEntityId++;
+      const escortId = state.nextEntityId++;
+      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 4, r: 5 }, content, 0, 1);
+      state.units[escortId] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, escortId, 0, { q: 4, r: 5 }, content, 0, 1);
+
+      let bossId = -1;
+      if (options.includeBoss ?? true) {
+        bossId = state.nextEntityId++;
+        const bossUnit = createMapUnit({ kind: 'pokemon', speciesId: 'steelix' }, bossId, null, { q: 3, r: 5 }, content, 0, 1);
+        bossUnit.hp = 300;
+        state.units[bossId] = bossUnit;
+
+        const maxLedger = initialMaxLedger(3, content);
+        maxLedger.dynamax[0] = 99999; // Keep Dynamax off so Attack is the competing action
+        maxLedger.shields = options.shields;
+        state.expansion!.raids = {
+          held: 0,
+          pending: null,
+          active: {
+            index: 0,
+            speciesId: 'steelix',
+            tileIndex: hexToIndex({ q: 3, r: 5 }, state.map)!,
+            unitId: bossId,
+            maxHp: 300,
+            endsAtRound: 30,
+            damage: {},
+            max: maxLedger,
+          },
+        };
+      }
+      refreshKnowledge(state, content);
+      const v0 = observe(state, 0, content);
+      for (const cv of v0.economy.cities) {
+        state.cities[cv.id].workedTileIds = [...new Set([...cv.lockedTileIds, ...cv.availableTileIds])]
+          .slice(0, cv.population)
+          .sort((a, b) => a - b);
+      }
+      return { state, content, settlerId, escortId, bossId, nestPos };
+    };
+
+    // Case 1 (MUST-2 corridor regression): aggressive personality (military < found), 0-damage + 1-shield Max Raid boss.
+    // Step through full turn: settler MUST NEVER enter visible active nest radius 2 alone; rattata breaks the raid shield instead of freezing.
+    {
+      const { state, content, settlerId, escortId, bossId, nestPos } = buildMaxRaidEscortScenario({
+        personality: 'aggressive',
+        shields: 1,
+      });
+      const v0 = observe(state, 0, content);
+      const pv = previewAttack(v0, escortId, { kind: 'unit', id: bossId }, content);
+      expect(pv.ok).toBe(true);
+      if (pv.ok) {
+        expect(pv.damage.min).toBe(0);
+        expect(pv.maxRaid?.shields).toBeGreaterThan(0);
+      }
+
+      let cur = state;
+      const actions: Array<{ type: string; unitId?: number }> = [];
+      for (let i = 0; i < 6; i++) {
+        const v = observe(cur, 0, content);
+        const cmd = planNext(v, { ...RULE_QUERIES, content });
+        actions.push({ type: cmd.action.type, ...('unitId' in cmd.action ? { unitId: cmd.action.unitId } : {}) });
+        if (cmd.action.type === 'EndTurn') break;
+        const res = step(cur, cmd, content);
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        cur = res.state;
+        const sNow = cur.units[settlerId];
+        expect(sNow.location).toBe('map');
+        if (sNow.location === 'map') {
+          expect(hexDistance(sNow.position, nestPos, cur.map)).toBeGreaterThan(2);
+        }
+      }
+      // Escort actually executes the 0-damage shield-break Attack (neither frozen nor skipped), and settler stays outside nest radius 2!
+      expect(actions.some(a => a.type === 'Attack' && a.unitId === escortId)).toBe(true);
+      const sEnd = cur.units[settlerId];
+      expect(sEnd.location).toBe('map');
+      if (sEnd.location === 'map') {
+        expect(hexDistance(sEnd.position, nestPos, cur.map)).toBeGreaterThan(2);
+      }
+    }
+
+    // Case 1b (MUST-2 detour regression): same 0-damage shield-breaking Max Raid boss with safe southern detour (4,6)->(4,7) (dist 3 > 2 from nest).
+    // Settler detours south away from nest radius 2 while rattata still executes its shield-breaking Attack!
+    {
+      const { state, content, settlerId, escortId, nestPos } = buildMaxRaidEscortScenario({
+        personality: 'aggressive',
+        shields: 1,
+        detourTile: true,
+      });
+      let cur = state;
+      const actions: Array<{ type: string; unitId?: number }> = [];
+      for (let i = 0; i < 6; i++) {
+        const v = observe(cur, 0, content);
+        const cmd = planNext(v, { ...RULE_QUERIES, content });
+        actions.push({ type: cmd.action.type, ...('unitId' in cmd.action ? { unitId: cmd.action.unitId } : {}) });
+        if (cmd.action.type === 'EndTurn') break;
+        const res = step(cur, cmd, content);
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        cur = res.state;
+        const sNow = cur.units[settlerId];
+        if (sNow.location === 'map') {
+          expect(hexDistance(sNow.position, nestPos, cur.map)).toBeGreaterThan(2);
+        }
+      }
+      expect(actions.some(a => a.type === 'Move' && a.unitId === settlerId)).toBe(true);
+      expect(actions.some(a => a.type === 'Attack' && a.unitId === escortId)).toBe(true);
+    }
+
+    // Case 2a (Non-competing control A — real game state, no raid boss at (3,5)):
+    // Same aggressive personality & corridor without a competing raid boss:
+    // settler DOES advance into nest radius 2 and rattata IMMEDIATELY follows onto the exact same tile!
+    {
+      const { state, content, settlerId, escortId, nestPos } = buildMaxRaidEscortScenario({
+        personality: 'aggressive',
+        shields: 0,
+        includeBoss: false,
+      });
+      const cmd1 = planNext(observe(state, 0, content), { ...RULE_QUERIES, content });
+      expect(cmd1.action.type).toBe('Move');
+      if (cmd1.action.type !== 'Move') return;
+      expect(cmd1.action.unitId).toBe(settlerId);
+      expect(hexDistance(cmd1.action.to, nestPos, state.map)).toBeLessThanOrEqual(2);
+      const r1 = step(state, cmd1, content);
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+
+      const cmd2 = planNext(observe(r1.state, 0, content), { ...RULE_QUERIES, content });
+      expect(cmd2.action).toEqual({ type: 'Move', unitId: escortId, to: cmd1.action.to });
+      const r2 = step(r1.state, cmd2, content);
+      expect(r2.ok).toBe(true);
+      if (!r2.ok) return;
+      const vEnd = observe(r2.state, 0, content);
+      const sEnd = vEnd.units.find(u => u.id === settlerId)!;
+      const eEnd = vEnd.units.find(u => u.id === escortId)!;
+      expect(eEnd.position).toEqual(sEnd.position);
+      expect(protectedCivilian(vEnd.units, sEnd, vEnd.map, content)).toBe(true);
+    }
+
+    // Case 2b (Non-competing control B — synthetic exact boundary damage.min = 0 AND shields = 0 -> maxRaidAttackScore is null):
+    // Proves 0-damage without shield-breaking does NOT trigger a false-positive competing action in aggressive!
+    {
+      const { state, content, settlerId, escortId, bossId, nestPos } = buildMaxRaidEscortScenario({
+        personality: 'aggressive',
+        shields: 0,
+        includeBoss: true,
+      });
+      const zeroZeroQuery = {
+        ...RULE_QUERIES,
+        content,
+        attack: (...args: Parameters<typeof RULE_QUERIES.attack>) => {
+          const base = RULE_QUERIES.attack(...args);
+          if (base.ok && args[2].kind === 'unit' && args[2].id === bossId) {
+            return { ...base, damage: { min: 0, max: 0 }, maxRaid: { shields: 0, phaseTwo: false } };
+          }
+          return base;
+        },
+      };
+      const cmd1 = planNext(observe(state, 0, content), zeroZeroQuery);
+      expect(cmd1.action.type).toBe('Move');
+      if (cmd1.action.type !== 'Move') return;
+      expect(cmd1.action.unitId).toBe(settlerId);
+      expect(hexDistance(cmd1.action.to, nestPos, state.map)).toBeLessThanOrEqual(2);
+      const r1 = step(state, cmd1, content);
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+
+      const cmd2 = planNext(observe(r1.state, 0, content), zeroZeroQuery);
+      expect(cmd2.action).toEqual({ type: 'Move', unitId: escortId, to: cmd1.action.to });
+      const r2 = step(r1.state, cmd2, content);
+      expect(r2.ok).toBe(true);
+      if (!r2.ok) return;
+      const vEnd = observe(r2.state, 0, content);
+      const sEnd = vEnd.units.find(u => u.id === settlerId)!;
+      const eEnd = vEnd.units.find(u => u.id === escortId)!;
+      expect(eEnd.position).toEqual(sEnd.position);
+      expect(protectedCivilian(vEnd.units, sEnd, vEnd.map, content)).toBe(true);
+    }
+
+    // Case 3 (Non-competing control B — shields = 1, expansion personality where 'found' < 'military'):
+    // Even with shields > 0, expansion prioritizes 'found' ahead of 'military', so escort follows settler into nest radius 2!
+    {
+      const { state, content, settlerId, escortId, nestPos } = buildMaxRaidEscortScenario({
+        personality: 'expansion',
+        shields: 1,
+      });
+      const cmd1 = planNext(observe(state, 0, content), { ...RULE_QUERIES, content });
+      expect(cmd1.action.type).toBe('Move');
+      if (cmd1.action.type !== 'Move') return;
+      expect(cmd1.action.unitId).toBe(settlerId);
+      expect(hexDistance(cmd1.action.to, nestPos, state.map)).toBeLessThanOrEqual(2);
+      const r1 = step(state, cmd1, content);
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+
+      const cmd2 = planNext(observe(r1.state, 0, content), { ...RULE_QUERIES, content });
+      expect(cmd2.action).toEqual({ type: 'Move', unitId: escortId, to: cmd1.action.to });
+      const r2 = step(r1.state, cmd2, content);
+      expect(r2.ok).toBe(true);
+      if (!r2.ok) return;
+      const vEnd = observe(r2.state, 0, content);
+      const sEnd = vEnd.units.find(u => u.id === settlerId)!;
+      const eEnd = vEnd.units.find(u => u.id === escortId)!;
+      expect(eEnd.position).toEqual(sEnd.position);
+      expect(protectedCivilian(vEnd.units, sEnd, vEnd.map, content)).toBe(true);
+    }
+  });
+
+  test('A1xA5 stacked ready settler never freezes busy or immobile-settler combat units (no-path/with-path, busy/non-busy, all personalities, normal follow & v29 preserved)', () => {
+    // 1. No-path ready settler + capital wild clearing (QA A1xA5-05 / Review MUST-3 PROBE 3A):
+    //    Only 3 land tiles: capital (5,5), wild (6,5), stacked charmander+settler (7,5); settler has 0 reachable moves.
+    //    Across ALL 3 personalities, v30 MUST attack the capital wild instead of returning EndTurn!
+    for (const personality of ['expansion', 'aggressive', 'conservative'] as const) {
+      const { state, content } = cleanState({ gameplayVersion: 30, personality, round: 15, capitalPos: { q: 5, r: 5 } });
+      const keep = new Set([
+        hexToIndex({ q: 5, r: 5 }, state.map)!,
+        hexToIndex({ q: 6, r: 5 }, state.map)!,
+        hexToIndex({ q: 7, r: 5 }, state.map)!,
+      ]);
+      for (let idx = 0; idx < state.map.tiles.length; idx++) {
+        if (!keep.has(idx)) state.map.tiles[idx] = 'ocean';
+      }
+      exploreAll(state);
+      const wildId = state.nextEntityId++;
+      const combatId = state.nextEntityId++;
+      const settlerId = state.nextEntityId++;
+      state.units[wildId] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, wildId, null, { q: 6, r: 5 }, content, 0, 1);
+      state.units[combatId] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, combatId, 0, { q: 7, r: 5 }, content, 0, 1);
+      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 7, r: 5 }, content, 0, 1);
+      refreshKnowledge(state, content);
+
+      const view = observe(state, 0, content);
+      expect(Object.keys(RULE_QUERIES.paths(view, settlerId, content))).toHaveLength(0);
+      const cmd = planNext(view, { ...RULE_QUERIES, content });
+      expect(cmd.action).toEqual({ type: 'Attack', unitId: combatId, target: { kind: 'unit', id: wildId } });
+      expect(step(state, cmd, content).ok).toBe(true);
+    }
+
+    // 2. No-path ready settler + NON-busy stacked combat unit (capital at (9,5): dist 3 > 2 from wild (6,5) so NOT A1 capital wild,
+    //    and dist 2 < 4 from settler (7,5) so settler cannot FoundCity either; ocean on (8,5) leaves settler with 0 legal actions):
+    //    Even without A1 capital clearing, an immobile settler with 0 legal actions MUST NOT freeze its stacked combat unit!
+    for (const personality of ['expansion', 'aggressive', 'conservative'] as const) {
+      const { state, content } = cleanState({ gameplayVersion: 30, personality, round: 15, capitalPos: { q: 9, r: 5 } });
+      const keep = new Set([
+        hexToIndex({ q: 9, r: 5 }, state.map)!,
+        hexToIndex({ q: 6, r: 5 }, state.map)!,
+        hexToIndex({ q: 7, r: 5 }, state.map)!,
+      ]);
+      for (let idx = 0; idx < state.map.tiles.length; idx++) {
+        if (!keep.has(idx)) state.map.tiles[idx] = 'ocean';
+      }
+      exploreAll(state);
+      const wildId = state.nextEntityId++;
+      const combatId = state.nextEntityId++;
+      const settlerId = state.nextEntityId++;
+      state.units[wildId] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, wildId, null, { q: 6, r: 5 }, content, 0, 1);
+      state.units[combatId] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, combatId, 0, { q: 7, r: 5 }, content, 0, 1);
+      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 7, r: 5 }, content, 0, 1);
+      refreshKnowledge(state, content);
+
+      const view = observe(state, 0, content);
+      expect(capitalWildTargets(view)).toHaveLength(0);
+      expect(Object.keys(RULE_QUERIES.paths(view, settlerId, content))).toHaveLength(0);
+      const cmd = planNext(view, { ...RULE_QUERIES, content });
+      expect(cmd.action).toEqual({ type: 'Attack', unitId: combatId, target: { kind: 'unit', id: wildId } });
+      expect(step(state, cmd, content).ok).toBe(true);
+    }
+
+    // 3. Movable ready settler + busy stacked combat unit (A1 capital wild clearing, Review MUST-3 PROBE 3B):
+    //    Settler HAS legal moves AND capital has an empty production queue (competing economy/research/found actions).
+    //    Across ALL 3 personalities (including conservative where economy > found!), A1 capital wild Attack MUST fire FIRST!
+    for (const personality of ['expansion', 'aggressive', 'conservative'] as const) {
+      const { state, content, capital } = cleanState({ gameplayVersion: 30, personality, round: 15, capitalPos: { q: 5, r: 5 } });
+      capital.queue = []; // Competing SetProductionQueue in 'economy'
+      exploreAll(state);
+      const wildId = state.nextEntityId++;
+      const combatId = state.nextEntityId++;
+      const settlerId = state.nextEntityId++;
+      state.units[wildId] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, wildId, null, { q: 6, r: 5 }, content, 0, 1);
+      state.units[combatId] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, combatId, 0, { q: 7, r: 5 }, content, 0, 1);
+      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 7, r: 5 }, content, 0, 1);
+      refreshKnowledge(state, content);
+
+      const view = observe(state, 0, content);
+      expect(Object.keys(RULE_QUERIES.paths(view, settlerId, content)).length).toBeGreaterThan(0);
+      const cmd = planNext(view, { ...RULE_QUERIES, content });
+      expect(cmd.action).toEqual({ type: 'Attack', unitId: combatId, target: { kind: 'unit', id: wildId } });
+      expect(step(state, cmd, content).ok).toBe(true);
+    }
+
+    // 4. Busy overflow check: 2 other adjacent units already fill capitalClearTeam (cap = 2 for 1 wild),
+    //    yet the 3rd stacked unit adjacent to the capital wild is still eligible to clear it and MUST NOT be frozen!
+    {
+      const { state, content, capital } = cleanState({ gameplayVersion: 30, personality: 'conservative', round: 15, capitalPos: { q: 5, r: 5 } });
+      capital.queue = [];
+      exploreAll(state);
+      const wildId = state.nextEntityId++;
+      const fillerA = state.nextEntityId++;
+      const fillerB = state.nextEntityId++;
+      const stackedCombatId = state.nextEntityId++;
+      const settlerId = state.nextEntityId++;
+      state.units[wildId] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, wildId, null, { q: 6, r: 5 }, content, 0, 1);
+      // Two lower-ID adjacent units (actionLeft = 1) fill capitalClearTeam first, but cannot deal damage (0-dmg or move elsewhere? Give them actionLeft=1 with low attack vs high stacked attacker)
+      state.units[fillerA] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, fillerA, 0, { q: 6, r: 4 }, content, 0, 1);
+      state.units[fillerB] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, fillerB, 0, { q: 5, r: 6 }, content, 0, 1);
+      // Highest-ID stacked charizard has highest A1 attack score (one-shot KO +200) -> MUST win over fillerA/B & SetProductionQueue!
+      state.units[stackedCombatId] = createMapUnit({ kind: 'pokemon', speciesId: 'charizard' }, stackedCombatId, 0, { q: 7, r: 5 }, content, 0, 1);
+      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 7, r: 5 }, content, 0, 1);
+      refreshKnowledge(state, content);
+
+      const cmd = planNext(observe(state, 0, content), { ...RULE_QUERIES, content });
+      expect(cmd.action).toEqual({ type: 'Attack', unitId: stackedCombatId, target: { kind: 'unit', id: wildId } });
+      expect(step(state, cmd, content).ok).toBe(true);
+    }
+
+    // 5. Normal same-tile follow preserved when settler IS movable and escort is NOT busy (expansion & conservative):
+    //    Settler departs first, and same-tile escort follows onto the exact destination tile on the next command!
+    for (const personality of ['expansion', 'conservative'] as const) {
+      const { state, content } = cleanState({ gameplayVersion: 30, personality, round: 15, capitalPos: { q: 1, r: 5 } });
+      exploreAll(state);
+      const settlerId = state.nextEntityId++;
+      const escortId = state.nextEntityId++;
+      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 3, r: 5 }, content, 0, 1);
+      state.units[escortId] = createMapUnit({ kind: 'pokemon', speciesId: 'bulbasaur' }, escortId, 0, { q: 3, r: 5 }, content, 0, 1);
+      refreshKnowledge(state, content);
+
+      const cmd1 = planNext(observe(state, 0, content), { ...RULE_QUERIES, content });
+      expect(cmd1.action.type).toBe('Move');
+      if (cmd1.action.type !== 'Move') return;
+      expect(cmd1.action.unitId).toBe(settlerId);
+      const r1 = step(state, cmd1, content);
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+
+      const cmd2 = planNext(observe(r1.state, 0, content), { ...RULE_QUERIES, content });
+      expect(cmd2.action).toEqual({ type: 'Move', unitId: escortId, to: cmd1.action.to });
+      const r2 = step(r1.state, cmd2, content);
+      expect(r2.ok).toBe(true);
+      if (!r2.ok) return;
+      const vEnd = observe(r2.state, 0, content);
+      const sEnd = vEnd.units.find(u => u.id === settlerId)!;
+      const eEnd = vEnd.units.find(u => u.id === escortId)!;
+      expect(eEnd.position).toEqual(sEnd.position);
+    }
+
+    // 6. v29 isolation: v29 keeps exact pre-v30 escort-plan joined wait behavior untouched!
+    {
+      const { state, content } = cleanState({ gameplayVersion: 29, personality: 'expansion', round: 15, capitalPos: { q: 5, r: 5 } });
+      const keep = new Set([
+        hexToIndex({ q: 5, r: 5 }, state.map)!,
+        hexToIndex({ q: 6, r: 5 }, state.map)!,
+        hexToIndex({ q: 7, r: 5 }, state.map)!,
+      ]);
+      for (let idx = 0; idx < state.map.tiles.length; idx++) {
+        if (!keep.has(idx)) state.map.tiles[idx] = 'ocean';
+      }
+      exploreAll(state);
+      const wildId = state.nextEntityId++;
+      const combatId = state.nextEntityId++;
+      const settlerId = state.nextEntityId++;
+      state.units[wildId] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, wildId, null, { q: 6, r: 5 }, content, 0, 1);
+      state.units[combatId] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, combatId, 0, { q: 7, r: 5 }, content, 0, 1);
+      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 7, r: 5 }, content, 0, 1);
+      refreshKnowledge(state, content);
+
+      // In v29 (strictly untouched), joined wait still skips combatId -> returns EndTurn!
+      expect(planNext(observe(state, 0, content), { ...RULE_QUERIES, content }).action).toEqual({ type: 'EndTurn' });
     }
   });
 });

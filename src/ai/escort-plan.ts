@@ -35,7 +35,11 @@ export function stackEscorts(
   const eligible = (unit: MapUnit, isBusy: (candidate: MapUnit) => boolean) =>
     landEscort(unit) && unit.actionLeft && !escorts.has(unit.id) && !isBusy(unit);
   for (const settler of settlers) {
-    const joined = own.find(unit => landEscort(unit) && hexDistance(unit.position, settler.position, view.map) === 0);
+    const joined = own.find(unit =>
+      landEscort(unit)
+      && (!v30 || (!escorts.has(unit.id) && !busy(unit)))
+      && hexDistance(unit.position, settler.position, view.map) === 0,
+    );
     if (joined) { escorts.set(joined.id, { settlerId: settler.id, position: settler.position, settlerReady: ready(settler), joined: true }); continue; }
     const pickWith = (isBusy: (candidate: MapUnit) => boolean) => own
       .filter(unit => eligible(unit, isBusy) && hexDistance(unit.position, settler.position, view.map) <= ESCORT_REACH)

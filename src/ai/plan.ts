@@ -58,6 +58,7 @@ import { planGoldSinkAction } from './gold-sink-plan.ts';
 import { contestMoveTargets, planContestSeasonAction } from './contest-season-plan.ts';
 import { legendRaceSwitch } from './legend-race-plan.ts';
 import { escortedSettler, stackEscorts } from './escort-plan.ts';
+import type { StackEscort } from './escort-plan.ts';
 import { planRivalDuel } from './rival-duel-plan.ts';
 import { raidAttackBonus, raidMoveTargets } from './raid-plan.ts';
 import { maxRaidAttackScore, planMaxRaidAction } from './max-raid-plan.ts';
@@ -262,9 +263,12 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     && target.kind === 'pokemon' && content.species[target.speciesId].role === 'siege' && captureRadius !== null
     && cities.some(city => hexDistance(city.position, target.position, view.map) <= captureRadius) ? ai[strategy.siegeCaptureBonus] : 0;
   const candidates = new Map<Goal, Candidate[]>();
+  const unitsWithOffers = new Set<number>();
+  let currentPlanningUnitId = 0;
   const stable = (a: Candidate, b: Candidate) => (a.action.type < b.action.type ? -1 : a.action.type > b.action.type ? 1 : 0)
     || a.ownId - b.ownId || a.targetId - b.targetId;
   function add(action: Command['action'], goal: Goal, benefit = 0, ownId = 0, targetId = 0) {
+    if (currentPlanningUnitId !== 0 && ownId === currentPlanningUnitId) unitsWithOffers.add(ownId);
     const group = candidates.get(goal) ?? [];
     if (group.length >= CANDIDATE_BUDGET / 8) return;
     group.push({ action, goal, benefit, ownId, targetId });
@@ -273,6 +277,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   }
   // v30 W5 A1 only: priority insertion that cannot be silently dropped when a goal bucket already hit its 32-entry cap.
   function addPriority(action: Command['action'], goal: Goal, benefit = 0, ownId = 0, targetId = 0) {
+    if (currentPlanningUnitId !== 0 && ownId === currentPlanningUnitId) unitsWithOffers.add(ownId);
     const group = candidates.get(goal) ?? [];
     group.push({ action, goal, benefit, ownId, targetId });
     group.sort((a, b) => b.benefit - a.benefit || stable(a, b));
@@ -450,8 +455,30 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
   // v24 AI (sea safety): a land unit on the water cannot strike back, so it never steps onto a water tile next to a striking wild Pokémon,
   // within 2 of its own rival's Pokémon or within 3 of an enemy at war (landing is always allowed), and leaves such a tile when on one.
   // v26 C2 / v30 A5: settler escorts sharing the settler's tile (empty before v26).
-  const escortBusy = (unit: MapUnit) => escortTargets.has(unit.id) || sanctuaryTeam.includes(unit.id) || rivalTeam.has(unit.id) || capitalClearTeam.has(unit.id);
-  const escortFallbackBusy = (unit: MapUnit) => escortTargets.has(unit.id) || rivalTeam.has(unit.id) || capitalClearTeam.has(unit.id);
+  // v30 A1xA5: any combat unit able to legally clear a visible capital wild from its current tile is also busy for escorting,
+  // even when capitalClearTeam already hit its rally responder cap.
+  const canClearCapitalWildHere = (unit: MapUnit): boolean => {
+    if (!v30 || capital === undefined || !capitalWilds.length || unit.kind !== 'pokemon' || unit.actionLeft !== 1) return false;
+    return capitalWilds.some(target => {
+      const exhaustedTarget = isExhausted(target, view.round) || !viewFirstBallUsed(view);
+      let catchable = false;
+      if (canCaptureByPersonality(view, target, query)) {
+        for (const ballId of ['pokeBall', 'greatBall'] as BallId[]) {
+          const preview = query.capture(view, unit.id, target.id, ballId, content);
+          if (!preview.ok || !allowsCaptureThrow(view, target, preview.probability)) continue;
+          catchable = true;
+          if (exhaustedTarget) return true;
+        }
+      }
+      if (exhaustedTarget && catchable) return false;
+      const rival = rivalAttackBonus(view, target);
+      if (rival === null) return false;
+      const preview = query.attack(view, unit.id, { kind: 'unit', id: target.id }, content);
+      return preview.ok && preview.damage.min > 0;
+    });
+  };
+  const escortBusy = (unit: MapUnit) => escortTargets.has(unit.id) || sanctuaryTeam.includes(unit.id) || rivalTeam.has(unit.id) || capitalClearTeam.has(unit.id) || canClearCapitalWildHere(unit);
+  const escortFallbackBusy = (unit: MapUnit) => escortTargets.has(unit.id) || rivalTeam.has(unit.id) || capitalClearTeam.has(unit.id) || canClearCapitalWildHere(unit);
   const stackEscort = stackEscorts(
     view,
     content,
@@ -492,16 +519,17 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
         }
       }
       if (exhaustedTarget && catchable) continue;
-      const rival = rivalAttackBonus(view, target);
-      if (rival === null) continue;
       const preview = query.attack(view, escortUnit.id, { kind: 'unit', id: target.id }, content);
-      if (!preview.ok || preview.damage.min <= 0) continue;
+      if (!preview.ok) continue;
+      // Align with actual attack generation below: 0-damage shield-breaking Max Raid attacks are still legal 'military' actions.
+      if (maxRaidAttackScore(view, escortUnit, target, preview, content) !== null && militaryBeatsFound) return true;
+      const rival = rivalAttackBonus(view, target);
+      if (rival === null || preview.damage.min <= 0) continue;
       if (capital !== undefined && capitalWildIds.has(target.id)) return true;
       const attackGoal = target.ownerId === null && !rival ? strategy.wildAttackGoal : 'military';
       const canAttackTarget = target.ownerId === null || !strategy.defendTerritoryOnly || canSiege(view, target.ownerId, ai)
         || cities.some(city => hexDistance(city.position, target.position, view.map) <= workRadius(city));
       if (canAttackTarget && strategy.priorities.indexOf(attackGoal) < foundGoalRank) return true;
-      if (maxRaidAttackScore(view, escortUnit, target, preview, content) !== null && militaryBeatsFound) return true;
     }
     return false;
   };
@@ -573,10 +601,9 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     return indices;
   };
   const tacticActive = usesTactics(view);
-  for (const unit of units.filter(unit => unit.actionLeft)) {
-    // v26 C2: an escort on its settler's tile waits until the settler has moved, then follows it.
-    const escort = stackEscort.get(unit.id);
-    if (escort?.joined && escort.settlerReady) continue;
+  const planUnitCandidates = (unit: MapUnit, escort: StackEscort | undefined) => {
+    currentPlanningUnitId = unit.id;
+    try {
     const trader = traderPlan(view, unit);
     if (trader.action) add(trader.action, 'economy', 900, unit.id);
     if (unit.kind === 'logistics' && unit.role !== 'settler') { /* traders and builders: handled by their own plans */ } else if (unit.kind === 'logistics') {
@@ -651,7 +678,7 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
     const warExposedHere = v30 && isSettler && strikers.some(other => other.ownerId !== null && hexDistance(other.position, unit.position, view.map) <= 3);
     // When a non-busy land combat escort is already on the settler's tile with 0 actions left (e.g. just stepped onto the tile to meet up),
     // hold position this turn (unless facing a disaster or war enemy) so both depart together on the same tile next turn.
-    if (v30 && isSettler && sameTileCombat && sameTileCombat.actionLeft === 0 && !escortFallbackBusy(sameTileCombat) && !inDanger && !warExposedHere) continue;
+    if (v30 && isSettler && sameTileCombat && sameTileCombat.actionLeft === 0 && !escortFallbackBusy(sameTileCombat) && !inDanger && !warExposedHere) return;
     // A same-tile combat unit only counts as a followable escort if it has actionLeft === 1, is not busy elsewhere,
     // is not evacuating a disaster tile (which can preempt following), and has no higher-priority in-place action.
     const settlerFollowableEscort = v30 && isSettler && sameTileCombat
@@ -868,6 +895,26 @@ export function planNext(view: PlayerView, query: RuleQueries = RULE_QUERIES, me
       const gain = countExploreGain(to, radius);
       if (gain > 0 && (!boarding || crowded)) add(action, 'explore', gain, unit.id, index);
       if (homes.length) { const home = nearestTravel(view, unit, to, homes); if (home < homeBefore) add(action, 'explore', 60 - home, unit.id, index); }
+    }
+    } finally {
+      currentPlanningUnitId = 0;
+    }
+  };
+  const deferredJoinedEscorts: Array<{ unit: MapUnit; settlerId: number }> = [];
+  for (const unit of units.filter(unit => unit.actionLeft)) {
+    // v26 C2: an escort on its settler's tile waits until the settler has moved, then follows it.
+    const escort = stackEscort.get(unit.id);
+    if (escort?.joined && escort.settlerReady) {
+      if (v30) deferredJoinedEscorts.push({ unit, settlerId: escort.settlerId });
+      continue;
+    }
+    planUnitCandidates(unit, escort);
+  }
+  // v30 A1xA5: if a ready settler sharing the tile offered no legal candidate action (e.g. 0 reachable moves
+  // or all routes filtered), release the stacked combat unit so it is not frozen into EndTurn.
+  if (v30 && deferredJoinedEscorts.length) {
+    for (const { unit, settlerId } of deferredJoinedEscorts) {
+      if (!unitsWithOffers.has(settlerId)) planUnitCandidates(unit, undefined);
     }
   }
   // v28 §1-A: units left without any candidate dig in where that pays (same priority as ending the turn, just ahead of it).

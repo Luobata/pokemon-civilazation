@@ -905,7 +905,7 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       expect(step(state, cmd, content).ok).toBe(true);
     });
 
-    test('near fogged sanctuary vs far visible sanctuary in opposite directions: AI team selection and routing match fog-removed control and stay invariant under hidden mutations', () => {
+    test('near fogged sanctuary vs far visible sanctuary in opposite directions: AI establishment, team selection, and routing match fog-removed control and stay invariant under hidden mutations', () => {
       const setup = makeSetup({ seed: 2027, gameplayVersion: 30, players: [
         { id: 0, controller: 'ai', personality: 'aggressive', leaderId: 'lance' },
         { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'joy' },
@@ -926,14 +926,15 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       }
       for (const u of Object.values(state.units)) delete state.units[u.id];
 
-      // Place two P0 combat units at (10, 8) and (11, 8) (vision radius 2 -> cannot see q=5..6 or q=17).
+      // Place two P0 combat units at (10, 8) and (11, 8) (vision radius 2 -> cannot see q=5..7 or q=17).
       const unitA = state.nextEntityId++;
       const unitB = state.nextEntityId++;
       state.units[unitA] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, unitA, 0, { q: 10, r: 8 }, content, 0, 1);
       state.units[unitB] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, unitB, 0, { q: 11, r: 8 }, content, 0, 1);
-      // Place a spent observer (actionLeft: 0) at (17, 8) to reveal the FAR visible sanctuary at (17, 8).
+      // Place a spent NON-COMBAT observer (trader, actionLeft: 0) at (18, 8) to reveal the FAR visible sanctuary at (17, 8)
+      // without entering `combat` distance sorting in plan.ts (a pokemon observer there would pollute minCombatDistFar!).
       const farObserver = state.nextEntityId++;
-      state.units[farObserver] = createMapUnit({ kind: 'pokemon', speciesId: 'squirtle' }, farObserver, 0, { q: 18, r: 8 }, content, 0, 0);
+      state.units[farObserver] = createMapUnit({ kind: 'logistics', role: 'trader' }, farObserver, 0, { q: 18, r: 8 }, content, 0, 0);
 
       // NEAR fogged sanctuary to the WEST at (7, 8) (hex dist 3 from unitA — strictly outside vision 2!),
       // FAR visible unowned sanctuary in the OPPOSITE direction (EAST) at (17, 8) (hex dist 7 from unitA, 6 from unitB).
@@ -971,11 +972,15 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       const vControl = observe(sControl, 0, content);
       expect(vControl.expansion!.civilization.sanctuaries.map(s => s.id)).toEqual([farVisSite.id]);
 
-      // Confirm visibility & distance geometry
+      // Confirm visibility & unpolluted combat-unit distance geometry (min combat distance to near fogged < far visible!)
       expect(new Set(vBase.visibleTileIds).has(nearIdx)).toBe(false);
       expect(new Set(vBase.visibleTileIds).has(farIdx)).toBe(true);
-      expect(hexDistance(state.units[unitA].position!, nearFogSite.position, state.map)).toBe(3);
-      expect(hexDistance(state.units[unitA].position!, farVisSite.position, state.map)).toBe(7);
+      const ownCombat = vBase.units.filter(u => u.ownerId === 0 && u.kind === 'pokemon');
+      const minCombatDistNear = Math.min(...ownCombat.map(u => hexDistance(u.position, nearFogSite.position, state.map)));
+      const minCombatDistFar = Math.min(...ownCombat.map(u => hexDistance(u.position, farVisSite.position, state.map)));
+      expect(minCombatDistNear).toBe(3);
+      expect(minCombatDistFar).toBe(6);
+      expect(minCombatDistNear).toBeLessThan(minCombatDistFar);
       expect(vMut).toEqual(vBase);
 
       // Static city-site block still active on the near fogged sanctuary tile
@@ -1019,6 +1024,29 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
         expect(distFarAfter).toBeLessThan(distFarBefore);
         expect(distNearAfter).toBeGreaterThan(distNearBefore);
       }
+
+      // Establishment under the same opposite-direction geometry: once an actionable unit arrives at farVisSite while
+      // nearFogSite remains explored-but-fogged and ordered first, AI establishes farVisSite (matching fog-removed control & hidden mutation).
+      const buildEstablishCase = (src: GameState) => {
+        const sEst = structuredClone(src);
+        const establisherId = sEst.nextEntityId++;
+        sEst.units[establisherId] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, establisherId, 0, farVisSite.position, content, 0, 1);
+        refreshKnowledge(sEst, content);
+        return { sEst, establisherId };
+      };
+      const estBase = buildEstablishCase(state);
+      const estMut = buildEstablishCase(sMut);
+      const estControl = buildEstablishCase(sControl);
+      const vEstBase = observe(estBase.sEst, 0, content);
+      expect(new Set(vEstBase.visibleTileIds).has(nearIdx)).toBe(false);
+      expect(new Set(vEstBase.visibleTileIds).has(farIdx)).toBe(true);
+      const cmdEstBase = planNext(vEstBase, { ...RULE_QUERIES, content });
+      const cmdEstMut = planNext(observe(estMut.sEst, 0, content), { ...RULE_QUERIES, content });
+      const cmdEstControl = planNext(observe(estControl.sEst, 0, content), { ...RULE_QUERIES, content });
+      expect(cmdEstBase.action).toEqual({ type: 'EstablishSanctuary', siteId: farVisSite.id, unitId: estBase.establisherId });
+      expect(cmdEstMut.action).toEqual(cmdEstBase.action);
+      expect(cmdEstControl.action).toEqual(cmdEstBase.action);
+      expect(step(estBase.sEst, cmdEstBase, content).ok).toBe(true);
     });
   });
 });

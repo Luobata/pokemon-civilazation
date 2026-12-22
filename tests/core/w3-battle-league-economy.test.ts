@@ -629,7 +629,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     expect(viewGoldSinkQuote(observe(state29, 0, content), { type: 'RushProduction', cityId: city29.id }, content).ok).toBe(true);
   });
 
-  test('C1 pve-science map (seed 2027, 24x16) v30 AI: original rotation reaches legal faith victory at round 39 with 0 improper kills and positive rampager startles; independent same-map control completes round 40 and round 60', () => {
+  test('C1 pve-science map (seed 2027, 24x16) v30 AI: original rotation reaches legal faith victory at round 35 with 0 improper kills and positive rampager startles; independent same-map control completes round 40 and round 60', () => {
     const runRampagerTrajectory = (personalities: readonly ['expansion' | 'aggressive' | 'conservative', 'expansion' | 'aggressive' | 'conservative', 'expansion' | 'aggressive' | 'conservative']) => {
       const setup: GameSetup = {
         seed: 2027,
@@ -719,11 +719,11 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     };
 
     // 1. Original natural trajectory (seed 2027, 24x16, expansion/aggressive/conservative):
-    //    With W5 Batch 1 AI, seat 0 legitimately reaches a Faith victory at round 39 (never misreported as >40/>60),
+    //    With W5 Batch 1 AI (including A1xA5 rework), seat 0 legitimately reaches a Faith victory at round 35 (never misreported as >40/>60),
     //    already accumulating active rampager combat, non-vacuous rampager startles, and 0 improper civilian kills.
     const natural = runRampagerTrajectory(['expansion', 'aggressive', 'conservative']);
     expect(natural.state.commandSeq).toBeLessThan(50_000);
-    expect(natural.state.round).toBe(39);
+    expect(natural.state.round).toBe(35);
     expect(natural.state.outcome?.kind).toBe('faith');
     expect(natural.state.outcome?.winners).toEqual([0]);
     expect(natural.gameEndedEvent).toEqual({ kind: 'faith', winners: [0] });
