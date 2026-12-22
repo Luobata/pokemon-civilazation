@@ -460,14 +460,40 @@ export function formatPlan(plan: Plan): string {
 
 export type Step = { name: string; command: string; args: string[]; env?: Record<string, string> };
 
-export function planSteps(plan: Plan, options: { pwWorkers?: number; smokeWorkers?: number } = {}): Step[] {
+/** Resolves a modest Vitest worker cap (explicit flag > VITEST_MAX_WORKERS env > COST.vitestWorkers) to prevent shared-host oversubscription. */
+export function resolveVitestWorkers(explicit?: number, envValue = process.env.VITEST_MAX_WORKERS): number {
+  if (explicit !== undefined) {
+    if (!Number.isInteger(explicit) || explicit < 1) throw new Error('--vitest-workers: positive integer');
+    return explicit;
+  }
+  if (envValue !== undefined && envValue.trim() !== '') {
+    const parsed = Number(envValue.trim());
+    if (Number.isInteger(parsed) && parsed >= 1) return parsed;
+  }
+  return COST.vitestWorkers;
+}
+
+/** Longest-processing-time-first ordering so multi-minute files start immediately instead of stranding workers in the tail. */
+export function orderByWeight(files: readonly string[], weights: Readonly<Record<string, number>>): string[] {
+  return [...files].sort((a, b) => (weights[b] ?? 0) - (weights[a] ?? 0) || a.localeCompare(b));
+}
+
+export function planSteps(plan: Plan, options: {
+  pwWorkers?: number; vitestWorkers?: number; smokeWorkers?: number;
+  allVitestFiles?: readonly string[];
+} = {}): Step[] {
   const steps: Step[] = [];
   const npx = (name: string, ...args: string[]): Step => ({ name, command: 'npx', args });
   if (plan.lint.tsc) steps.push(npx('tsc', 'tsc', '--noEmit'), npx('tsc core', 'tsc', '--noEmit', '-p', 'tsconfig.core.json'));
   if (plan.lint.eslint === 'all') steps.push(npx('eslint', 'eslint', 'src', 'server', 'tests', '*.ts', '*.js', 'tools'));
   else if (plan.lint.eslint.length) steps.push(npx('eslint (changed)', 'eslint', '--no-warn-ignored', ...plan.lint.eslint));
-  if (plan.vitest.files === 'all') steps.push(npx('vitest', 'vitest', 'run'));
-  else if (plan.vitest.files.length) steps.push(npx(`vitest (${plan.vitest.files.length})`, 'vitest', 'run', ...plan.vitest.files));
+  const vitestMaxWorkers = `--maxWorkers=${resolveVitestWorkers(options.vitestWorkers)}`;
+  if (plan.vitest.files === 'all') {
+    const ordered = options.allVitestFiles?.length ? orderByWeight(options.allVitestFiles, COST.vitestHeavy) : [];
+    steps.push(npx('vitest', 'vitest', 'run', vitestMaxWorkers, ...ordered));
+  } else if (plan.vitest.files.length) {
+    steps.push(npx(`vitest (${plan.vitest.files.length})`, 'vitest', 'run', vitestMaxWorkers, ...orderByWeight(plan.vitest.files, COST.vitestHeavy)));
+  }
   if (plan.lint.build) steps.push(npx('vite build', 'vite', 'build'));
   const workers = `--workers=${options.pwWorkers ?? 4}`;
   if (plan.playwright.specs === 'all') steps.push(npx('playwright', 'playwright', 'test', workers));
@@ -504,7 +530,7 @@ function runSteps(root: string, steps: Step[], keepGoing: boolean): number {
 // ---------------------------------------------------------------- CLI
 
 export type CliOptions = { base?: string; range?: string; commit?: string; files?: string[]; json: boolean; run: boolean; full: boolean; release: boolean; merge: boolean;
-  keepGoing: boolean; smokeVersions?: number[]; pwWorkers?: number; smokeWorkers?: number };
+  keepGoing: boolean; smokeVersions?: number[]; pwWorkers?: number; vitestWorkers?: number; smokeWorkers?: number };
 
 export function parseVersions(text: string): number[] {
   const out: number[] = [];
@@ -532,6 +558,10 @@ export function parseCli(args: string[]): CliOptions {
     else if (arg === '--commit') options.commit = value();
     else if (arg === '--smoke-versions') options.smokeVersions = parseVersions(value());
     else if (arg === '--pw-workers') options.pwWorkers = Number(value());
+    else if (arg === '--vitest-workers') {
+      options.vitestWorkers = Number(value());
+      if (!Number.isInteger(options.vitestWorkers) || options.vitestWorkers < 1) throw new Error('--vitest-workers: positive integer');
+    }
     else if (arg === '--smoke-workers') options.smokeWorkers = Number(value());
     else if (arg === '--files') { options.files = []; while (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) options.files.push(args[++i]); }
     else throw new Error(`unknown argument ${arg}`);
@@ -550,9 +580,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     context.ruleGraph = buildGraph(tree, treeFiles(tree));
   }
   const plan = planFor(context, source, { full: options.full, release: options.release, merge: options.merge, smokeVersions: options.smokeVersions });
-  console.log(options.json ? JSON.stringify({ ...plan, steps: planSteps(plan, options) }, null, 2) : formatPlan(plan));
+  const stepOptions = {
+    ...options,
+    allVitestFiles: VITEST_INCLUDE.flatMap(glob => filesMatching(context.graph, glob)),
+  };
+  console.log(options.json ? JSON.stringify({ ...plan, steps: planSteps(plan, stepOptions) }, null, 2) : formatPlan(plan));
   if (options.run) {
-    const steps = planSteps(plan, options);
+    const steps = planSteps(plan, stepOptions);
     if (!steps.length) console.log('\nnothing to run');
     else process.exitCode = runSteps(REPO_ROOT, steps, options.keepGoing);
   }

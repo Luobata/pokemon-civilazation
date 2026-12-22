@@ -102,27 +102,128 @@ for (const seed of [12345, 0]) {
 }
 
 test('playing interpolation, skipping, and disabling animation preserve the same authoritative state', async ({ page }) => {
+  type MoveObserverState = {
+    installedAt: number;
+    observed: boolean;
+    observedDeltaMs: number | null;
+    skipClicks: number;
+    skipClickDeltaMs: number | null;
+    disconnect: () => void;
+  };
+  type WindowWithMoveObserver = Window & { __mapMoveObserver?: MoveObserverState };
+
   const states: string[] = [];
-  for (const mode of ['play', 'skip', 'disabled']) {
+  const timings: {
+    mode: 'play' | 'skip' | 'disabled';
+    observed: boolean;
+    observedDeltaMs: number | null;
+    skipClicks: number;
+    skipClickDeltaMs: number | null;
+    endTurnRestoredDeltaMs: number;
+  }[] = [];
+
+  for (const mode of ['play', 'skip', 'disabled'] as const) {
     await page.goto('/?seed=12345');
-    if (mode === 'disabled') await page.locator('#animate').uncheck();
-    await clickMove(page);
+    if (mode === 'disabled') {
+      await page.locator('#animate').uncheck();
+      await expect(page.locator('#animate')).not.toBeChecked();
+    } else {
+      await expect(page.locator('#animate')).toBeChecked();
+    }
+
+    const points = await movePoints(page);
+    await page.mouse.click(points.from.x, points.from.y);
+    await expect(page.locator('#selection')).toContainText('行动点 1');
+    await expect(page.locator('#skip')).toBeDisabled();
+    await expect(page.locator('#end-turn')).toBeEnabled();
+
+    let observed = {
+      observed: false,
+      observedDeltaMs: null as number | null,
+      skipClicks: 0,
+      skipClickDeltaMs: null as number | null,
+    };
+    const clickStartedAt = Date.now();
+
     if (mode !== 'disabled') {
-      await page.waitForFunction((shouldSkip) => {
+      await page.evaluate((shouldSkip) => {
+        const w = window as WindowWithMoveObserver;
+        w.__mapMoveObserver?.disconnect();
         const skip = document.querySelector('#skip') as HTMLButtonElement | null;
         const endTurn = document.querySelector('#end-turn') as HTMLButtonElement | null;
-        if (!skip || !endTurn || skip.disabled || !endTurn.disabled) return false;
-        if (shouldSkip) skip.click();
-        return true;
+        if (!skip || !endTurn || !skip.disabled || endTurn.disabled) {
+          throw new Error(`Expected idle controls before move click (skip.disabled=${String(skip?.disabled)}, endTurn.disabled=${String(endTurn?.disabled)})`);
+        }
+        const state: MoveObserverState = {
+          installedAt: performance.now(),
+          observed: false,
+          observedDeltaMs: null,
+          skipClicks: 0,
+          skipClickDeltaMs: null,
+          disconnect: () => {},
+        };
+        const observer = new MutationObserver(() => {
+          if (state.observed) return;
+          if (!skip.disabled && endTurn.disabled) {
+            state.observed = true;
+            state.observedDeltaMs = Number((performance.now() - state.installedAt).toFixed(2));
+            if (shouldSkip && state.skipClicks === 0) {
+              state.skipClicks += 1;
+              state.skipClickDeltaMs = Number((performance.now() - state.installedAt).toFixed(2));
+              skip.click();
+            }
+            observer.disconnect();
+          }
+        });
+        state.disconnect = () => observer.disconnect();
+        observer.observe(skip, { attributes: true, attributeFilter: ['disabled'] });
+        observer.observe(endTurn, { attributes: true, attributeFilter: ['disabled'] });
+        w.__mapMoveObserver = state;
       }, mode === 'skip');
+
+      try {
+        await page.mouse.click(points.to.x, points.to.y);
+        await page.waitForFunction(() => Boolean((window as WindowWithMoveObserver).__mapMoveObserver?.observed));
+        observed = await page.evaluate(() => {
+          const s = (window as WindowWithMoveObserver).__mapMoveObserver;
+          if (!s) throw new Error('Move animation observer missing');
+          return {
+            observed: s.observed,
+            observedDeltaMs: s.observedDeltaMs,
+            skipClicks: s.skipClicks,
+            skipClickDeltaMs: s.skipClickDeltaMs,
+          };
+        });
+      } finally {
+        if (!page.isClosed()) {
+          await page.evaluate(() => {
+            const w = window as WindowWithMoveObserver;
+            w.__mapMoveObserver?.disconnect();
+            delete w.__mapMoveObserver;
+          });
+        }
+      }
+
+      expect(observed.observed).toBe(true);
+      expect(observed.observedDeltaMs).not.toBeNull();
+      expect(observed.skipClicks).toBe(mode === 'skip' ? 1 : 0);
+      if (mode === 'skip') expect(observed.skipClickDeltaMs).not.toBeNull();
+      else expect(observed.skipClickDeltaMs).toBeNull();
+    } else {
+      await page.mouse.click(points.to.x, points.to.y);
+      await expect(page.locator('#animate')).not.toBeChecked();
     }
+
     const authoritative = (await snapshot(page)).digest;
     await expect(page.locator('#end-turn')).toBeEnabled();
+    await expect(page.locator('#skip')).toBeDisabled();
     expect((await snapshot(page)).digest).toBe(authoritative);
+    timings.push({ mode, ...observed, endTurnRestoredDeltaMs: Date.now() - clickStartedAt });
     await page.locator('#end-turn').click({ modifiers: ['Shift'] });
     await expect(page.locator('#round-display')).toHaveText(/^2\b/); // #map-info (seed, round) is dev-only now
     states.push((await snapshot(page)).state);
   }
+  console.log(`map-interpolation-timings ${JSON.stringify(timings)}`);
   expect(new Set(states).size).toBe(1);
 });
 

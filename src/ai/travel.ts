@@ -220,6 +220,80 @@ export function walkerTravel(view: PlayerView, unit: UnitIdentity, from: Hex, ta
   const value = fieldFor(view, mover.kind === 'land' ? { kind: 'land', access: 0 } : mover, unit, targets, content)[index];
   return value >= INF ? Infinity : value;
 }
+/**
+ * W5 A5 (v30): backward shortest-path travel field to `targets` that never enters any tile in `blockedTiles`
+ * (used for unescorted settlers routing around tiles within 2 hexes of visible active nests).
+ * Tiles inside `blockedTiles` still receive the cost of stepping out onto a safe tile, but never propagate further.
+ * Does not touch `groundFields` or any v27–v29 cache.
+ */
+export function avoidingTravelField(
+  view: PlayerView,
+  unit: UnitIdentity,
+  targets: readonly Hex[],
+  blockedTiles: ReadonlySet<number>,
+  walkerOnly: boolean,
+  content: Content = contentForView(view),
+): Int32Array {
+  const n = view.map.tiles.length;
+  const dist = new Int32Array(n).fill(INF);
+  const sources = [...new Set(
+    targets
+      .map(target => hexToIndex(target, view.map))
+      .filter((index): index is number => index !== null && !blockedTiles.has(index)),
+  )].sort((a, b) => a - b);
+  if (!sources.length) return dist;
+  const cache = cacheOf(view);
+  const buckets: number[][] = [[]];
+  for (const index of sources) { dist[index] = 0; buckets[0].push(index); }
+  if (!view.map.features) {
+    for (let d = 0; d < buckets.length; d++) {
+      const bucket = buckets[d];
+      if (!bucket) continue;
+      for (let k = 0; k < bucket.length; k++) {
+        const to = bucket[k];
+        if (dist[to] !== d) continue;
+        for (const from of cache.adjacency[to]) {
+          const next = d + 1;
+          if (next < dist[from]) {
+            dist[from] = next;
+            if (!blockedTiles.has(from)) (buckets[next] ??= []).push(from);
+          }
+        }
+      }
+    }
+    return dist;
+  }
+  const baseMover = moverOf(view, unit, content);
+  const mover: Mover = walkerOnly && baseMover.kind === 'land' ? { kind: 'land', access: 0 } : baseMover;
+  const terrain = moveTerrain(view);
+  for (let d = 0; d < buckets.length; d++) {
+    const bucket = buckets[d];
+    if (!bucket) continue;
+    for (let k = 0; k < bucket.length; k++) {
+      const to = bucket[k];
+      if (dist[to] !== d) continue;
+      for (const from of cache.adjacency[to]) {
+        let cost = stepCost(view, mover, from, to, content, unit);
+        if (cost >= INF) continue;
+        if (terrain !== undefined && (terrain.roads[to] | terrain.storms[to]) !== 0) {
+          cost = terrainCost(view, mover, from, to, cost, terrain, content, unit);
+        }
+        const next = d + cost;
+        if (next < dist[from]) {
+          dist[from] = next;
+          if (!blockedTiles.has(from)) (buckets[next] ??= []).push(from);
+        }
+      }
+    }
+  }
+  return dist;
+}
+export function travelCostAt(field: Int32Array, view: PlayerView, from: Hex): number {
+  const index = hexToIndex(from, view.map);
+  if (index === null) return Infinity;
+  const value = field[index];
+  return value >= INF ? Infinity : value;
+}
 /** Whether moving `unit` to `to` brings it closer to `target` (strictly; never true for an unreachable target). */
 export function travelCloser(view: PlayerView, unit: MapUnit, to: Hex, target: Hex): boolean {
   const after = travelDistance(view, unit, to, target);

@@ -77,10 +77,11 @@ const conferencePick = (view: PlayerView) => {
   return peaceful && view.units.filter(unit => unit.ownerId === view.playerId && unit.kind === 'pokemon').length >= 6 ? league.nextRound : undefined;
 };
 export const conferenceFixture = () => first('conference', CONFERENCE_GAMES, conferencePick, 62);
-/** Games whose seat 0 is ready for an early season (round 60 at most), so the save stays short; the first one that does is used (rule changes
- *  in v26 move the moment between games, the later entries keep the fixture alive). */
-const CONFERENCE_GAMES: Options[] = [{ seed: 4, personality: 'expansion' }, { seed: 1, personality: 'expansion' },
-  ...[5, 6, 7, 8].flatMap(seed => (['expansion', 'conservative'] as const).map(personality => ({ seed, personality })))];
+/** Games whose seat 0 is ready for an early season (round 60 at most), so the save stays short; seed 7 expansion hits round 35 first,
+ *  and the remaining entries keep the fixture alive across rule changes. */
+const CONFERENCE_GAMES: Options[] = [{ seed: 7, personality: 'expansion' }, { seed: 4, personality: 'expansion' }, { seed: 1, personality: 'expansion' },
+  ...[5, 6, 7, 8].flatMap(seed => (['expansion', 'conservative'] as const).map(personality => ({ seed, personality })))
+    .filter(game => !(game.seed === 7 && game.personality === 'expansion'))];
 /** Seat 0's rival visit is on, every rival Pokémon is in sight and a duel is possible now (id = an own Pokémon next to a rival Pokémon). */
 export const duelFixture = () => first('duel', GAMES, view => {
   const rivals = view.expansion?.rivals, lineup = viewRivalLineup(view);

@@ -155,13 +155,20 @@ export const BALANCE_KNOBS: { files: string[]; params: string[] }[] = [
   { files: ['src/content/depth-v26.ts', 'src/core/contest-seasons.ts', 'src/core/gold-sinks.ts', 'src/core/raids.ts'], params: ['depth26.gymPowerPercent=…', 'depth26.late.seasonInterval=…'] },
 ];
 
-/** Rough wall-clock cost model (seconds) for the estimate line; measured on the shared 64-core box under load (docs/tech/testing.md). */
+/** Rough wall-clock cost model (seconds) for the estimate line and LPT ordering; measured on the shared 64-core box under load (docs/tech/testing.md). */
 export const COST = {
   tsc: 75, eslintFile: 0.6, eslintAll: 70, viteBuild: 60,
-  vitestStartup: 15, vitestDefaultFile: 3, vitestParallel: 8,
-  vitestHeavy: { 'tests/core/regional-dex-game.test.ts': 86, 'tests/tools/balance-run.test.ts': 69, 'tests/core/team-battle.test.ts': 41,
-    'tests/core/dedications.test.ts': 41, 'tests/tools/district-preview-check.test.ts': 39, 'tests/core/improvements-v23-ai.test.ts': 28,
-    'tests/ai/memory.test.ts': 26, 'tests/core/legends.test.ts': 25, 'tests/core/roster.test.ts': 23, 'tests/tools/leader-balance.test.ts': 23 } as Record<string, number>,
+  vitestStartup: 15, vitestDefaultFile: 3, vitestParallel: 4, vitestWorkers: 4,
+  vitestHeavy: {
+    'tests/tools/leader-balance.test.ts': 100, 'tests/ai/memory.test.ts': 74, 'tests/tools/district-preview-check.test.ts': 60,
+    'tests/core/improvements-v23-ai.test.ts': 56, 'tests/core/regional-dex-game.test.ts': 54, 'tests/ai/city-site.test.ts': 48,
+    'tests/core/faith-audit.test.ts': 45, 'tests/tools/balance-run.test.ts': 39, 'tests/core/w3-battle-league-economy.test.ts': 31,
+    'tests/core/era-honors.test.ts': 31, 'tests/core/roster.test.ts': 28, 'tests/core/legends.test.ts': 23,
+    'tests/core/city-network.test.ts': 22, 'tests/core/dedications.test.ts': 21, 'tests/core/render-scene.test.ts': 20,
+    'tests/core/promotions.test.ts': 20, 'tests/core/tile-info.test.ts': 18, 'tests/tools/simulate.test.ts': 17,
+    'tests/core/v30-skeleton.test.ts': 14, 'tests/core/phase3-world.test.ts': 11, 'tests/tools/agent-arena.test.ts': 11,
+    'tests/core/team-battle.test.ts': 9,
+  } as Record<string, number>,
   playwrightStartup: 25, playwrightTest: 16, playwrightWorkers: 4,
   prodE2e: 150,
   smokeGame: 60, smokeGamesPerVersion: 48, smokeRuns: 2, smokeWorkers: 16,

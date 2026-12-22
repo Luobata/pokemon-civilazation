@@ -185,7 +185,7 @@ async function main(args: SmokeArgs): Promise<number> {
   const { LATEST_GAMEPLAY_VERSION } = await import(pathToFileURL(join(headRoot, 'src/content/eras.ts')).href) as { LATEST_GAMEPLAY_VERSION: number };
   const clean = Boolean(args.head) || git(['status', '--porcelain', '--untracked-files=all', '--', 'src', 'tools', 'package.json']) === '';
   const baseSha = args.base === null ? null : git(['rev-parse', args.base === 'main' ? git(['merge-base', 'main', headSha]) : args.base]);
-  const out = resolve(args.out ?? join(tmpdir(), `smoke-${Date.now().toString(36)}`));
+  const out = resolve(args.out ?? join(tmpdir(), `smoke-${Date.now().toString(36)}-${process.pid}`));
   mkdirSync(out, { recursive: true });
 
   let baseTree: string | null = null, baseVersions: number[] = [];

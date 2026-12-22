@@ -36,19 +36,64 @@ function advance(state: GameState, content: Content, memory: RejectedCitySite[])
   if (!result.ok) throw new Error(`battle-evo fixture rejected ${command.action.type}: ${result.reason}`);
   return result.state;
 }
-function play(options: Options, pick: (state: GameState, view: PlayerView, content: Content) => number | undefined): BattleEvoFixture | null {
-  const setup = setupFor(options), content = contentFor(setup);
-  let state = createGame(setup, content);
-  const commands: Command[] = [], memory: RejectedCitySite[] = [];
-  let round = 0;
-  while (!state.outcome && state.round < 100) {
-    if (state.activePlayerId === 0 && state.round !== round) {
-      round = state.round;
-      const id = pick(state, observe(state, 0, content), content);
-      if (id !== undefined) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
-        return { state, save: serializeSave(state, log), id };
+type BattleEvoKey = 'guardian' | 'evolve' | 'foreign-evolution';
+type Picker = (state: GameState, view: PlayerView, content: Content) => number | undefined;
+type Cursor = { content: Content; state: GameState; commands: Command[]; memory: RejectedCitySite[]; round: number; done: boolean };
+const cursors = new Map<string, Cursor>();
+const cache: Partial<Record<BattleEvoKey, BattleEvoFixture>> = {};
+const GAMES: Options[] = [{ seed: 1, personality: 'aggressive' }, { seed: 2, personality: 'aggressive' }, { seed: 3, personality: 'aggressive' }];
+
+const PICKERS: Record<BattleEvoKey, Picker> = {
+  guardian: (_state, view) => {
+    const site = view.expansion?.civilization?.sanctuaries.find(item => item.ownerId === 0 && !item.guardianDefeated);
+    return site ? view.units.find(unit => unit.ownerId === 0 && unit.kind === 'pokemon' && unit.actionLeft && hexDistance(unit.position, site.position, view.map) === 0)?.id : undefined;
+  },
+  evolve: (state, view, content) => view.units.find(unit => unit.ownerId === 0 && unit.kind === 'pokemon' && unit.actionLeft
+    && evolutionOptions(content, unit.speciesId).some(option => validateCombatAction(state, 0, { type: 'Evolve', unitId: unit.id, intoSpeciesId: option.speciesId }, content) === null))?.id,
+  'foreign-evolution': (state, view, content) => {
+    const ended = step(state, { actorId: 0, expectedSeq: state.commandSeq, action: { type: 'EndTurn' } }, content);
+    if (!ended.ok) return undefined;
+    let probe = ended.state;
+    const memory: RejectedCitySite[] = [];
+    for (let guard = 0; !probe.outcome && probe.activePlayerId !== 0 && guard < 400; guard++) probe = advance(probe, content, memory);
+    const after = observe(probe, 0, content);
+    return after.units.find(unit => unit.kind === 'pokemon' && unit.ownerId !== null && unit.ownerId !== 0
+      && view.units.some(old => old.id === unit.id && old.kind === 'pokemon' && old.speciesId !== unit.speciesId))?.id;
+  },
+};
+
+function cursorFor(options: Options): Cursor {
+  const id = `${options.seed}:${options.personality}`;
+  let cursor = cursors.get(id);
+  if (!cursor) {
+    const setup = setupFor(options), content = contentFor(setup);
+    cursor = { content, state: createGame(setup, content), commands: [], memory: [], round: 0, done: false };
+    cursors.set(id, cursor);
+  }
+  return cursor;
+}
+
+function advanceGameUntil(options: Options, target: BattleEvoKey): BattleEvoFixture | null {
+  const cursor = cursorFor(options);
+  const { content, commands, memory } = cursor;
+  const collectKeys: BattleEvoKey[] = options.seed === GAMES[0]!.seed && options.personality === GAMES[0]!.personality
+    ? ['guardian', 'evolve', 'foreign-evolution']
+    : [target];
+  while (!cache[target] && !cursor.done) {
+    const state = cursor.state;
+    if (state.outcome || state.round >= 100) { cursor.done = true; break; }
+    if (state.activePlayerId === 0 && state.round !== cursor.round) {
+      cursor.round = state.round;
+      const view = observe(state, 0, content);
+      for (const key of collectKeys) {
+        if (cache[key]) continue;
+        const id = PICKERS[key](state, view, content);
+        if (id !== undefined) {
+          const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands: [...commands] };
+          cache[key] = { state, save: serializeSave(state, log), id };
+        }
       }
+      if (cache[target]) return cache[target]!;
     }
     const before = state.commandSeq;
     const view = observe(state, state.activePlayerId, content);
@@ -60,37 +105,27 @@ function play(options: Options, pick: (state: GameState, view: PlayerView, conte
       result = step(state, command, content);
     }
     if (!result.ok || result.state.commandSeq === before) throw new Error(`battle-evo fixture rejected ${command.action.type}`);
-    state = result.state; commands.push(command);
+    cursor.state = result.state;
+    commands.push(command);
   }
-  return null;
+  return cache[target] ?? null;
 }
-const cache: Record<string, BattleEvoFixture> = {};
-function first(key: string, games: Options[], pick: (state: GameState, view: PlayerView, content: Content) => number | undefined): BattleEvoFixture {
-  if (cache[key]) return cache[key];
-  for (const game of games) { const found = play(game, pick); if (found) return cache[key] = found; }
+
+function first(key: BattleEvoKey): BattleEvoFixture {
+  if (cache[key]) return cache[key]!;
+  for (const game of GAMES) {
+    const found = advanceGameUntil(game, key);
+    if (found) return found;
+  }
   throw new Error(`No game reached the ${key} moment`);
 }
-const GAMES: Options[] = [{ seed: 1, personality: 'aggressive' }, { seed: 2, personality: 'aggressive' }, { seed: 3, personality: 'aggressive' }];
 
 /** Seat 0 owns a sanctuary whose guardian stands, with a ready Pokémon on it (id = that Pokémon). */
-export const guardianFixture = () => first('guardian', GAMES, (_state, view) => {
-  const site = view.expansion?.civilization?.sanctuaries.find(item => item.ownerId === 0 && !item.guardianDefeated);
-  return site ? view.units.find(unit => unit.ownerId === 0 && unit.kind === 'pokemon' && unit.actionLeft && hexDistance(unit.position, site.position, view.map) === 0)?.id : undefined;
-});
+export const guardianFixture = () => first('guardian');
 /** Seat 0 has a Pokémon the authority lets evolve now (id = that Pokémon). */
-export const evolveFixture = () => first('evolve', GAMES, (state, view, content) => view.units.find(unit => unit.ownerId === 0 && unit.kind === 'pokemon' && unit.actionLeft
-  && evolutionOptions(content, unit.speciesId).some(option => validateCombatAction(state, 0, { type: 'Evolve', unitId: unit.id, intoSpeciesId: option.speciesId }, content) === null))?.id);
+export const evolveFixture = () => first('evolve');
 /**
  * Seat 0 ends its turn at once (as Shift+click does) and, before its next turn, an AI Pokémon it sees before and after
  * evolves (id = that unit). The probe replays the same deterministic AI the browser runs.
  */
-export const foreignEvolutionFixture = () => first('foreign-evolution', GAMES, (state, view, content) => {
-  const ended = step(state, { actorId: 0, expectedSeq: state.commandSeq, action: { type: 'EndTurn' } }, content);
-  if (!ended.ok) return undefined;
-  let probe = ended.state;
-  const memory: RejectedCitySite[] = [];
-  for (let guard = 0; !probe.outcome && probe.activePlayerId !== 0 && guard < 400; guard++) probe = advance(probe, content, memory);
-  const after = observe(probe, 0, content);
-  return after.units.find(unit => unit.kind === 'pokemon' && unit.ownerId !== null && unit.ownerId !== 0
-    && view.units.some(old => old.id === unit.id && old.kind === 'pokemon' && old.speciesId !== unit.speciesId))?.id;
-});
+export const foreignEvolutionFixture = () => first('foreign-evolution');

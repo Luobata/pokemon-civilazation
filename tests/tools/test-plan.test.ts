@@ -4,9 +4,10 @@ import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import viteConfig from '../../vite.config.ts';
 import { ALWAYS_SPECS, BALANCE_KNOBS, COST, FULL_TRIGGERS, PROD_TRIGGERS, SPEC_RULES, VITEST_TEXT_DEPENDENCIES } from '../../tools/test-plan-map.ts';
-import { BROWSER_SPECS, buildGraph, closure, globToRegExp, loadContext, parseCli, planFor, planSteps, REPO_ROOT, RULE_ENTRIES,
-  smokeChunk, VITEST_INCLUDE } from '../../tools/test-plan.ts';
+import { BROWSER_SPECS, buildGraph, closure, globToRegExp, loadContext, orderByWeight, parseCli, planFor, planSteps, REPO_ROOT,
+  resolveVitestWorkers, RULE_ENTRIES, smokeChunk, VITEST_INCLUDE } from '../../tools/test-plan.ts';
 import type { Plan } from '../../tools/test-plan.ts';
+import { leaderBalanceCases } from '../../tools/leader-balance.ts';
 import { checkSignature, compareSmoke, parseSmokeArgs, QUICK_CASES, SMOKE_CASES, SMOKE_ROTATIONS, smokeConfig, supportedVersions } from '../../tools/smoke-parallel.ts';
 
 const context = loadContext(REPO_ROOT);
@@ -194,6 +195,12 @@ describe('CLI and smoke runner', () => {
     expect(parseCli(['--files', 'a.ts', 'b.css', '--json'])).toMatchObject({ files: ['a.ts', 'b.css'], json: true });
     expect(parseCli(['--commit', 'abc', '--run', '--smoke-versions', '27'])).toMatchObject({ commit: 'abc', run: true, smokeVersions: [27] });
     expect(parseCli(['--merge'])).toMatchObject({ merge: true });
+    expect(parseCli(['--vitest-workers', '3'])).toMatchObject({ vitestWorkers: 3 });
+    expect(() => parseCli(['--vitest-workers', '0'])).toThrow();
+    expect(resolveVitestWorkers(undefined, undefined)).toBe(COST.vitestWorkers);
+    expect(resolveVitestWorkers(undefined, '2')).toBe(2);
+    expect(resolveVitestWorkers(6, '2')).toBe(6);
+    expect(() => resolveVitestWorkers(0, undefined)).toThrow();
     expect(() => parseCli(['--commit', 'a', '--files', 'x'])).toThrow();
     expect(() => parseCli(['--bogus'])).toThrow();
     expect(parseSmokeArgs(['--versions', '27', '--workers', '3', '--allow-diff', '27'], 64)).toMatchObject({ versions: [27], workers: 3, allowDiff: [27], base: 'main' });
@@ -220,9 +227,19 @@ describe('CLI and smoke runner', () => {
 
   test('steps: changed-file eslint, explicit vitest files, Playwright with few workers, smoke against the base', () => {
     const p = planFor(context, { label: 't', base: 'abc123', files: ['src/content/stone-evolutions.ts'] });
-    const steps = planSteps(p, { pwWorkers: 2 }).map(step => `${step.name}: ${step.args.join(' ')}`);
+    const steps = planSteps(p, { pwWorkers: 2, vitestWorkers: 3 }).map(step => `${step.name}: ${step.args.join(' ')}`);
     expect(steps.find(step => step.startsWith('eslint'))).toMatch(/eslint --no-warn-ignored src\/content\/stone-evolutions\.ts$/);
+    expect(steps.find(step => step.startsWith('vitest'))).toMatch(/vitest run --maxWorkers=3 /);
     expect(steps.find(step => step.startsWith('playwright'))).toMatch(/--workers=2/);
+    expect(orderByWeight(['tests/core/hex.test.ts', 'tests/tools/leader-balance.test.ts', 'tests/ai/memory.test.ts'], COST.vitestHeavy))
+      .toEqual(['tests/tools/leader-balance.test.ts', 'tests/ai/memory.test.ts', 'tests/core/hex.test.ts']);
+    const full = planFor(context, { label: 't', base: 'abc123', files: ['tools/test-plan.ts'] });
+    const fullSteps = planSteps(full, {
+      vitestWorkers: 4,
+      allVitestFiles: ['tests/core/hex.test.ts', 'tests/tools/leader-balance.test.ts'],
+    });
+    expect(fullSteps.find(step => step.name === 'vitest')?.args).toEqual(['vitest', 'run', '--maxWorkers=4', 'tests/tools/leader-balance.test.ts', 'tests/core/hex.test.ts']);
+    expect(fullSteps.find(step => step.name === 'playwright')?.args).toEqual(['playwright', 'test', '--workers=4']);
     const quickChunk = smokeChunk(2 * QUICK_CASES.length * COST.smokeRuns);
     expect(steps.find(step => step.startsWith('smoke'))).toMatch(new RegExp(`^smoke QUICK .*tools/smoke-parallel\\.ts --versions 27,28 --cases quick --base abc123 --chunk ${quickChunk}$`));
     const merge = planFor(context, { label: 't', base: 'abc123', head: 'def456', files: ['src/content/stone-evolutions.ts'] }, { merge: true });
@@ -232,8 +249,7 @@ describe('CLI and smoke runner', () => {
     expect(mergeStep.name).not.toMatch(/QUICK/);
   });
 
-  test('the quick sample covers every rotation (so every smoke leader), seed and personality', async () => {
-    const { leaderBalanceCases } = await import('../../tools/leader-balance.ts');
+  test('the quick sample covers every rotation (so every smoke leader), seed and personality', () => {
     const cases = leaderBalanceCases(smokeConfig(27) as Parameters<typeof leaderBalanceCases>[0]).filter(match => match.rotation < SMOKE_ROTATIONS);
     expect(cases).toHaveLength(SMOKE_CASES);
     const quick = QUICK_CASES.map(index => cases[index]);

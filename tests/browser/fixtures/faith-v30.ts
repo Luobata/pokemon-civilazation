@@ -7,7 +7,7 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import { FAITH_RULES } from '../../../src/content/faith-legends.ts';
 import { FAITH_V30_TUNING } from '../../../src/content/pace-v30.ts';
 import { contentFor } from '../../../src/content/units.ts';
-import { viewPurifyStatus, viewSpreadTargetStatus } from '../../../src/core/faith-legends.ts';
+import { faithVictory, viewPurifyStatus, viewSpreadTargetStatus } from '../../../src/core/faith-legends.ts';
 import { createGame } from '../../../src/core/game.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../../src/core/hex.ts';
 import { isMapUnit } from '../../../src/core/model.ts';
@@ -22,6 +22,7 @@ export type FaithV30Fixture = {
   enemyCityId: number;
   round: number;
   initialForeignPressure: number;
+  initialRivalFaithProgress: number;
   initialGold: number;
   initialOfferingPoints: number;
   offeringCap: number;
@@ -111,7 +112,7 @@ function buildFixture(): FaithV30Fixture {
 
   let rivalSpreadDone = false;
   let enemyCityId = hq1;
-  for (let steps = 0; steps < 6000 && !state.outcome && state.round <= 60; steps++) {
+  for (let steps = 0; steps < 8000 && !state.outcome && state.round <= 80; steps++) {
     const actorId = state.activePlayerId as 0 | 1;
     const civ = state.expansion!.civilization;
     const faith = state.expansion!.faith!;
@@ -119,10 +120,16 @@ function buildFixture(): FaithV30Fixture {
     const myHq = player.headquartersCityId;
     const otherHq = actorId === 0 ? hq1 : hq0;
 
-    // Stop cleanly at the start of seat 0's turn once every browser spec precondition holds.
-    if (actorId === 0 && rivalSpreadDone && faith.faiths[0]) {
+    // Stop cleanly at the start of seat 0's turn once every browser spec precondition holds
+    // (including rival public faithProgress >= 75 so the "接近胜利" toast is guaranteed by real state,
+    // and only hq0 has >= 50 foreign pressure so purifying hq0 clears the sole pressure-warning toast).
+    if (actorId === 0 && rivalSpreadDone && faith.faiths[0] && faith.faiths[1]) {
       const ownHqConvertedAgo = state.round - (faith.convertedAtRound?.[hq0] ?? state.round);
       const foreignPressure = faith.pressure[hq0]?.[1] ?? 0;
+      const otherOwnCityWarned = Object.values(state.cities).some(c =>
+        c.ownerId === 0 && c.id !== hq0
+        && Object.entries(faith.pressure[c.id] ?? {}).some(([fId, val]) => Number(fId) !== 0 && val >= FAITH_V30_TUNING.pressureWarnThreshold));
+      const rivalFaithProgress = faithVictory(state, 1, content).percent;
       const visible = visibleTiles(state, 0, content);
       const visibleEnemyInRange = Object.values(state.cities).find(c =>
         c.ownerId === 1
@@ -133,6 +140,8 @@ function buildFixture(): FaithV30Fixture {
         visibleEnemyInRange
         && ownHqConvertedAgo >= FAITH_V30_TUNING.spreadSourceMinRounds
         && foreignPressure >= FAITH_V30_TUNING.pressureWarnThreshold
+        && !otherOwnCityWarned
+        && rivalFaithProgress >= 75
         && player.gold >= FAITH_V30_TUNING.purifyGoldCost
         && civ.players[0].offeringPoints >= 15
       ) {
@@ -163,7 +172,9 @@ function buildFixture(): FaithV30Fixture {
         if (stepOneToward(actorId, vantage)) continue;
       }
       if (exec({ type: 'MakeOffering', cityId: myHq, resource: 'food' })) continue;
-      if (player.gold >= FAITH_V30_TUNING.purifyGoldCost + 25 && exec({ type: 'MakeOffering', cityId: myHq, resource: 'gold' })) continue;
+      if ((!faith.faiths[actorId] || civ.players[actorId].offeringPoints < 20)
+        && player.gold >= FAITH_V30_TUNING.purifyGoldCost + 25
+        && exec({ type: 'MakeOffering', cityId: myHq, resource: 'gold' })) continue;
     }
 
     if (!faith.faiths[actorId]
@@ -180,6 +191,14 @@ function buildFixture(): FaithV30Fixture {
       rivalSpreadDone = true;
       continue;
     }
+    // Keep spreading seat 1's faith to seat 1's OWN unconverted cities until seat 1's public faithProgress
+    // reaches >= 75% without raising foreign pressure >= 50 on any non-HQ seat 0 city or triggering early faith victory.
+    if (actorId === 1 && rivalSpreadDone && faith.faiths[1] && faithVictory(state, 1, content).percent < 75) {
+      const ownTargets = Object.values(state.cities)
+        .filter(c => c.ownerId === 1 && faith.cityFaith[c.id] !== 1)
+        .sort((a, b) => (faith.pressure[b.id]?.[1] ?? 0) - (faith.pressure[a.id]?.[1] ?? 0) || a.id - b.id);
+      if (ownTargets.some(target => exec({ type: 'SpreadFaith', cityId: target.id }))) continue;
+    }
 
     // Let the real AI handle economy/production/units while preserving gold/offering/faith preconditions.
     const view = observe(state, actorId, content);
@@ -189,9 +208,10 @@ function buildFixture(): FaithV30Fixture {
       const u = state.units[planned.action.unitId];
       return u !== undefined && isMapUnit(u) && hexDistance(u.position, state.cities[hq1].position, state.map) <= 2;
     })();
-    const blocked = (actorId === 0 && (planned.action.type === 'SpreadFaith' || planned.action.type === 'SummonPhantom' || planned.action.type === 'PurifyCity'))
+    const rivalProgressReady = Boolean(faith.faiths[1] && faithVictory(state, 1, content).percent >= 75);
+    const blocked = (actorId === 0 && (planned.action.type === 'SpreadFaith' || planned.action.type === 'SummonPhantom' || planned.action.type === 'PurifyCity' || planned.action.type === 'FoundCity'))
       || keepScoutNearEnemy
-      || (actorId === 1 && rivalSpreadDone && planned.action.type === 'SpreadFaith')
+      || (actorId === 1 && rivalSpreadDone && planned.action.type === 'SpreadFaith' && (rivalProgressReady || state.cities[planned.action.cityId]?.ownerId !== 1))
       || (!mySanctuary && goldSpend && player.gold < 110)
       || (actorId === 0 && goldSpend && player.gold < FAITH_V30_TUNING.purifyGoldCost + 40)
       || planned.action.type === 'DeclareWar';
@@ -204,15 +224,22 @@ function buildFixture(): FaithV30Fixture {
 
   const view0 = observe(state, 0, content);
   const foreignPressure = view0.expansion!.faith!.ownCityForeignPressure![hq0]?.[0]?.pressure ?? 0;
+  const warnedOwnCities = Object.entries(view0.expansion!.faith!.ownCityForeignPressure ?? {})
+    .filter(([, entries]) => entries.some(entry => entry.pressure >= FAITH_V30_TUNING.pressureWarnThreshold))
+    .map(([id]) => Number(id));
+  const rivalFaithProgress = view0.expansion!.faith!.faithProgress?.[1] ?? 0;
   const enemyCity = view0.cities.find(c => c.id === enemyCityId);
   if (
     state.activePlayerId !== 0
     || foreignPressure < FAITH_V30_TUNING.pressureWarnThreshold
+    || warnedOwnCities.length !== 1
+    || warnedOwnCities[0] !== hq0
+    || rivalFaithProgress < 75
     || !viewPurifyStatus(view0, hq0).ok
     || !enemyCity
     || !viewSpreadTargetStatus(view0, enemyCity).ok
   ) {
-    throw new Error(`Failed to construct v30 faith fixture (round=${state.round}, active=${state.activePlayerId}, foreignPressure=${foreignPressure}, offering=${view0.expansion!.civilization.player.offeringPoints})`);
+    throw new Error(`Failed to construct v30 faith fixture (round=${state.round}, active=${state.activePlayerId}, foreignPressure=${foreignPressure}, warnedOwnCities=${warnedOwnCities.join(',')}, rivalFaithProgress=${rivalFaithProgress}, offering=${view0.expansion!.civilization.player.offeringPoints})`);
   }
   const log: CommandLog = {
     version: 1,
@@ -230,6 +257,7 @@ function buildFixture(): FaithV30Fixture {
     enemyCityId,
     round: state.round,
     initialForeignPressure: foreignPressure,
+    initialRivalFaithProgress: rivalFaithProgress,
     initialGold: state.players[0].gold,
     initialOfferingPoints: view0.expansion!.civilization.player.offeringPoints,
     offeringCap: view0.expansion!.faith!.offeringCap!,

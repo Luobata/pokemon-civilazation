@@ -1,13 +1,18 @@
-import { describe, expect, test } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
 import {
   W5_PURIFY_GOLD_RESERVE,
   W5_PURIFY_MIN_FOREIGN_PRESSURE,
   mergeCivilizationAlliancePolicy,
 } from '../../src/ai/faith-diplomacy-plan.ts';
-import { planFaithAction } from '../../src/ai/faith-plan.ts';
+import type { PlanTrace } from '../../src/ai/faith-diplomacy-plan.ts';
+import { planFaithAction, planFaithActionWithTrace } from '../../src/ai/faith-plan.ts';
+import { bestPolicies } from '../../src/ai/policy-plan.ts';
 import { planNext, planNextWithTrace } from '../../src/ai/plan.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
 import type { RuleQueries } from '../../src/ai/query.ts';
+import type { RejectedCitySite } from '../../src/ai/memory.ts';
 import { AI_THRESHOLDS } from '../../src/ai/thresholds.ts';
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
 import type { EraProgression, GameplayVersion } from '../../src/content/eras.ts';
@@ -16,18 +21,21 @@ import { OBJECTIVE_IDS } from '../../src/content/opening.ts';
 import { FAITH_V30_TUNING } from '../../src/content/pace-v30.ts';
 import { contentFor } from '../../src/content/units.ts';
 import type { SpeciesId } from '../../src/content/units.ts';
+import { activeViewCallToArms, isViewCallToArmsActive } from '../../src/core/alliances.ts';
 import { createCity } from '../../src/core/city.ts';
 import { relationKey } from '../../src/core/civilization-model.ts';
+import { viewContestEntryBlocker } from '../../src/core/contest-seasons.ts';
 import { relationFor } from '../../src/core/diplomacy.ts';
 import {
   cityFaith,
   faithVictory,
+  viewPurifyStatus,
   viewSpreadTargetStatus,
 } from '../../src/core/faith-legends.ts';
 import { createGame } from '../../src/core/game.ts';
 import { hexDistance, hexToIndex, indexToHex } from '../../src/core/hex.ts';
 import type { Hex } from '../../src/core/hex.ts';
-import type { AiPersonality, Command, GameSetup, GameState, PlayerView } from '../../src/core/model.ts';
+import type { AiPersonality, Command, GameEvent, GameSetup, GameState, PlayerView } from '../../src/core/model.ts';
 import { resolveEconomy } from '../../src/core/economy.ts';
 import { step } from '../../src/core/step.ts';
 import { createMapUnit } from '../../src/core/unit.ts';
@@ -35,13 +43,358 @@ import { resolveVictoryWatchRound } from '../../src/core/victory-watch.ts';
 import { eliminateCivilization } from '../../src/core/victory.ts';
 import { observe, refreshKnowledge, visibleTiles } from '../../src/core/vision.ts';
 
+const ALL_32_CASE_IDS = [
+  'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7',
+  'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7',
+  'X1',
+  'N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N10', 'N11', 'N12', 'N13', 'N14', 'N15', 'N16', 'N17',
+] as const;
+
+type AuditMode = 'plan-only' | 'executed' | 'referee-negative' | 'not-triggered';
+type FixtureKind = 'synthetic-state-setup' | 'synthetic-view-patch' | 'real-step-chain';
+type WarCategory =
+  | 'none'
+  | 'legacy-declare-war'
+  | 'v30-urgent-war-legacy-promoted'
+  | 'route-a-only-added'
+  | 'call-to-arms-join'
+  | 'call-to-arms-refuse';
+
+type IndependentWarCheck = {
+  opponentId: number;
+  ownCombat: number;
+  enemyCombat: number;
+  nearestDistance: number | null;
+  multiplier: number;
+  borderDistance: number;
+  independentLegacyEligible: boolean;
+  independentAtUrgent85: boolean;
+  independentExpectedUrgentEligible: boolean;
+  traceLegacyEligible: boolean;
+  traceUrgentEligible: boolean;
+  traceAddedOnlyByRouteA: boolean;
+  traceReason: string;
+  matchesTraceLegacy: boolean;
+  matchesTraceUrgent: boolean;
+  independentLostLegacyAt85: boolean;
+  independentRouteAAdded: boolean;
+};
+
+type AuditRow = {
+  rowIndex: number;
+  caseId: string;
+  subcase: string;
+  entryPoint:
+    | 'planNext+planNextWithTrace'
+    | 'planFaithAction+planFaithActionWithTrace'
+    | 'referee-step'
+    | 'core-resolveEconomy'
+    | 'helper-mergeCivilizationAlliancePolicy';
+  mode: AuditMode;
+  synthetic: boolean;
+  fixtureKind: FixtureKind;
+  gameplayVersion: number | null;
+  seed: number | null;
+  round: number | null;
+  actorId: number | null;
+  commandSeq: number | null;
+  personality: AiPersonality | null;
+  route: string | null;
+  mainEqualsTrace: boolean | null;
+  progressSources: Record<string, unknown> | null;
+  round1Restriction: Record<string, unknown> | null;
+  stages: Record<string, string> | null;
+  legality: Record<string, unknown>;
+  candidatesAndSkips: Record<string, unknown> | null;
+  warCategory: WarCategory;
+  independentWarChecks: IndependentWarCheck[];
+  finalCommand: Command | Command['action'] | null;
+  finalStage: string | null;
+  finalSource: string | null;
+  beforeAfterDiff: Record<string, unknown> | null;
+};
+
+const auditEnabled = Boolean(process.env.W5_AUDIT_OUT);
+const auditRows: AuditRow[] = [];
+const subcaseCounterByCase: Record<string, number> = {};
+
+function currentCaseId(): string {
+  const name = expect.getState().currentTestName ?? '';
+  const match = name.match(/\b([FDXN]\d+):/);
+  return match ? match[1] : 'UNKNOWN';
+}
+
+function nextSubcaseLabel(caseId: string, label?: string): string {
+  const n = (subcaseCounterByCase[caseId] ?? 0) + 1;
+  subcaseCounterByCase[caseId] = n;
+  return label ? `${caseId}#${n}:${label}` : `${caseId}#${n}`;
+}
+
+/**
+ * Independent Route B war-qualification oracle computed directly from PlayerView and fixed Route B constants
+ * (never trusting `trace.wars[id].legacyEligible` or `addedOnlyByRouteA` self-reports).
+ */
+function evaluateIndependentRouteBWarChecks(
+  view: PlayerView,
+  query: RuleQueries,
+  trace: PlanTrace,
+  selectedCommand: Command,
+): IndependentWarCheck[] {
+  const warEntries = Object.values(trace.wars);
+  if (!warEntries.length) return [];
+
+  const actorId = view.playerId;
+  const personality = view.economy.player.personality;
+  const ai = query.ai ?? AI_THRESHOLDS;
+  const multiplier = personality === 'aggressive'
+    ? ai.aggressiveWarStrength
+    : personality === 'expansion'
+      ? ai.expansionSiegeStrength
+      : ai.conservativeDeclareStrength;
+  const borderDistance = personality === 'aggressive'
+    ? ai.aggressiveBorderDistance
+    : personality === 'expansion'
+      ? ai.expansionBorderDistance
+      : ai.conservativeBorderDistance;
+
+  const ownCombat = view.units.filter(u => u.ownerId === actorId && u.kind === 'pokemon').length;
+  const ownDeployed = view.units.filter(u => u.ownerId === actorId);
+
+  // Deduplicated visible + remembered units (visible overrides remembered)
+  const knownUnits = new Map<number, { ownerId: number | null; kind: string }>();
+  for (const [idText, u] of Object.entries(view.knowledge.lastKnownUnits)) {
+    knownUnits.set(Number(idText), { ownerId: u.ownerId, kind: u.kind });
+  }
+  for (const u of view.units) {
+    knownUnits.set(u.id, { ownerId: u.ownerId, kind: u.kind });
+  }
+
+  // Deduplicated visible + remembered cities (visible overrides remembered)
+  const knownCityMap = new Map<number, { ownerId: number | null; position: Hex }>();
+  for (const [idText, c] of Object.entries(view.knowledge.lastKnownCities)) {
+    knownCityMap.set(Number(idText), { ownerId: c.ownerId, position: c.position });
+  }
+  for (const c of view.cities) {
+    knownCityMap.set(c.id, { ownerId: c.ownerId, position: c.position });
+  }
+
+  const checks: IndependentWarCheck[] = [];
+  for (const w of warEntries) {
+    const oppId = w.targetPlayerId;
+    const civInfo = view.civilizations.find(c => c.id === oppId);
+    const pair = view.diplomacy.find(p => p.a === Math.min(actorId, oppId) && p.b === Math.max(actorId, oppId));
+    const civRel = view.expansion?.civilization.relations.find(r => r.targetPlayerId === oppId);
+    const enemyCombat = [...knownUnits.values()].filter(u => u.ownerId === oppId && u.kind === 'pokemon').length;
+    const enemyCities = [...knownCityMap.values()].filter(c => c.ownerId === oppId);
+
+    let nearestDistance: number | null = null;
+    for (const unit of ownDeployed) {
+      for (const city of enemyCities) {
+        const d = hexDistance(unit.position, city.position, view.map);
+        if (nearestDistance === null || d < nearestDistance) nearestDistance = d;
+      }
+    }
+
+    const personalityGateOk = personality === 'aggressive'
+      ? true
+      : personality === 'expansion'
+        ? view.eraProgression !== undefined
+        : ai.conservativeMayDeclareWar;
+    const pendingPeaceResponse = pair?.status === 'war' && pair.proposal !== null && pair.proposal.proposerId !== actorId;
+    const civConsistentPeace = civRel !== undefined && civRel.atPeace && !civRel.targetEliminated && civRel.allianceSinceRound === null;
+
+    const independentLegacyEligible = Boolean(
+      civInfo && !civInfo.eliminated
+      && pair && pair.status === 'peace' && view.round >= pair.cooldownUntilRound
+      && !pendingPeaceResponse
+      && civConsistentPeace
+      && personalityGateOk
+      && nearestDistance !== null && nearestDistance <= borderDistance
+      && ownCombat * 1000 >= multiplier * enemyCombat,
+    );
+    const independentAtUrgent85 = (trace.threats[oppId]?.maxPercent ?? 0) >= 85;
+    const independentExpectedUrgentEligible = independentLegacyEligible && independentAtUrgent85;
+    const declaredUrgentOnOpp = selectedCommand.action.type === 'DeclareWar'
+      && selectedCommand.action.targetPlayerId === oppId
+      && trace.selected?.stage === 'v30UrgentWar';
+
+    const check: IndependentWarCheck = {
+      opponentId: oppId,
+      ownCombat,
+      enemyCombat,
+      nearestDistance,
+      multiplier,
+      borderDistance,
+      independentLegacyEligible,
+      independentAtUrgent85,
+      independentExpectedUrgentEligible,
+      traceLegacyEligible: w.legacyEligible,
+      traceUrgentEligible: w.urgentEligible,
+      traceAddedOnlyByRouteA: w.addedOnlyByRouteA,
+      traceReason: w.reason,
+      matchesTraceLegacy: w.legacyEligible === independentLegacyEligible,
+      matchesTraceUrgent: w.urgentEligible === independentExpectedUrgentEligible,
+      independentLostLegacyAt85: independentLegacyEligible && independentAtUrgent85 && !w.urgentEligible,
+      independentRouteAAdded: !independentLegacyEligible && (w.urgentEligible || declaredUrgentOnOpp),
+    };
+
+    // Enforce independent oracle invariants directly inside the test suite!
+    expect(check.matchesTraceLegacy).toBe(true);
+    expect(check.matchesTraceUrgent).toBe(true);
+    expect(check.independentLostLegacyAt85).toBe(false);
+    expect(check.independentRouteAAdded).toBe(false);
+    checks.push(check);
+  }
+  return checks;
+}
+
+function classifyWarCategory(command: Command, trace: PlanTrace, checks: readonly IndependentWarCheck[]): WarCategory {
+  if (command.action.type === 'RespondCallToArms') {
+    return command.action.join ? 'call-to-arms-join' : 'call-to-arms-refuse';
+  }
+  if (command.action.type === 'DeclareWar') {
+    const oppId = command.action.targetPlayerId;
+    const check = checks.find(c => c.opponentId === oppId);
+    if (check?.independentRouteAAdded || trace.wars[oppId]?.addedOnlyByRouteA) return 'route-a-only-added';
+    if (trace.selected?.source === 'v30-urgent-war-legacy-promoted') return 'v30-urgent-war-legacy-promoted';
+    return 'legacy-declare-war';
+  }
+  return 'none';
+}
+
+function summarizeProgressSources(trace: PlanTrace): Record<string, unknown> | null {
+  const entries = Object.entries(trace.threats);
+  if (!entries.length) return null;
+  const out: Record<string, unknown> = {};
+  for (const [id, t] of entries) {
+    out[id] = {
+      maxPercent: t.maxPercent,
+      rawFaithProgress: t.rawFaithProgress,
+      rawFaithWatchPercent: t.rawFaithWatchPercent,
+      rawFaithWatchRound: t.rawFaithWatchRound,
+      faithConflict: t.faithConflict,
+      faithPriority: t.faithPriority,
+      allianceBlockedByThreat: t.allianceBlockedByThreat,
+      atUrgent85: t.atUrgent85,
+      routes: Object.fromEntries(
+        Object.entries(t.routes)
+          .filter(([, r]) => r.percent !== null || r.source !== 'missing')
+          .map(([k, r]) => [k, { percent: r.percent, source: r.source, watchRound: r.watchRound }]),
+      ),
+    };
+  }
+  return out;
+}
+
+function summarizeCandidatesAndSkips(trace: PlanTrace): Record<string, unknown> {
+  return {
+    cities: trace.cities,
+    allianceRejects: trace.allianceRejects,
+    wars: Object.fromEntries(
+      Object.entries(trace.wars).map(([id, w]) => [id, {
+        reason: w.reason,
+        legacyEligible: w.legacyEligible,
+        urgentEligible: w.urgentEligible,
+        addedOnlyByRouteA: w.addedOnlyByRouteA,
+        ownCombatCount: w.ownCombatCount,
+        knownEnemyCombatCount: w.knownEnemyCombatCount,
+        nearestKnownCityDistance: w.nearestKnownCityDistance,
+        strengthMultiplier: w.strengthMultiplier,
+        strengthConfigKey: w.strengthConfigKey,
+        borderDistanceLimit: w.borderDistanceLimit,
+        borderDistanceConfigKey: w.borderDistanceConfigKey,
+      }]),
+    ),
+    alliancePolicy: trace.alliancePolicy,
+  };
+}
+
+function pushAuditRow(row: Omit<AuditRow, 'rowIndex'>): AuditRow {
+  const full: AuditRow = { rowIndex: auditRows.length + 1, ...row };
+  if (auditEnabled) auditRows.push(full);
+  return full;
+}
+
+function snapshotStateForDiff(state: GameState, actorId: number) {
+  return {
+    round: state.round,
+    commandSeq: state.commandSeq,
+    nextEntityId: state.nextEntityId,
+    gold: state.players[actorId]?.gold ?? null,
+    offeringPoints: state.expansion?.civilization.players[actorId]?.offeringPoints ?? null,
+    slottedPolicies: state.expansion?.policies?.[actorId]?.slotted ? [...state.expansion.policies[actorId].slotted] : null,
+    contestEntry: state.expansion?.contestSeasons?.entries[actorId] ?? null,
+    diplomacy: state.diplomacy.map(d => ({ a: d.a, b: d.b, status: d.status, declaredBy: d.declaredBy })),
+    cityFaith: state.expansion?.faith ? { ...state.expansion.faith.cityFaith } : null,
+    pressure: state.expansion?.faith ? structuredClone(state.expansion.faith.pressure) : null,
+    alliances: state.expansion?.civilization
+      ? Object.fromEntries(
+        Object.entries(state.expansion.civilization.relations).map(([k, r]) => [k, {
+          allianceSinceRound: r.allianceSinceRound,
+          trust: r.trust,
+          hasProposal: r.allianceProposal !== null,
+        }]),
+      )
+      : null,
+  };
+}
+
+function computeStepDiff(
+  before: ReturnType<typeof snapshotStateForDiff>,
+  after: ReturnType<typeof snapshotStateForDiff>,
+  events: readonly GameEvent[],
+) {
+  const cityFaithChanges: Record<string, { before: number | undefined; after: number | undefined }> = {};
+  if (before.cityFaith && after.cityFaith) {
+    const keys = new Set([...Object.keys(before.cityFaith), ...Object.keys(after.cityFaith)]);
+    for (const k of keys) {
+      if (before.cityFaith[Number(k)] !== after.cityFaith[Number(k)]) {
+        cityFaithChanges[k] = { before: before.cityFaith[Number(k)], after: after.cityFaith[Number(k)] };
+      }
+    }
+  }
+  const pressureChanges: Record<string, { before: unknown; after: unknown }> = {};
+  if (before.pressure && after.pressure) {
+    const keys = new Set([...Object.keys(before.pressure), ...Object.keys(after.pressure)]);
+    for (const k of keys) {
+      const b = before.pressure[Number(k)] ?? null;
+      const a = after.pressure[Number(k)] ?? null;
+      if (JSON.stringify(b) !== JSON.stringify(a)) {
+        pressureChanges[k] = { before: b, after: a };
+      }
+    }
+  }
+  return {
+    seqBefore: before.commandSeq,
+    seqAfter: after.commandSeq,
+    roundBefore: before.round,
+    roundAfter: after.round,
+    goldBefore: before.gold,
+    goldAfter: after.gold,
+    goldDelta: before.gold !== null && after.gold !== null ? after.gold - before.gold : null,
+    offeringBefore: before.offeringPoints,
+    offeringAfter: after.offeringPoints,
+    offeringDelta: before.offeringPoints !== null && after.offeringPoints !== null ? after.offeringPoints - before.offeringPoints : null,
+    slottedBefore: before.slottedPolicies,
+    slottedAfter: after.slottedPolicies,
+    contestEntryBefore: before.contestEntry,
+    contestEntryAfter: after.contestEntry,
+    diplomacyChanged: JSON.stringify(before.diplomacy) !== JSON.stringify(after.diplomacy)
+      ? { before: before.diplomacy, after: after.diplomacy }
+      : null,
+    cityFaithChanges: Object.keys(cityFaithChanges).length ? cityFaithChanges : null,
+    pressureChanges: Object.keys(pressureChanges).length ? pressureChanges : null,
+    events: events.map(e => e.payload),
+  };
+}
+
 function makeSetup(
   gameplayVersion: GameplayVersion = 30,
   personalities: AiPersonality[] = ['aggressive', 'expansion', 'conservative'],
   eraProgression: EraProgression = 'simple-v1',
   seed = 2027,
 ): GameSetup {
-  const leaders = ['oak', 'lance', 'brock', 'misty'] as const;
+  const leaders = ['oak', 'lance', 'brock', 'misty', 'steven', 'jasmine', 'jenny', 'joy', 'giovanni'] as const;
   return {
     seed,
     width: 24,
@@ -78,13 +431,363 @@ function ok(state: GameState, actorId: number, action: Command['action']) {
   return res;
 }
 
-/** Assert main entry `planNext` and read-only `planNextWithTrace` always return identical commands. */
-function planVerified(view: PlayerView, query: RuleQueries) {
-  const main = planNext(view, query);
-  const { command, trace } = planNextWithTrace(view, query);
+type PlanAuditOptions = {
+  subcase?: string;
+  fixtureKind?: FixtureKind;
+  seed?: number;
+  mode?: AuditMode;
+  memory?: readonly RejectedCitySite[];
+  extraLegality?: Record<string, unknown>;
+  beforeAfterDiff?: Record<string, unknown> | null;
+};
+
+/** Assert main entry `planNext` and read-only `planNextWithTrace` always return identical commands, and record §6.2(4) audit row. */
+function planVerified(view: PlayerView, query: RuleQueries, opts: PlanAuditOptions = {}) {
+  const memory = opts.memory ?? [];
+  const main = planNext(view, query, memory);
+  const { command, trace } = planNextWithTrace(view, query, memory);
+  const mainEqualsTrace = JSON.stringify(command) === JSON.stringify(main);
   expect(command).toEqual(main);
+  const independentWarChecks = evaluateIndependentRouteBWarChecks(view, query, trace, command);
+
+  if (auditEnabled) {
+    const caseId = currentCaseId();
+    pushAuditRow({
+      caseId,
+      subcase: nextSubcaseLabel(caseId, opts.subcase),
+      entryPoint: 'planNext+planNextWithTrace',
+      mode: opts.mode ?? 'plan-only',
+      synthetic: true,
+      fixtureKind: opts.fixtureKind ?? 'synthetic-view-patch',
+      gameplayVersion: view.gameplayVersion ?? null,
+      seed: opts.seed ?? 2027,
+      round: view.round,
+      actorId: view.playerId,
+      commandSeq: view.commandSeq,
+      personality: view.economy.player.personality,
+      route: trace.context.route,
+      mainEqualsTrace,
+      progressSources: summarizeProgressSources(trace),
+      round1Restriction: trace.round1Restriction as unknown as Record<string, unknown> | null,
+      stages: { ...trace.stages },
+      legality: {
+        activeCallToArmsCount: activeViewCallToArms(view).length,
+        ...(opts.extraLegality ?? {}),
+      },
+      candidatesAndSkips: summarizeCandidatesAndSkips(trace),
+      warCategory: classifyWarCategory(command, trace, independentWarChecks),
+      independentWarChecks,
+      finalCommand: command,
+      finalStage: trace.selected?.stage ?? null,
+      finalSource: trace.selected?.source ?? null,
+      beforeAfterDiff: opts.beforeAfterDiff ?? null,
+    });
+  }
   return { command, trace };
 }
+
+/** Plan with `planNext`+`planNextWithTrace`, execute on authoritative state via `step()`, and record full before/after diff row. */
+function execPlanned(
+  state: GameState,
+  view: PlayerView,
+  query: RuleQueries,
+  opts: Omit<PlanAuditOptions, 'mode' | 'beforeAfterDiff'> = {},
+) {
+  const memory = opts.memory ?? [];
+  const main = planNext(view, query, memory);
+  const { command, trace } = planNextWithTrace(view, query, memory);
+  const mainEqualsTrace = JSON.stringify(command) === JSON.stringify(main);
+  expect(command).toEqual(main);
+  const independentWarChecks = evaluateIndependentRouteBWarChecks(view, query, trace, command);
+
+  const before = snapshotStateForDiff(state, command.actorId);
+  const res = step(state, command, contentFor(state.setup));
+  if (!res.ok) throw new Error(`Expected planned ${command.action.type} to succeed, got ${res.reason}`);
+  const after = snapshotStateForDiff(res.state, command.actorId);
+  const diff = computeStepDiff(before, after, res.events);
+
+  if (auditEnabled) {
+    const caseId = currentCaseId();
+    pushAuditRow({
+      caseId,
+      subcase: nextSubcaseLabel(caseId, opts.subcase),
+      entryPoint: 'planNext+planNextWithTrace',
+      mode: 'executed',
+      synthetic: true,
+      fixtureKind: opts.fixtureKind ?? 'real-step-chain',
+      gameplayVersion: view.gameplayVersion ?? null,
+      seed: opts.seed ?? state.setup.seed,
+      round: view.round,
+      actorId: view.playerId,
+      commandSeq: view.commandSeq,
+      personality: view.economy.player.personality,
+      route: trace.context.route,
+      mainEqualsTrace,
+      progressSources: summarizeProgressSources(trace),
+      round1Restriction: trace.round1Restriction as unknown as Record<string, unknown> | null,
+      stages: { ...trace.stages },
+      legality: {
+        activeCallToArmsCount: activeViewCallToArms(view).length,
+        stepOk: true,
+        stepReason: null,
+        ...(opts.extraLegality ?? {}),
+      },
+      candidatesAndSkips: summarizeCandidatesAndSkips(trace),
+      warCategory: classifyWarCategory(command, trace, independentWarChecks),
+      independentWarChecks,
+      finalCommand: command,
+      finalStage: trace.selected?.stage ?? null,
+      finalSource: trace.selected?.source ?? null,
+      beforeAfterDiff: diff,
+    });
+  }
+  return { command, trace, state: res.state, events: res.events, diff };
+}
+
+/** Verify `planFaithAction` equals `planFaithActionWithTrace().action` and record §6.2(4) audit row. */
+function planFaithVerified(
+  view: PlayerView,
+  opts: { subcase?: string; fixtureKind?: FixtureKind; seed?: number; extraLegality?: Record<string, unknown> } = {},
+) {
+  const main = planFaithAction(view);
+  const traced = planFaithActionWithTrace(view);
+  const mainEqualsTrace = JSON.stringify(main) === JSON.stringify(traced.action);
+  expect(traced.action).toEqual(main);
+
+  if (auditEnabled) {
+    const caseId = currentCaseId();
+    pushAuditRow({
+      caseId,
+      subcase: nextSubcaseLabel(caseId, opts.subcase),
+      entryPoint: 'planFaithAction+planFaithActionWithTrace',
+      mode: main ? 'plan-only' : 'not-triggered',
+      synthetic: true,
+      fixtureKind: opts.fixtureKind ?? 'synthetic-state-setup',
+      gameplayVersion: view.gameplayVersion ?? null,
+      seed: opts.seed ?? 2027,
+      round: view.round,
+      actorId: view.playerId,
+      commandSeq: view.commandSeq,
+      personality: view.economy.player.personality,
+      route: (view.gameplayVersion ?? 0) >= 30 ? 'B' : 'legacy-lt-v30',
+      mainEqualsTrace,
+      progressSources: null,
+      round1Restriction: null,
+      stages: { faith: main ? 'selected' : 'checked-none' },
+      legality: { ...(opts.extraLegality ?? {}) },
+      candidatesAndSkips: { spreads: traced.spreads },
+      warCategory: 'none',
+      independentWarChecks: [],
+      finalCommand: main,
+      finalStage: main ? 'faith' : null,
+      finalSource: main ? (main.type === 'SpreadFaith' ? 'faith-spread' : main.type) : null,
+      beforeAfterDiff: null,
+    });
+  }
+  return main;
+}
+
+/** Plan with `planFaithAction`+`planFaithActionWithTrace`, execute via `step()`, and record exact before/after diff. */
+function execFaithPlanned(
+  state: GameState,
+  view: PlayerView,
+  opts: { subcase?: string; fixtureKind?: FixtureKind; extraLegality?: Record<string, unknown> } = {},
+) {
+  const main = planFaithAction(view);
+  const traced = planFaithActionWithTrace(view);
+  const mainEqualsTrace = JSON.stringify(main) === JSON.stringify(traced.action);
+  expect(traced.action).toEqual(main);
+  if (!main) throw new Error('Expected planFaithAction to return an action');
+
+  const command: Command = { actorId: view.playerId, expectedSeq: view.commandSeq, action: main };
+  const before = snapshotStateForDiff(state, command.actorId);
+  const res = step(state, command, contentFor(state.setup));
+  if (!res.ok) throw new Error(`Expected planned faith ${main.type} to succeed, got ${res.reason}`);
+  const after = snapshotStateForDiff(res.state, command.actorId);
+  const diff = computeStepDiff(before, after, res.events);
+
+  if (auditEnabled) {
+    const caseId = currentCaseId();
+    pushAuditRow({
+      caseId,
+      subcase: nextSubcaseLabel(caseId, opts.subcase),
+      entryPoint: 'planFaithAction+planFaithActionWithTrace',
+      mode: 'executed',
+      synthetic: true,
+      fixtureKind: opts.fixtureKind ?? 'real-step-chain',
+      gameplayVersion: view.gameplayVersion ?? null,
+      seed: state.setup.seed,
+      round: view.round,
+      actorId: view.playerId,
+      commandSeq: view.commandSeq,
+      personality: view.economy.player.personality,
+      route: (view.gameplayVersion ?? 0) >= 30 ? 'B' : 'legacy-lt-v30',
+      mainEqualsTrace,
+      progressSources: null,
+      round1Restriction: null,
+      stages: { faith: 'selected' },
+      legality: { stepOk: true, stepReason: null, ...(opts.extraLegality ?? {}) },
+      candidatesAndSkips: { spreads: traced.spreads },
+      warCategory: 'none',
+      independentWarChecks: [],
+      finalCommand: command,
+      finalStage: 'faith',
+      finalSource: main.type === 'SpreadFaith' ? 'faith-spread' : main.type,
+      beforeAfterDiff: diff,
+    });
+  }
+  return { action: main, state: res.state, events: res.events, diff };
+}
+
+function recordRefereeNegative(
+  state: GameState,
+  actorId: number,
+  action: Command['action'],
+  subcase: string,
+  extraLegality: Record<string, unknown> = {},
+) {
+  const res = exec(state, actorId, action);
+  expect(res.ok).toBe(false);
+  if (auditEnabled) {
+    const caseId = currentCaseId();
+    pushAuditRow({
+      caseId,
+      subcase: nextSubcaseLabel(caseId, subcase),
+      entryPoint: 'referee-step',
+      mode: 'referee-negative',
+      synthetic: true,
+      fixtureKind: 'synthetic-state-setup',
+      gameplayVersion: state.setup.gameplayVersion ?? null,
+      seed: state.setup.seed,
+      round: state.round,
+      actorId,
+      commandSeq: state.commandSeq,
+      personality: state.players[actorId]?.personality ?? null,
+      route: 'B',
+      mainEqualsTrace: null,
+      progressSources: null,
+      round1Restriction: null,
+      stages: null,
+      legality: { stepOk: false, stepReason: res.ok ? null : res.reason, ...extraLegality },
+      candidatesAndSkips: null,
+      warCategory: 'none',
+      independentWarChecks: [],
+      finalCommand: { actorId, expectedSeq: state.commandSeq, action },
+      finalStage: 'referee-negative',
+      finalSource: 'referee-rejected-as-expected',
+      beforeAfterDiff: null,
+    });
+  }
+  return res;
+}
+
+afterAll(() => {
+  const outPath = process.env.W5_AUDIT_OUT;
+  if (!outPath) return;
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, `${auditRows.map(r => JSON.stringify(r)).join('\n')}\n`, 'utf8');
+
+  const indexPath = process.env.W5_AUDIT_INDEX_OUT ?? outPath.replace(/\.jsonl$/i, '-index.json');
+  const byCase: Record<string, {
+    rowCount: number;
+    rowNumbers: number[];
+    modes: Record<AuditMode, number>;
+    entryPoints: Record<string, number>;
+    warCategories: Record<WarCategory, number>;
+    sources: Record<string, number>;
+    mainTraceMismatches: number;
+    independentQualificationMismatches: number;
+    independentLostLegacyAt85: number;
+    independentRouteAAdded: number;
+  }> = {};
+
+  for (const id of ALL_32_CASE_IDS) {
+    byCase[id] = {
+      rowCount: 0,
+      rowNumbers: [],
+      modes: { 'plan-only': 0, executed: 0, 'referee-negative': 0, 'not-triggered': 0 },
+      entryPoints: {},
+      warCategories: {
+        none: 0,
+        'legacy-declare-war': 0,
+        'v30-urgent-war-legacy-promoted': 0,
+        'route-a-only-added': 0,
+        'call-to-arms-join': 0,
+        'call-to-arms-refuse': 0,
+      },
+      sources: {},
+      mainTraceMismatches: 0,
+      independentQualificationMismatches: 0,
+      independentLostLegacyAt85: 0,
+      independentRouteAAdded: 0,
+    };
+  }
+
+  for (const row of auditRows) {
+    const bucket = byCase[row.caseId] ?? (byCase[row.caseId] = {
+      rowCount: 0,
+      rowNumbers: [],
+      modes: { 'plan-only': 0, executed: 0, 'referee-negative': 0, 'not-triggered': 0 },
+      entryPoints: {},
+      warCategories: {
+        none: 0,
+        'legacy-declare-war': 0,
+        'v30-urgent-war-legacy-promoted': 0,
+        'route-a-only-added': 0,
+        'call-to-arms-join': 0,
+        'call-to-arms-refuse': 0,
+      },
+      sources: {},
+      mainTraceMismatches: 0,
+      independentQualificationMismatches: 0,
+      independentLostLegacyAt85: 0,
+      independentRouteAAdded: 0,
+    });
+    bucket.rowCount++;
+    bucket.rowNumbers.push(row.rowIndex);
+    bucket.modes[row.mode]++;
+    bucket.entryPoints[row.entryPoint] = (bucket.entryPoints[row.entryPoint] ?? 0) + 1;
+    bucket.warCategories[row.warCategory]++;
+    if (row.finalSource) bucket.sources[row.finalSource] = (bucket.sources[row.finalSource] ?? 0) + 1;
+    if (row.mainEqualsTrace === false) bucket.mainTraceMismatches++;
+    for (const c of row.independentWarChecks) {
+      if (!c.matchesTraceLegacy || !c.matchesTraceUrgent) bucket.independentQualificationMismatches++;
+      if (c.independentLostLegacyAt85) bucket.independentLostLegacyAt85++;
+      if (c.independentRouteAAdded) bucket.independentRouteAAdded++;
+    }
+  }
+
+  const missingCases = ALL_32_CASE_IDS.filter(id => byCase[id].rowCount === 0);
+  const summary = {
+    schema: 'w5-batch2-sec6.2.4-audit-index.v1',
+    route: 'B',
+    totalRows: auditRows.length,
+    casesExpected: ALL_32_CASE_IDS.length,
+    casesCovered: ALL_32_CASE_IDS.length - missingCases.length,
+    missingCases,
+    totals: {
+      modes: {
+        executed: auditRows.filter(r => r.mode === 'executed').length,
+        'plan-only': auditRows.filter(r => r.mode === 'plan-only').length,
+        'referee-negative': auditRows.filter(r => r.mode === 'referee-negative').length,
+        'not-triggered': auditRows.filter(r => r.mode === 'not-triggered').length,
+      },
+      warCategories: {
+        'legacy-declare-war': auditRows.filter(r => r.warCategory === 'legacy-declare-war').length,
+        'v30-urgent-war-legacy-promoted': auditRows.filter(r => r.warCategory === 'v30-urgent-war-legacy-promoted').length,
+        'route-a-only-added': auditRows.filter(r => r.warCategory === 'route-a-only-added').length,
+        'call-to-arms-join': auditRows.filter(r => r.warCategory === 'call-to-arms-join').length,
+        'call-to-arms-refuse': auditRows.filter(r => r.warCategory === 'call-to-arms-refuse').length,
+      },
+      mainTraceMismatches: Object.values(byCase).reduce((s, b) => s + b.mainTraceMismatches, 0),
+      independentQualificationMismatches: Object.values(byCase).reduce((s, b) => s + b.independentQualificationMismatches, 0),
+      independentLostLegacyAt85: Object.values(byCase).reduce((s, b) => s + b.independentLostLegacyAt85, 0),
+      independentRouteAAdded: Object.values(byCase).reduce((s, b) => s + b.independentRouteAAdded, 0),
+    },
+    byCase,
+  };
+  writeFileSync(indexPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+});
 
 function findLandTile(
   state: GameState,
@@ -313,10 +1016,10 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
     // Case 3: 50 + 1 (max 50) -> purifies once; after step gold=30, pressures become 15 and deleted (0).
     faith.pressure[hq0] = { 1: 50, 2: 1 };
-    r = planVerified(observe(state, 0, content), queryFor(state));
-    expect(r.command.action).toEqual({ type: 'PurifyCity', cityId: hq0 });
-    expect(r.trace.selected?.source).toBe('v30-purify-normal');
-    const after = ok(state, 0, r.command.action).state;
+    const execF1 = execPlanned(state, observe(state, 0, content), queryFor(state), { subcase: 'purify-50plus1-unfounded' });
+    expect(execF1.command.action).toEqual({ type: 'PurifyCity', cityId: hq0 });
+    expect(execF1.trace.selected?.source).toBe('v30-purify-normal');
+    const after = execF1.state;
     expect(after.players[0].gold).toBe(30);
     expect(after.expansion!.faith!.pressure[hq0][1]).toBe(15);
     expect(after.expansion!.faith!.pressure[hq0][2]).toBeUndefined();
@@ -375,9 +1078,8 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
       s.expansion!.faith!.pressure[hq0] = { 1: beforePressure };
       s.expansion!.faith!.cityFaith[hq0] = 1;
       s.expansion!.faith!.convertedAtRound![hq0] = 2;
-      const plan = planVerified(observe(s, 0, content), queryFor(s));
-      expect(plan.command.action).toEqual({ type: 'PurifyCity', cityId: hq0 });
-      const res = ok(s, 0, plan.command.action);
+      const res = execPlanned(s, observe(s, 0, content), queryFor(s), { subcase: `detach-pressure-${beforePressure}` });
+      expect(res.command.action).toEqual({ type: 'PurifyCity', cityId: hq0 });
       expect(res.state.expansion!.faith!.pressure[hq0][1]).toBe(beforePressure - FAITH_V30_TUNING.purifyPressureReduction);
       expect(res.events.map(e => e.payload)).toContainEqual(expect.objectContaining({
         type: 'CityPurified', cityId: hq0, detached: expectedDetached,
@@ -436,10 +1138,10 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(after110.players[0].gold).toBe(70);
     const vAfter110 = observe(after110, 0, content);
     vAfter110.expansion!.faith!.faithProgress = { 1: 75, 2: 20 };
-    const second = planVerified(vAfter110, queryFor(after110));
+    const second = execPlanned(after110, vAfter110, queryFor(after110), { subcase: 'gold-110-second-purify-city2', fixtureKind: 'synthetic-view-patch' });
     expect(second.command.action).toEqual({ type: 'PurifyCity', cityId: 2 });
     expect(second.trace.selected?.source).toBe('v30-purify-normal');
-    expect(ok(after110, 0, second.command.action).state.players[0].gold).toBe(30);
+    expect(second.state.players[0].gold).toBe(30);
 
     // 4. Founder 1 faith drops to 74%, or only pokedex 90% -> city 2 (pressure 90) wins!
     r = planVerified(viewWith(70, { 1: 74, 2: 20 }), queryFor(state));
@@ -543,22 +1245,21 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
     // 1. Tied at 150 with current foreign faith 1, purify unavailable (gold 69) -> stops (`current-faith-tied`), even though 0 < 1!
     state.players[0].gold = 69;
-    let r = planVerified(observe(state, 0, content), queryFor(state));
+    const r = planVerified(observe(state, 0, content), queryFor(state));
     expect(r.command.action.type).not.toBe('SpreadFaith');
     expect(r.trace.cities[ownC]?.spread?.reason).toBe('current-faith-tied');
 
     // 2. Purify available (gold 70) -> Step 3 purifies -> foreign drops 150->115 (stays faith 1, NOT detached) -> next command spreads and converts immediately!
     state.players[0].gold = 70;
-    r = planVerified(observe(state, 0, content), queryFor(state));
-    expect(r.command.action).toEqual({ type: 'PurifyCity', cityId: ownC });
-    const afterPurify = ok(state, 0, r.command.action).state;
+    const purExecF5 = execPlanned(state, observe(state, 0, content), queryFor(state), { subcase: 'purify-150-to-115' });
+    expect(purExecF5.command.action).toEqual({ type: 'PurifyCity', cityId: ownC });
+    const afterPurify = purExecF5.state;
     expect(afterPurify.expansion!.faith!.pressure[ownC][1]).toBe(115);
     expect(cityFaith(afterPurify, ownC)).toBe(1);
-    const nextCmd = planVerified(observe(afterPurify, 0, content), queryFor(afterPurify));
+    const nextCmd = execPlanned(afterPurify, observe(afterPurify, 0, content), queryFor(afterPurify), { subcase: 'spread-converts-after-purify' });
     expect(nextCmd.command.action).toEqual({ type: 'SpreadFaith', cityId: ownC });
     expect(nextCmd.trace.cities[ownC]?.spread?.reason).toBe('can-convert-now');
-    const afterSpread = ok(afterPurify, 0, nextCmd.command.action).state;
-    expect(cityFaith(afterSpread, ownC)).toBe(0);
+    expect(cityFaith(nextCmd.state, ownC)).toBe(0);
 
     // 3. Another non-current founder with smaller founderId also at 150 (test as actor 2 with founder 0 at 150, current 1 at 115) -> does NOT spread (`other-founder-wins-tie`)!
     const sTie = structuredClone(state);
@@ -619,7 +1320,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     state.cities[620] = createCity(620, 1, pos2, false);
     state.units[820] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 820, 0, { ...pos2 }, content);
     refreshKnowledge(state, content);
-    expect(planFaithAction(observe(state, 0, content))).toBeNull();
+    expect(planFaithVerified(observe(state, 0, content), { subcase: 'unfounded' })).toBeNull();
 
     // Found faith 0 with HQ converted on round 4 (age 0 -> blocked)
     const faith = state.expansion!.faith!;
@@ -627,19 +1328,19 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     faith.cityFaith[hq0] = 0;
     faith.pressure[hq0] = { 0: 100 };
     faith.convertedAtRound![hq0] = 4;
-    expect(planFaithAction(observe(state, 0, content))).toBeNull();
+    expect(planFaithVerified(observe(state, 0, content), { subcase: 'source-age-0' })).toBeNull();
 
     // Make HQ mature (age 1)
     faith.convertedAtRound![hq0] = 3;
 
     // Neutral city -> blocked
     state.cities[620].ownerId = null;
-    expect(planFaithAction(observe(state, 0, content))).toBeNull();
+    expect(planFaithVerified(observe(state, 0, content), { subcase: 'neutral-city' })).toBeNull();
 
     // Already own faith -> blocked
     state.cities[620].ownerId = 1;
     faith.cityFaith[620] = 0;
-    expect(planFaithAction(observe(state, 0, content))).toBeNull();
+    expect(planFaithVerified(observe(state, 0, content), { subcase: 'already-own-faith' })).toBeNull();
     delete faith.cityFaith[620];
 
     // Distance 9 -> blocked; distance 8 -> allowed!
@@ -648,12 +1349,12 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     state.cities[620].position = { ...pos9 };
     state.units[820] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 820, 0, { ...pos9 }, content);
     refreshKnowledge(state, content);
-    expect(planFaithAction(observe(state, 0, content))).toBeNull();
+    expect(planFaithVerified(observe(state, 0, content), { subcase: 'dist-9-blocked' })).toBeNull();
 
     state.cities[620].position = { ...pos8 };
     state.units[820] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 820, 0, { ...pos8 }, content);
     refreshKnowledge(state, content);
-    expect(planFaithAction(observe(state, 0, content))).toEqual({ type: 'SpreadFaith', cityId: 620 });
+    expect(planFaithVerified(observe(state, 0, content), { subcase: 'dist-8-allowed' })).toEqual({ type: 'SpreadFaith', cityId: 620 });
 
     // Remembered-only city (in lastKnownCities, NOT currently visible): viewSpreadTargetStatus is ok, yet AI still does NOT spread!
     delete state.units[820];
@@ -662,12 +1363,13 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(vis.has(hexToIndex(pos8, state.map)!)).toBe(false);
     const vFog = observe(state, 0, content);
     expect(vFog.cities.some(c => c.id === 620)).toBe(false);
-    expect(viewSpreadTargetStatus(vFog, { id: 620, ownerId: 1, position: pos8 }).ok).toBe(true);
-    expect(planFaithAction(vFog)).toBeNull();
+    const rememberedStatus = viewSpreadTargetStatus(vFog, { id: 620, ownerId: 1, position: pos8 });
+    expect(rememberedStatus.ok).toBe(true);
+    expect(planFaithVerified(vFog, { subcase: 'remembered-only-skipped', extraLegality: { rememberedStatus } })).toBeNull();
 
     // Explored-only city (not in lastKnownCities, not visible) -> also null
     delete state.knowledge[0].lastKnownCities[620];
-    expect(planFaithAction(observe(state, 0, content))).toBeNull();
+    expect(planFaithVerified(observe(state, 0, content), { subcase: 'explored-only-skipped' })).toBeNull();
 
     // Repeat on same city blocked, another target city allowed
     state.units[820] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 820, 0, { ...pos8 }, content);
@@ -675,8 +1377,9 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     state.cities[621] = createCity(621, 1, posAlt, false);
     state.units[821] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 821, 0, { ...posAlt }, content);
     refreshKnowledge(state, content);
-    const afterSpread = ok(state, 0, { type: 'SpreadFaith', cityId: 620 }).state;
-    expect(planFaithAction(observe(afterSpread, 0, content))).toEqual({ type: 'SpreadFaith', cityId: 621 });
+    const spreadFirst = execFaithPlanned(state, observe(state, 0, content), { subcase: 'first-spread-620' });
+    expect(spreadFirst.action).toEqual({ type: 'SpreadFaith', cityId: 620 });
+    expect(planFaithVerified(observe(spreadFirst.state, 0, content), { subcase: 'second-spread-621-no-repeat' })).toEqual({ type: 'SpreadFaith', cityId: 621 });
 
     // Purify cooldown on city A does not block purifying city B
     const sPur = createGame(makeSetup(30));
@@ -691,14 +1394,15 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     sPur.players[0].gold = 70;
     quietExpansionForActor(sPur, 0);
     refreshKnowledge(sPur, contentFor(sPur.setup));
-    expect(planVerified(observe(sPur, 0, contentFor(sPur.setup)), queryFor(sPur)).command.action)
-      .toEqual({ type: 'PurifyCity', cityId: cB });
+    const purExec = execPlanned(sPur, observe(sPur, 0, contentFor(sPur.setup)), queryFor(sPur), { subcase: 'purify-cooldown-isolation-cB' });
+    expect(purExec.command.action).toEqual({ type: 'PurifyCity', cityId: cB });
+    expect(purExec.state.players[0].gold).toBe(30);
   });
 
-  test('F7: spread cost across peace (20/15), war via DeclareWar and CallToArms (29/30 & 22/23), legal peace recalculation, purify constant 40g', () => {
-    for (const [tenets, peaceCost, warCost] of [
-      [['shrineGold', 'harmony'] as [TenetId, TenetId], 20, 30],
-      [['missionaries', 'shrineGold'] as [TenetId, TenetId], 15, 23],
+  test('F7: spread cost across peace (20/15), war via DeclareWar and CallToArms (29/30 & 22/23) with actual execution/events/deduction, legal peace recalculation, purify constant 40g', () => {
+    for (const [tierLabel, tenets, peaceCost, warCost, pressureGain] of [
+      ['normal', ['shrineGold', 'harmony'] as [TenetId, TenetId], 20, 30, 40],
+      ['missionaries', ['missionaries', 'shrineGold'] as [TenetId, TenetId], 15, 23, 50],
     ] as const) {
       const state = createGame(makeSetup(30));
       const content = contentFor(state.setup);
@@ -720,55 +1424,122 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
       faith.cityFaith[hq0] = 0;
       faith.pressure[hq0] = { 0: 100 };
       faith.convertedAtRound![hq0] = 1;
+      // Pre-seed unconverted targets with 60 own pressure so a single SpreadFaith (+40 -> 100 or +50 -> 110) emits CityConverted!
+      faith.pressure[630] = { 0: 60 };
+      faith.pressure[631] = { 0: 60 };
+      faith.pressure[632] = { 0: 60 };
       quietExpansionForActor(state, 0);
       refreshKnowledge(state, content);
 
-      // Peace: costs peaceCost (20 or 15)
+      // 1. Peace: peaceCost - 1 blocked, peaceCost executes, deducts exact peaceCost, emits CityConverted
+      const sPeaceShort = structuredClone(state);
+      sPeaceShort.expansion!.civilization.players[0].offeringPoints = peaceCost - 1;
+      const vPeaceShort = observe(sPeaceShort, 0, content);
+      const stPeaceShort = viewSpreadTargetStatus(vPeaceShort, vPeaceShort.cities.find(c => c.id === 630)!);
+      expect(stPeaceShort).toMatchObject({ ok: false, reason: 'faith-offering', cost: peaceCost });
+      expect(planFaithVerified(vPeaceShort, { subcase: `${tierLabel}-peace-short-${peaceCost - 1}`, extraLegality: { status: stPeaceShort } })).toBeNull();
+      recordRefereeNegative(sPeaceShort, 0, { type: 'SpreadFaith', cityId: 630 }, `${tierLabel}-peace-short-referee`, { expectedCost: peaceCost });
+
       const sPeace = structuredClone(state);
       sPeace.expansion!.civilization.players[0].offeringPoints = peaceCost;
-      const pCmd = planFaithAction(observe(sPeace, 0, content));
-      expect(pCmd).toEqual({ type: 'SpreadFaith', cityId: 630 });
-      expect(ok(sPeace, 0, pCmd!).state.expansion!.civilization.players[0].offeringPoints).toBe(0);
+      const pExec = execFaithPlanned(sPeace, observe(sPeace, 0, content), { subcase: `${tierLabel}-peace-exact-${peaceCost}` });
+      expect(pExec.action).toEqual({ type: 'SpreadFaith', cityId: 630 });
+      expect(pExec.state.expansion!.civilization.players[0].offeringPoints).toBe(0);
+      expect(pExec.state.expansion!.faith!.pressure[630][0]).toBe(60 + pressureGain);
+      expect(pExec.state.expansion!.faith!.cityFaith[630]).toBe(0);
+      expect(pExec.state.expansion!.faith!.spreadsThisRound![0][630]).toBe(1);
+      expect(pExec.events.some(e => e.payload.type === 'CityConverted' && e.payload.playerId === 0 && e.payload.cityId === 630)).toBe(true);
 
-      // Direct war: warCost - 1 does not spread; warCost spreads and deducts warCost
+      // 2. Direct war via DeclareWar: warCost - 1 blocked; warCost executes via main entry & deducts warCost + emits CityConverted
       const sWar = ok(structuredClone(state), 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
       sWar.expansion!.civilization.players[0].offeringPoints = warCost - 1;
-      expect(planFaithAction(observe(sWar, 0, content))).toBeNull();
-      sWar.expansion!.civilization.players[0].offeringPoints = warCost;
-      const wCmd = planFaithAction(observe(sWar, 0, content));
-      expect(wCmd).toEqual({ type: 'SpreadFaith', cityId: 630 });
-      expect(ok(sWar, 0, wCmd!).state.expansion!.civilization.players[0].offeringPoints).toBe(0);
+      const vWarShort = observe(sWar, 0, content);
+      const stWarShort = viewSpreadTargetStatus(vWarShort, vWarShort.cities.find(c => c.id === 630)!);
+      expect(stWarShort).toMatchObject({ ok: false, reason: 'faith-offering', cost: warCost });
+      expect(planFaithVerified(vWarShort, { subcase: `${tierLabel}-directWar-short-${warCost - 1}`, extraLegality: { status: stWarShort } })).toBeNull();
+      expect(planVerified(vWarShort, queryFor(sWar), { subcase: `${tierLabel}-directWar-short-main` }).command.action.type).not.toBe('SpreadFaith');
+      recordRefereeNegative(sWar, 0, { type: 'SpreadFaith', cityId: 630 }, `${tierLabel}-directWar-short-referee`, { expectedCost: warCost });
 
-      // War via CallToArms join also applies war surcharge
+      sWar.expansion!.civilization.players[0].offeringPoints = warCost;
+      const wExec = execPlanned(sWar, observe(sWar, 0, content), queryFor(sWar), { subcase: `${tierLabel}-directWar-exact-${warCost}` });
+      expect(wExec.command.action).toEqual({ type: 'SpreadFaith', cityId: 630 });
+      expect(wExec.state.expansion!.civilization.players[0].offeringPoints).toBe(0);
+      expect(wExec.diff.offeringDelta).toBe(-warCost);
+      expect(wExec.state.expansion!.faith!.pressure[630][0]).toBe(60 + pressureGain);
+      expect(wExec.state.expansion!.faith!.cityFaith[630]).toBe(0);
+      expect(wExec.state.expansion!.faith!.spreadsThisRound![0][630]).toBe(1);
+      expect(wExec.events.some(e => e.payload.type === 'CityConverted' && e.payload.playerId === 0 && e.payload.cityId === 630)).toBe(true);
+
+      // 3. War via CallToArms join: verify actual CTA join, insufficient boundary (29/22), AND actual SpreadFaith execution, events & exact deduction (30/23)!
       let sCta = structuredClone(state);
       sCta.expansion!.civilization.relations[relationKey(0, 2)].allianceSinceRound = 1;
       sCta.activePlayerId = 1;
       sCta = ok(sCta, 1, { type: 'DeclareWar', targetPlayerId: 2 }).state;
       sCta.activePlayerId = 0;
-      sCta = ok(sCta, 0, { type: 'RespondCallToArms', defenderId: 2, aggressorId: 1, join: true }).state;
-      sCta.expansion!.civilization.players[0].offeringPoints = warCost - 1;
-      expect(planFaithAction(observe(sCta, 0, content))).toBeNull();
-      sCta.expansion!.civilization.players[0].offeringPoints = warCost;
-      expect(planFaithAction(observe(sCta, 0, content))).toEqual({ type: 'SpreadFaith', cityId: 630 });
+      const ctaJoinRes = ok(sCta, 0, { type: 'RespondCallToArms', defenderId: 2, aggressorId: 1, join: true });
+      expect(ctaJoinRes.events.some(e => e.payload.type === 'CallToArmsResponded' && e.payload.playerId === 0 && e.payload.join === true)).toBe(true);
+      expect(ctaJoinRes.events.some(e => e.payload.type === 'DiplomacyChanged' && e.payload.relation.status === 'war')).toBe(true);
+      sCta = ctaJoinRes.state;
+      expect(relationFor(sCta.diplomacy, 0, 1)?.status).toBe('war');
 
-      // Legal peace restores base cost (on fresh unspread target 631)
-      let sAfterPeace = structuredClone(sWar);
-      sAfterPeace.round = sWar.round + 5;
+      // Insufficient offering after CTA war: warCost - 1 (29 / 22) -> view status faith-offering, both planners skip, authoritative step rejects!
+      sCta.expansion!.civilization.players[0].offeringPoints = warCost - 1;
+      const vCtaShort = observe(sCta, 0, content);
+      const stCtaShort = viewSpreadTargetStatus(vCtaShort, vCtaShort.cities.find(c => c.id === 630)!);
+      expect(stCtaShort).toMatchObject({ ok: false, reason: 'faith-offering', cost: warCost });
+      expect(planFaithVerified(vCtaShort, { subcase: `${tierLabel}-ctaWar-short-${warCost - 1}`, extraLegality: { status: stCtaShort } })).toBeNull();
+      expect(planVerified(vCtaShort, queryFor(sCta), { subcase: `${tierLabel}-ctaWar-short-main` }).command.action.type).not.toBe('SpreadFaith');
+      recordRefereeNegative(sCta, 0, { type: 'SpreadFaith', cityId: 630 }, `${tierLabel}-ctaWar-short-referee`, { expectedCost: warCost });
+
+      // Exact warCost (30 / 23) after CTA war: both planFaithAction & planNext select SpreadFaith(630), real step deducts exact warCost, raises pressure, converts & emits CityConverted!
+      sCta.expansion!.civilization.players[0].offeringPoints = warCost;
+      const vCtaExact = observe(sCta, 0, content);
+      const stCtaExact = viewSpreadTargetStatus(vCtaExact, vCtaExact.cities.find(c => c.id === 630)!);
+      expect(stCtaExact).toMatchObject({ ok: true, cost: warCost });
+      expect(planFaithVerified(vCtaExact, { subcase: `${tierLabel}-ctaWar-exact-faithPlan-${warCost}`, extraLegality: { status: stCtaExact } }))
+        .toEqual({ type: 'SpreadFaith', cityId: 630 });
+      const ctaSpreadExec = execPlanned(sCta, vCtaExact, queryFor(sCta), {
+        subcase: `${tierLabel}-ctaWar-exact-exec-${warCost}`,
+        extraLegality: { status: stCtaExact, expectedCost: warCost },
+      });
+      expect(ctaSpreadExec.command.action).toEqual({ type: 'SpreadFaith', cityId: 630 });
+      expect(ctaSpreadExec.state.expansion!.civilization.players[0].offeringPoints).toBe(0);
+      expect(ctaSpreadExec.diff.offeringDelta).toBe(-warCost);
+      expect(ctaSpreadExec.state.expansion!.faith!.pressure[630][0]).toBe(60 + pressureGain);
+      expect(ctaSpreadExec.state.expansion!.faith!.cityFaith[630]).toBe(0);
+      expect(ctaSpreadExec.state.expansion!.faith!.spreadsThisRound![0][630]).toBe(1);
+      expect(ctaSpreadExec.events.some(e => e.payload.type === 'CityConverted' && e.payload.playerId === 0 && e.payload.cityId === 630 && e.payload.legend === 'lugia')).toBe(true);
+
+      // 4. Legal peace restores base cost (tested on fresh unspread city 631 after war spread already hit 630)
+      let sAfterPeace = structuredClone(wExec.state);
+      sAfterPeace.round = wExec.state.round + 5;
+      sAfterPeace.expansion!.faith!.spreadsThisRound = {};
       sAfterPeace = ok(sAfterPeace, 0, { type: 'MakePeace', targetPlayerId: 1 }).state;
       sAfterPeace.activePlayerId = 1;
       sAfterPeace = ok(sAfterPeace, 1, { type: 'RespondPeace', targetPlayerId: 0, accept: true }).state;
       sAfterPeace.activePlayerId = 0;
+      sAfterPeace.expansion!.civilization.players[0].offeringPoints = peaceCost - 1;
+      expect(planFaithVerified(observe(sAfterPeace, 0, content), { subcase: `${tierLabel}-postPeace-short-${peaceCost - 1}` })).toBeNull();
       sAfterPeace.expansion!.civilization.players[0].offeringPoints = peaceCost;
-      const afterPeaceCmd = planFaithAction(observe(sAfterPeace, 0, content));
-      expect(afterPeaceCmd).toEqual({ type: 'SpreadFaith', cityId: 630 });
-      expect(ok(sAfterPeace, 0, afterPeaceCmd!).state.expansion!.civilization.players[0].offeringPoints).toBe(0);
+      const afterPeaceExec = execFaithPlanned(sAfterPeace, observe(sAfterPeace, 0, content), { subcase: `${tierLabel}-postPeace-exact-${peaceCost}` });
+      expect(afterPeaceExec.action).toEqual({ type: 'SpreadFaith', cityId: 631 });
+      expect(afterPeaceExec.state.expansion!.civilization.players[0].offeringPoints).toBe(0);
+      expect(afterPeaceExec.diff.offeringDelta).toBe(-peaceCost);
+      expect(afterPeaceExec.events.some(e => e.payload.type === 'CityConverted' && e.payload.playerId === 0 && e.payload.cityId === 631)).toBe(true);
 
-      // Purify always stays 40g (70g threshold) even at war
-      const sPurWar = structuredClone(sWar);
-      sPurWar.expansion!.faith!.pressure[hq0] = { 0: 100, 1: 60 };
-      sPurWar.players[0].gold = 70;
-      const purRes = ok(sPurWar, 0, planVerified(observe(sPurWar, 0, content), queryFor(sPurWar)).command.action);
-      expect(purRes.state.players[0].gold).toBe(30);
+      // 5. Purify always stays 40g (70g threshold) under both DeclareWar and CallToArms war
+      for (const [warTag, baseWarState] of [['directWar', sWar], ['ctaWar', sCta]] as const) {
+        const sPurWar = structuredClone(baseWarState);
+        sPurWar.expansion!.faith!.pressure[hq0] = { 0: 100, 1: 60 };
+        sPurWar.players[0].gold = 70;
+        const purExec = execPlanned(sPurWar, observe(sPurWar, 0, content), queryFor(sPurWar), {
+          subcase: `${tierLabel}-${warTag}-purify-40g`,
+        });
+        expect(purExec.command.action).toEqual({ type: 'PurifyCity', cityId: hq0 });
+        expect(purExec.state.players[0].gold).toBe(30);
+        expect(purExec.diff.goldDelta).toBe(-40);
+        expect(purExec.events.some(e => e.payload.type === 'CityPurified' && e.payload.cityId === hq0)).toBe(true);
+      }
     }
   });
 
@@ -949,10 +1720,10 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     // Aggressive R1 receives alliance proposal -> rejects in Step 4, locks through R11, opens at R12
     const sRej = structuredClone(baseState);
     sRej.expansion!.civilization.relations[relationKey(0, 1)].allianceProposal = { proposerId: 1, proposedRound: 1 };
-    r = planVerified(observe(sRej, 0, content), queryFor(sRej));
-    expect(r.command.action).toEqual({ type: 'RespondAlliance', targetPlayerId: 1, accept: false });
-    expect(r.trace.selected?.source).toBe('v30-alliance-reject-aggressive-r1');
-    const afterRej = ok(sRej, 0, r.command.action).state;
+    const rejExec = execPlanned(sRej, observe(sRej, 0, content), queryFor(sRej), { subcase: 'aggressive-R1-reject-inbound' });
+    expect(rejExec.command.action).toEqual({ type: 'RespondAlliance', targetPlayerId: 1, accept: false });
+    expect(rejExec.trace.selected?.source).toBe('v30-alliance-reject-aggressive-r1');
+    const afterRej = rejExec.state;
     afterRej.expansion!.civilization.relations[relationKey(0, 2)].allianceLastProposalRound = 100; // isolate pair (0,1)
     afterRej.round = 11;
     expect(planVerified(observe(afterRej, 0, content), queryFor(afterRej)).command.action.type).not.toBe('ProposeAlliance');
@@ -1118,7 +1889,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(planVerified(vTie, f.query).command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
   });
 
-  test('D6: W6 CallToArms takes precedence over Steps 3–8, triangular alliance join without betrayal gold, exact trust/ratio/league boundaries, skips stale requests', () => {
+  test('D6: W6 CallToArms takes precedence over Steps 3–8 (incl. 70g purify), triangular alliance join without betrayal gold, all 3 personalities ratio/trust/league boundaries, 2 simultaneous valid CTAs in array order & next-command after invalidation', () => {
     let state = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative']));
     const content = contentFor(state.setup);
     state.round = 2;
@@ -1147,56 +1918,175 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     }
 
     const baseView = observe(state, 2, content);
-    // Even with both 0 and 1 at 90% threat and purify available, Step 2 CTA runs first!
     baseView.expansion!.victoryWatch = [
       { playerId: 0, route: 'pokedex', percent: 90, round: 1 },
       { playerId: 1, route: 'pokedex', percent: 90, round: 1 },
     ];
     baseView.expansion!.civilization.championship.nextRound = baseView.round + 11;
 
-    // Conservative 3/5 (0.6 exact), trust 20, league +11 -> joins!
-    const r = planVerified(baseView, queryFor(state));
-    expect(r.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
-    expect(r.trace.stages.callToArms).toBe('selected');
-    expect(r.trace.stages.v30Purify).toBe('not-evaluated');
-    expect(r.trace.stages.v30UrgentWar).toBe('not-evaluated');
-    // Execute join on authoritative state -> triangular alliance dissolved with 0 gold penalty!
-    const joined = ok(state, 2, r.command.action).state;
-    expect(joined.players[2].gold).toBe(10);
-    expect(joined.expansion!.civilization.relations[relationKey(0, 2)].allianceSinceRound).toBeNull();
-    expect(relationFor(joined.diplomacy, 0, 2)?.status).toBe('war');
+    // 1. Conservative 3/5 (0.6 exact), trust 20, league +11 -> joins with 10g (0 betrayal gold penalty)!
+    const joinedExec = execPlanned(state, baseView, queryFor(state), { subcase: 'triangular-10g-conservative-3of5-join', fixtureKind: 'synthetic-view-patch' });
+    expect(joinedExec.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
+    expect(joinedExec.trace.stages.callToArms).toBe('selected');
+    expect(joinedExec.trace.stages.v30Purify).toBe('not-evaluated');
+    expect(joinedExec.trace.stages.v30UrgentWar).toBe('not-evaluated');
+    expect(joinedExec.state.players[2].gold).toBe(10);
+    expect(joinedExec.diff.goldDelta).toBe(0);
+    expect(joinedExec.state.expansion!.civilization.relations[relationKey(0, 2)].allianceSinceRound).toBeNull();
+    expect(joinedExec.state.expansion!.civilization.relations[relationKey(1, 2)].trust).toBe(35);
+    expect(relationFor(joinedExec.state.diplomacy, 0, 2)?.status).toBe('war');
+    expect(joinedExec.events.some(e => e.payload.type === 'CallToArmsResponded' && e.payload.playerId === 2 && e.payload.join === true)).toBe(true);
 
-    // Conservative league window 0 and 10 -> refuses; 11 -> joins
+    // 2. Genuine 70g purify competition: Step 2 CTA still beats legally eligible Step 3 Purify!
+    const sPurComp = structuredClone(state);
+    const hq2Id = sPurComp.players[2].headquartersCityId;
+    sPurComp.players[2].gold = 70;
+    sPurComp.expansion!.faith!.faiths[0] = { founderId: 0, legend: 'lugia', tenets: ['shrineGold', 'harmony'], foundedRound: 1 };
+    sPurComp.expansion!.faith!.pressure[hq2Id] = { 0: 60 };
+    sPurComp.expansion!.civilization.championship.nextRound = sPurComp.round + 11;
+    const vPurComp = observe(sPurComp, 2, content);
+    expect(viewPurifyStatus(vPurComp, hq2Id)).toMatchObject({ ok: true, gold: 40 });
+    const rPurComp = planVerified(vPurComp, queryFor(sPurComp), {
+      subcase: 'cta-beats-70g-purify',
+      fixtureKind: 'synthetic-state-setup',
+      extraLegality: { purifyStatus: viewPurifyStatus(vPurComp, hq2Id) },
+    });
+    expect(rPurComp.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
+    expect(rPurComp.trace.stages.callToArms).toBe('selected');
+    expect(rPurComp.trace.stages.v30Purify).toBe('not-evaluated');
+
+    // 3. Conservative league window 0 and 10 -> refuses; 11 -> joins (tested above)
     for (const delta of [0, 10]) {
       const vLeague = structuredClone(baseView);
       vLeague.expansion!.civilization.championship.nextRound = vLeague.round + delta;
-      expect(planVerified(vLeague, queryFor(state)).command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
+      expect(planVerified(vLeague, queryFor(state), { subcase: `conservative-league-delta-${delta}` }).command.action)
+        .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
     }
 
-    // Trust 19 -> refuses
+    // 4. Trust 19 -> refuses
     const vTrust19 = structuredClone(baseView);
     vTrust19.expansion!.civilization.relations.find(rel => rel.targetPlayerId === 1)!.trust = 19;
-    expect(planVerified(vTrust19, queryFor(state)).command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
+    expect(planVerified(vTrust19, queryFor(state), { subcase: 'trust-19-refuse' }).command.action)
+      .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
 
-    // Ratio boundary: conservative/expansion 2/5 refuses, 3/5 joins; aggressive 1/5 refuses, 2/5 joins!
+    // 5. All 3 personalities ratio boundaries against aggressor N=5:
+    //    - conservative: 2/5 refuses, 3/5 joins
+    //    - expansion: 2/5 refuses, 3/5 joins (AND unaffected by conservative league window 0/10!)
+    //    - aggressive: 1/5 refuses, 2/5 joins
+    const v3of5Exp = structuredClone(baseView);
+    v3of5Exp.economy.player.personality = 'expansion';
+    expect(planVerified(v3of5Exp, queryFor(state), { subcase: 'expansion-3of5-join' }).command.action)
+      .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
+    for (const delta of [0, 10]) {
+      const vExpLeague = structuredClone(v3of5Exp);
+      vExpLeague.expansion!.civilization.championship.nextRound = vExpLeague.round + delta;
+      expect(planVerified(vExpLeague, queryFor(state), { subcase: `expansion-league-delta-${delta}-still-joins` }).command.action)
+        .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
+    }
+
     const v2of5 = structuredClone(baseView);
     v2of5.units = v2of5.units.filter(u => u.id !== 712);
     delete v2of5.knowledge.lastKnownUnits[712];
-    expect(planVerified(v2of5, queryFor(state)).command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
-    v2of5.economy.player.personality = 'aggressive';
-    expect(planVerified(v2of5, queryFor(state)).command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
-    v2of5.units = v2of5.units.filter(u => u.id !== 711); // 1/5
-    delete v2of5.knowledge.lastKnownUnits[711];
-    expect(planVerified(v2of5, queryFor(state)).command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
+    expect(planVerified(v2of5, queryFor(state), { subcase: 'conservative-2of5-refuse' }).command.action)
+      .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
+    const v2of5Exp = structuredClone(v2of5);
+    v2of5Exp.economy.player.personality = 'expansion';
+    expect(planVerified(v2of5Exp, queryFor(state), { subcase: 'expansion-2of5-refuse' }).command.action)
+      .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
+    const v2of5Agg = structuredClone(v2of5);
+    v2of5Agg.economy.player.personality = 'aggressive';
+    expect(planVerified(v2of5Agg, queryFor(state), { subcase: 'aggressive-2of5-join' }).command.action)
+      .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
+    const v1of5Agg = structuredClone(v2of5Agg);
+    v1of5Agg.units = v1of5Agg.units.filter(u => u.id !== 711); // 1/5
+    delete v1of5Agg.knowledge.lastKnownUnits[711];
+    expect(planVerified(v1of5Agg, queryFor(state), { subcase: 'aggressive-1of5-refuse' }).command.action)
+      .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
 
-    // Stale/wrong-ally request skipped, first active request chosen in original array order
-    const vMulti = structuredClone(baseView);
-    vMulti.expansion!.civilization.callToArms = [
+    // 6. Stale/wrong-ally requests skipped before first valid request
+    const vStaleSkip = structuredClone(baseView);
+    vStaleSkip.expansion!.civilization.callToArms = [
       { allyId: 1, aggressorId: 0, defenderId: 2, round: 1 }, // wrong ally
       { allyId: 2, aggressorId: 2, defenderId: 1, round: 1 }, // invalid self aggressor
       { allyId: 2, aggressorId: 0, defenderId: 1, round: 2 }, // valid
     ];
-    expect(planVerified(vMulti, queryFor(state)).command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
+    expect(planVerified(vStaleSkip, queryFor(state), { subcase: 'skip-wrong-ally-and-self-aggressor' }).command.action)
+      .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true });
+
+    // 7. TWO SIMULTANEOUSLY VALID CallToArms requests (4-player real DeclareWar chain):
+    //    Actor 3 allied with both defenders 1 and 2; aggressor 0 declares war on 1 (reqA) and on 2 (reqB).
+    let sTwo = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative', 'expansion']));
+    const cTwo = contentFor(sTwo.setup);
+    sTwo.round = 2;
+    sTwo.expansion!.civilization.relations[relationKey(1, 3)].allianceSinceRound = 1;
+    sTwo.expansion!.civilization.relations[relationKey(1, 3)].trust = 19; // refuses reqA -> stays at peace with 0!
+    sTwo.expansion!.civilization.relations[relationKey(2, 3)].allianceSinceRound = 1;
+    sTwo.expansion!.civilization.relations[relationKey(2, 3)].trust = 25; // joins reqB!
+    sTwo.activePlayerId = 0;
+    sTwo = ok(sTwo, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
+    sTwo = ok(sTwo, 0, { type: 'DeclareWar', targetPlayerId: 2 }).state;
+    sTwo.activePlayerId = 3;
+    sTwo.units = {};
+    const p0Pos = sTwo.cities[sTwo.players[0].headquartersCityId].position;
+    const p3Pos = sTwo.cities[sTwo.players[3].headquartersCityId].position;
+    for (let i = 0; i < 5; i++) sTwo.units[740 + i] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 740 + i, 0, { ...p0Pos }, cTwo);
+    for (let i = 0; i < 3; i++) sTwo.units[750 + i] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 750 + i, 3, { ...p3Pos }, cTwo);
+    quietExpansionForActor(sTwo, 3);
+    refreshKnowledge(sTwo, cTwo);
+    for (let i = 0; i < 5; i++) {
+      sTwo.knowledge[3].lastKnownUnits[740 + i] = { kind: 'pokemon', speciesId: 'pikachu', ownerId: 0, position: { ...p0Pos }, lastSeenRound: sTwo.round };
+    }
+
+    const vOrderAB = observe(sTwo, 3, cTwo);
+    const activeAB = activeViewCallToArms(vOrderAB);
+    expect(activeAB.map(r => [r.defenderId, r.aggressorId])).toEqual([[1, 0], [2, 0]]);
+    // Both [reqA, reqB] and reversed [reqB, reqA] MUST follow original array order (ruling out reverse-order or ID-sort bugs)!
+    const rAB = planVerified(vOrderAB, queryFor(sTwo), {
+      subcase: 'two-valid-ctas-order-AB',
+      fixtureKind: 'synthetic-state-setup',
+      extraLegality: { activeCount: activeAB.length, order: activeAB.map(r => r.defenderId) },
+    });
+    expect(rAB.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
+
+    const vOrderBA = structuredClone(vOrderAB);
+    vOrderBA.expansion!.civilization.callToArms = [activeAB[1], activeAB[0]];
+    expect(activeViewCallToArms(vOrderBA).map(r => [r.defenderId, r.aggressorId])).toEqual([[2, 0], [1, 0]]);
+    const rBA = planVerified(vOrderBA, queryFor(sTwo), {
+      subcase: 'two-valid-ctas-order-BA-reversed',
+      extraLegality: { activeCount: 2, order: [2, 1] },
+    });
+    expect(rBA.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 2, aggressorId: 0, join: true });
+
+    // 7a. Real step chain: executing reqA (refuse, seq q) -> next command (seq q+1) handles reqB (join)!
+    const stepReqA = execPlanned(sTwo, vOrderAB, queryFor(sTwo), { subcase: 'two-valid-ctas-exec-reqA-refuse' });
+    expect(stepReqA.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
+    const vAfterReqA = observe(stepReqA.state, 3, cTwo);
+    expect(vAfterReqA.commandSeq).toBe(vOrderAB.commandSeq + 1);
+    expect(activeViewCallToArms(vAfterReqA).map(r => r.defenderId)).toEqual([2]);
+    const stepReqB = execPlanned(stepReqA.state, vAfterReqA, queryFor(stepReqA.state), { subcase: 'two-valid-ctas-exec-reqB-join' });
+    expect(stepReqB.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 2, aggressorId: 0, join: true });
+    expect(relationFor(stepReqB.state.diplomacy, 0, 3)?.status).toBe('war');
+
+    // 7b. First request invalidated (0 and 1 make legal peace) -> next command skips invalidated reqA and executes reqB!
+    let sInval = structuredClone(sTwo);
+    sInval.round = sTwo.round + 5;
+    sInval.activePlayerId = 0;
+    sInval = ok(sInval, 0, { type: 'MakePeace', targetPlayerId: 1 }).state;
+    sInval.activePlayerId = 1;
+    sInval = ok(sInval, 1, { type: 'RespondPeace', targetPlayerId: 0, accept: true }).state;
+    sInval.activePlayerId = 3;
+    const vAfterInval = observe(sInval, 3, cTwo);
+    expect(isViewCallToArmsActive(vAfterInval, activeAB[0])).toBe(false);
+    expect(isViewCallToArmsActive(vAfterInval, activeAB[1])).toBe(true);
+    // Also check synthetic view where invalidated reqA still sits at index 0 ahead of valid reqB
+    const vStaleHead = structuredClone(vAfterInval);
+    vStaleHead.expansion!.civilization.callToArms = [activeAB[0], activeAB[1]];
+    expect(isViewCallToArmsActive(vStaleHead, activeAB[0])).toBe(false);
+    expect(planVerified(vStaleHead, queryFor(sInval), { subcase: 'first-cta-invalidated-at-index0-picks-reqB' }).command.action)
+      .toEqual({ type: 'RespondCallToArms', defenderId: 2, aggressorId: 0, join: true });
+    const stepAfterInval = execPlanned(sInval, vAfterInval, queryFor(sInval), { subcase: 'first-cta-invalidated-real-exec-reqB' });
+    expect(stepAfterInval.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 2, aggressorId: 0, join: true });
+    expect(relationFor(stepAfterInval.state.diplomacy, 0, 3)?.status).toBe('war');
   });
 
   test('D7: §5.1 exact 10-city proof — Purify(C) first, then 84->49 (85%->71%) vs 85->50 (stays 85%) with/without T, plus 49/50, 69/70, cooldown controls', () => {
@@ -1271,10 +2161,9 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
         expect(v1.expansion!.faith!.faithProgress![1]).toBe(85);
 
         // Command 1: PurifyCity(C)
-        const step1Plan = planVerified(v1, d7.query);
-        expect(step1Plan.command.action).toEqual({ type: 'PurifyCity', cityId: d7.cityCId });
-        expect(step1Plan.trace.selected?.source).toBe('v30-purify-faith-priority');
-        const res1 = ok(d7.state, 0, step1Plan.command.action);
+        const res1 = execPlanned(d7.state, v1, d7.query, { subcase: `cPressure-${cPressure}-withT-${withT}-step1-purify` });
+        expect(res1.command.action).toEqual({ type: 'PurifyCity', cityId: d7.cityCId });
+        expect(res1.trace.selected?.source).toBe('v30-purify-faith-priority');
         expect(res1.state.players[0].gold).toBe(30);
         expect(res1.state.expansion!.civilization.players[0].offeringPoints).toBe(withT ? 20 : 19);
         expect(res1.events.map(e => e.payload)).toContainEqual(expect.objectContaining({
@@ -1498,12 +2387,12 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
       // Seq q: urgent declares A (1)
       const v1 = observe(state, 0, content);
       v1.expansion!.victoryWatch = alarms;
-      const r1 = planVerified(v1, queryFor(state));
+      const r1 = execPlanned(state, v1, queryFor(state), { subcase: `bPct-${bPct}-seq-q-declare-A`, fixtureKind: 'synthetic-view-patch' });
       expect(r1.command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
       expect(r1.trace.selected?.source).toBe('v30-urgent-war-legacy-promoted');
 
       // Apply real step and re-observe at seq q+1 (same round!)
-      const s2 = ok(state, 0, r1.command.action).state;
+      const s2 = r1.state;
       expect(s2.round).toBe(state.round);
       expect(s2.commandSeq).toBe(state.commandSeq + 1);
       const v2 = observe(s2, 0, content);
@@ -1587,9 +2476,9 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     for (const [demand, expectedWithPurify] of [[18, true], [19, false], [31, false]] as const) {
       // With purify: Step 3 purifies (70->30), next command RespondPeace accepts 18, rejects 19 & 31
       const sPur = buildReparationState(true, demand);
-      const r1 = planVerified(observe(sPur.state, 0, sPur.content), sPur.query);
+      const r1 = execPlanned(sPur.state, observe(sPur.state, 0, sPur.content), sPur.query, { subcase: `demand-${demand}-purify-70to30` });
       expect(r1.command.action).toEqual({ type: 'PurifyCity', cityId: sPur.hq0 });
-      const afterPur = ok(sPur.state, 0, r1.command.action).state;
+      const afterPur = r1.state;
       expect(afterPur.players[0].gold).toBe(30);
       const r2 = planVerified(observe(afterPur, 0, sPur.content), queryFor(afterPur));
       expect(r2.command.action).toEqual({ type: 'RespondPeace', targetPlayerId: 1, accept: expectedWithPurify });
@@ -1602,143 +2491,372 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     }
   });
 
-  test('N8: §3.0 full priority order (Dedication -> CallToArms -> Promotion -> Purify -> BlockedReject -> UrgentWar -> Policy) + 90g purify prevents 30g paid swap + urgent war precedes free policy', () => {
-    const f = makeCompetitionFixture({ personality: 'aggressive', withT: false, ownCombat: 5, enemyCombat: 4, watchPercent: 85 });
-    const { state, content, hq0Id } = f;
+  test('N8: §3.0 simultaneous legal 7-stage step-by-step chain (Dedication+CTA+Promotion+Purify+BlockedReject+UrgentWar+Policy on distinct targets via real observe), 90g paid-swap positive control vs purify->50g, and concrete free-policy deck shift after war', () => {
+    // -----------------------------------------------------------------------
+    // Part 1: ALL 7 competing actions legally co-exist on ONE real 4-player GameState,
+    //         with distinct targets (CTA defender=3/aggressor=1 vs blocked alliance proposer=2 vs urgent war=1),
+    //         stepped sequentially via real `step()` + `observe()` (strictly incrementing commandSeq, ZERO view patching!).
+    // -----------------------------------------------------------------------
+    let sChain = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative', 'expansion']));
+    const cChain = contentFor(sChain.setup);
+    sChain.round = 2;
+    const hq0 = sChain.players[0].headquartersCityId;
+    const hq1 = sChain.players[1].headquartersCityId;
+    const hq0Pos = sChain.cities[hq0].position;
+    const enemy1Pos = findTileAtExactDistance(sChain, hq0Pos, 5);
+    sChain.cities[hq1].position = { ...enemy1Pos };
 
-    // 1. Verify exact step-by-step order with synthetic overlapping triggers:
-    const vAll = structuredClone(f.view);
-    // Add blocked inbound alliance from player 2 (75%)
-    vAll.expansion!.victoryWatch = [
-      { playerId: 1, route: 'pokedex', percent: 85, round: 1 },
-      { playerId: 2, route: 'origin', percent: 75, round: 1 },
-    ];
-    vAll.expansion!.civilization.relations.find(r => r.targetPlayerId === 2)!.allianceProposal = { proposerId: 2, proposedRound: 2 };
-    // Add eligible purify on hq0 with 90g
-    vAll.economy.player.gold = 90;
-    vAll.expansion!.faith!.ownCityForeignPressure![hq0Id] = [{ founderId: 2, legend: 'kyogre', pressure: 60 }];
-    // Add promotion on unit 100
-    vAll.expansion!.promotions!.units[100] = { merit: 100, traits: [] };
-    const vWithAll = structuredClone(vAll);
-    // Add dedication pending
-    vWithAll.expansion!.eraHonors!.dedication = { pending: 1, heroic: false, chosen: [], progress: {} };
-    expect(planVerified(vWithAll, f.query).command.action.type).toBe('ChooseDedication');
+    // Units: actor 0 has M=5 at hq0 (distance 5 from seat 1's HQ); seat 1 has N=4; seats 2 & 3 stay alive.
+    sChain.units = {};
+    for (let i = 0; i < 5; i++) {
+      sChain.units[100 + i] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 100 + i, 0, { ...hq0Pos }, cChain);
+    }
+    for (let i = 0; i < 4; i++) {
+      sChain.units[200 + i] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 200 + i, 1, { ...enemy1Pos }, cChain);
+    }
+    sChain.units[300] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 300, 2, { ...sChain.cities[sChain.players[2].headquartersCityId].position }, cChain);
+    sChain.units[400] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 400, 3, { ...sChain.cities[sChain.players[3].headquartersCityId].position }, cChain);
 
-    // Clear dedication -> CallToArms beats Promotion!
-    vWithAll.expansion!.eraHonors!.dedication!.pending = 0;
-    vWithAll.expansion!.civilization.relations.find(r => r.targetPlayerId === 2)!.allianceSinceRound = 1;
-    relationFor(vWithAll.diplomacy, 1, 2)!.status = 'war';
-    vWithAll.expansion!.civilization.callToArms = [{ allyId: 0, aggressorId: 1, defenderId: 2, round: 2 }];
-    expect(planVerified(vWithAll, f.query).command.action.type).toBe('RespondCallToArms');
+    // Real victory watch alarms registered directly on GameState (NO view patching!):
+    // - Seat 1: pokedex 85% (target species ceil(0.85 * target))
+    // - Seat 2: origin 75% (3 of 4 sanctuary tablets -> floor(300/4) = 75%)
+    const targetDocs = sChain.expansion!.world.victory!.targetDocumentedSpecies;
+    const docsFor85 = Math.ceil(targetDocs * 0.85);
+    const allSpecies = Object.keys(cChain.species) as SpeciesId[];
+    for (let i = 0; i < docsFor85; i++) {
+      const sp = allSpecies[i];
+      sChain.expansion!.world.players[1].pokedex[sp] = {
+        speciesId: sp,
+        observed: true,
+        battled: true,
+        captured: true,
+        firstObservedRound: 1,
+        firstBattleRound: 1,
+        firstCaptureRound: 1,
+      };
+    }
+    for (const def of CIVILIZATION_CONTENT.sanctuaries.definitions.slice(0, 3)) {
+      sChain.expansion!.civilization.tabletOwners[def.tabletId] = 2;
+    }
+    resolveVictoryWatchRound(sChain, cChain);
 
-    // Clear CTA -> Promotion beats Purify!
-    vWithAll.expansion!.civilization.callToArms = [];
-    vWithAll.expansion!.civilization.relations.find(r => r.targetPlayerId === 2)!.allianceSinceRound = null;
-    relationFor(vWithAll.diplomacy, 1, 2)!.status = 'peace';
-    expect(planVerified(vWithAll, f.query).command.action.type).toBe('PromoteUnit');
+    // Real CallToArms: seat 0 allied with seat 3 (trust 19 -> refuses cleanly keeping 0-1 at peace!), seat 1 declares war on seat 3!
+    sChain.expansion!.civilization.relations[relationKey(0, 3)].allianceSinceRound = 1;
+    sChain.expansion!.civilization.relations[relationKey(0, 3)].trust = 19;
+    sChain.activePlayerId = 1;
+    sChain = ok(sChain, 1, { type: 'DeclareWar', targetPlayerId: 3 }).state;
 
-    // Clear Promotion -> Purify beats BlockedReject & UrgentWar!
-    vWithAll.expansion!.promotions!.units[100] = { merit: 0, traits: [] };
-    expect(planVerified(vWithAll, f.query).command.action).toEqual({ type: 'PurifyCity', cityId: hq0Id });
+    // Real blocked inbound alliance proposal from seat 2 (completely separate from CTA defender=3 and aggressor=1!):
+    sChain.activePlayerId = 2;
+    sChain = ok(sChain, 2, { type: 'ProposeAlliance', targetPlayerId: 0 }).state;
+    sChain.activePlayerId = 0;
 
-    // Clear Purify -> BlockedReject beats UrgentWar!
-    vWithAll.expansion!.faith!.ownCityForeignPressure![hq0Id] = [];
-    expect(planVerified(vWithAll, f.query).command.action).toEqual({ type: 'RespondAlliance', targetPlayerId: 2, accept: false });
+    // Silence unrelated systems, then enable ALL 7 competing stages simultaneously on GameState:
+    quietExpansionForActor(sChain, 0);
+    // 1) Dedication pending
+    sChain.expansion!.eraHonors!.players[0].dedication = { pending: 1, heroic: false, chosen: [], progress: {} };
+    // 2) CallToArms (def=3, agg=1) already live in state.expansion.civilization.callToArms
+    // 3) Promotion pending on unit 100 (merit: 6 -> exactly 1 earned promotion per PROMOTION_RULES.thresholds[0])
+    sChain.expansion!.promotions!.units[100] = { merit: 6, traits: [] };
+    // 4) Purify eligible on hq0 with 90g (foreign faith from seat 3, pressure 60)
+    sChain.players[0].gold = 90;
+    sChain.expansion!.faith!.faiths[3] = { founderId: 3, legend: 'kyogre', tenets: ['harmony', 'shrineFood'], foundedRound: 1 };
+    sChain.expansion!.faith!.pressure[hq0] = { 3: 60 };
+    // 5) Blocked inbound alliance proposal from seat 2 (75% origin) already live
+    // 6) Urgent war target seat 1 (85% pokedex, M=5 >= 1.25*4, dist 5) already live
+    // 7) Free policy swap available (stays legal even after Purify spends 90->50g)
+    sChain.expansion!.policies![0].adopted = ['gymCode'];
+    sChain.expansion!.policies![0].slotted = [];
+    sChain.expansion!.policies![0].freeSwap = true;
+    sChain.expansion!.policies![0].government = 'gymLeague';
+    sChain.expansion!.policies![0].governmentFreeSwap = false;
 
-    // Clear BlockedReject -> UrgentWar beats Policy!
-    vWithAll.expansion!.civilization.relations.find(r => r.targetPlayerId === 2)!.allianceProposal = null;
-    vWithAll.expansion!.policies!.adopted = ['gymCode'];
-    vWithAll.expansion!.policies!.unlockedPolicies = ['gymChallenge', 'harvestFestival', 'researchGrant'];
-    vWithAll.expansion!.policies!.slotted = [];
-    vWithAll.expansion!.policies!.swapCost = 0; // free policy available!
-    const rWar = planVerified(vWithAll, f.query);
-    expect(rWar.command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
-    expect(rWar.trace.stages.v30UrgentWar).toBe('selected');
-    expect(rWar.trace.stages.policy).toBe('not-evaluated');
+    refreshKnowledge(sChain, cChain);
+    sChain.knowledge[0].lastKnownCities[hq1] = { ownerId: 1, position: { ...enemy1Pos }, lastSeenRound: sChain.round, headquartersOf: 1 };
+    for (let i = 0; i < 4; i++) {
+      sChain.knowledge[0].lastKnownUnits[200 + i] = { kind: 'pokemon', speciesId: 'pikachu', ownerId: 1, position: { ...enemy1Pos }, lastSeenRound: sChain.round };
+    }
 
-    // 2. 90g with eligible purify AND paid policy slot gain (swapCost 30, threshold 30+60=90):
-    //    Step 3 purifies first (90->50g), next command CANNOT pay 30g for policy swap!
-    const s90 = structuredClone(state);
-    s90.players[0].gold = 90;
-    s90.expansion!.faith!.faiths[2] = { founderId: 2, legend: 'kyogre', tenets: ['harmony', 'shrineFood'], foundedRound: 1 };
-    s90.expansion!.faith!.pressure[hq0Id] = { 0: 100, 2: 60 };
-    s90.expansion!.policies![0].adopted = ['gymCode'];
-    s90.expansion!.policies![0].slotted = [];
-    s90.expansion!.policies![0].freeSwap = false; // swapCost = 30 -> needs 90g
-    const p1 = planVerified(observe(s90, 0, content), queryFor(s90));
-    expect(p1.command.action).toEqual({ type: 'PurifyCity', cityId: hq0Id });
-    const s50 = ok(s90, 0, p1.command.action).state;
-    expect(s50.players[0].gold).toBe(50);
-    const p2 = planVerified(observe(s50, 0, content), queryFor(s50));
-    expect(p2.command.action.type).not.toBe('SetPolicies');
+    // Verify ALL 7 competitors are simultaneously legally present on the VERY FIRST observed view (no view edits)!
+    const v0 = observe(sChain, 0, cChain);
+    const seq0 = v0.commandSeq;
+    expect(v0.expansion!.eraHonors!.dedication!.pending).toBe(1);
+    expect(activeViewCallToArms(v0)).toEqual([{ allyId: 0, defenderId: 3, aggressorId: 1, round: 2 }]);
+    expect(v0.expansion!.promotions!.units[100].merit).toBe(6);
+    expect(viewPurifyStatus(v0, hq0)).toMatchObject({ ok: true, gold: 40 });
+    expect(v0.expansion!.civilization.relations.find(r => r.targetPlayerId === 2)!.allianceProposal?.proposerId).toBe(2);
+    expect(v0.expansion!.victoryWatch).toEqual(expect.arrayContaining([
+      expect.objectContaining({ playerId: 1, route: 'pokedex', percent: 85 }),
+      expect.objectContaining({ playerId: 2, route: 'origin', percent: 75 }),
+    ]));
+    expect(v0.expansion!.policies!.swapCost).toBe(0);
 
-    // 3. Free policy + urgent war -> declares war first, then next command recomputes policy with atWar = true!
-    const sFreePol = structuredClone(state);
-    sFreePol.expansion!.policies![0].adopted = ['gymCode'];
-    sFreePol.expansion!.policies![0].slotted = [];
-    sFreePol.expansion!.policies![0].freeSwap = true;
-    const vFree1 = observe(sFreePol, 0, content);
-    vFree1.expansion!.victoryWatch = [{ playerId: 1, route: 'pokedex', percent: 85, round: 1 }];
-    const pf1 = planVerified(vFree1, queryFor(sFreePol));
-    expect(pf1.command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
-    const sAfterWar = ok(sFreePol, 0, pf1.command.action).state;
-    const pf2 = planVerified(observe(sAfterWar, 0, content), queryFor(sAfterWar));
-    expect(pf2.command.action.type).toBe('SetPolicies');
-    expect(pf2.trace.stages.policy).toBe('selected');
+    // Step 1 (seq q+0): Dedication beats CallToArms (both legally active simultaneously!)
+    const st1 = execPlanned(sChain, v0, queryFor(sChain), { subcase: 'chain-1-dedication' });
+    expect(st1.command.action.type).toBe('ChooseDedication');
+    expect(st1.trace.stages.dedication).toBe('selected');
+    expect(st1.trace.stages.callToArms).toBe('not-evaluated');
+
+    // Step 2 (seq q+1): CallToArms(def=3, agg=1) beats Promotion
+    const v1 = observe(st1.state, 0, cChain);
+    expect(v1.commandSeq).toBe(seq0 + 1);
+    const st2 = execPlanned(st1.state, v1, queryFor(st1.state), { subcase: 'chain-2-callToArms' });
+    expect(st2.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 3, aggressorId: 1, join: false });
+    expect(st2.trace.stages.callToArms).toBe('selected');
+    expect(st2.trace.stages.promotion).toBe('not-evaluated');
+
+    // Step 3 (seq q+2): Promotion beats Purify
+    const v2 = observe(st2.state, 0, cChain);
+    expect(v2.commandSeq).toBe(seq0 + 2);
+    const st3 = execPlanned(st2.state, v2, queryFor(st2.state), { subcase: 'chain-3-promotion' });
+    expect(st3.command.action.type).toBe('PromoteUnit');
+    expect(st3.trace.stages.promotion).toBe('selected');
+    expect(st3.trace.stages.v30Purify).toBe('not-evaluated');
+
+    // Step 4 (seq q+3): Purify(hq0) beats BlockedReject(2) & UrgentWar(1), deducts 90->50g
+    const v3 = observe(st3.state, 0, cChain);
+    expect(v3.commandSeq).toBe(seq0 + 3);
+    expect(v3.economy.player.gold).toBe(90);
+    const st4 = execPlanned(st3.state, v3, queryFor(st3.state), { subcase: 'chain-4-purify-90to50' });
+    expect(st4.command.action).toEqual({ type: 'PurifyCity', cityId: hq0 });
+    expect(st4.trace.stages.v30Purify).toBe('selected');
+    expect(st4.trace.stages.v30AllianceReject).toBe('not-evaluated');
+    expect(st4.state.players[0].gold).toBe(50);
+
+    // Step 5 (seq q+4): BlockedReject(target=2, distinct from CTA 3/1) beats UrgentWar(1)
+    const v4 = observe(st4.state, 0, cChain);
+    expect(v4.commandSeq).toBe(seq0 + 4);
+    const st5 = execPlanned(st4.state, v4, queryFor(st4.state), { subcase: 'chain-5-blockedReject-seat2' });
+    expect(st5.command.action).toEqual({ type: 'RespondAlliance', targetPlayerId: 2, accept: false });
+    expect(st5.trace.stages.v30AllianceReject).toBe('selected');
+    expect(st5.trace.stages.v30UrgentWar).toBe('not-evaluated');
+
+    // Step 6 (seq q+5): UrgentWar(1) beats Policy!
+    const v5 = observe(st5.state, 0, cChain);
+    expect(v5.commandSeq).toBe(seq0 + 5);
+    const st6 = execPlanned(st5.state, v5, queryFor(st5.state), { subcase: 'chain-6-urgentWar-seat1' });
+    expect(st6.command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
+    expect(st6.trace.stages.v30UrgentWar).toBe('selected');
+    expect(st6.trace.stages.policy).toBe('not-evaluated');
+
+    // Step 7 (seq q+6): Policy recomputes after war and executes exact bestPolicies(v6)!
+    const v6 = observe(st6.state, 0, cChain);
+    expect(v6.commandSeq).toBe(seq0 + 6);
+    const expectedChainPolicies = bestPolicies(v6);
+    expect(expectedChainPolicies.length).toBeGreaterThan(0);
+    const st7 = execPlanned(st6.state, v6, queryFor(st6.state), { subcase: 'chain-7-policy-after-war' });
+    expect(st7.command.action).toEqual({ type: 'SetPolicies', policyIds: expectedChainPolicies });
+    expect(st7.trace.stages.policy).toBe('selected');
+    expect(st7.state.expansion!.policies![0].slotted).toEqual(expectedChainPolicies);
+
+    // -----------------------------------------------------------------------
+    // Part 2: Paid Policy 90g POSITIVE CONTROL (without purify -> CAN pay 30g swap!)
+    //         vs WITH Purify (90->50g -> CANNOT pay 30g swap, threshold 30+60=90)!
+    // -----------------------------------------------------------------------
+    const f90 = makeCompetitionFixture({ personality: 'aggressive', withT: false, ownCombat: 5, enemyCombat: 4 });
+    const s90Base = structuredClone(f90.state);
+    s90Base.players[0].gold = 90;
+    s90Base.expansion!.policies![0].adopted = ['gymCode'];
+    s90Base.expansion!.policies![0].slotted = [];
+    s90Base.expansion!.policies![0].freeSwap = false; // swapCost = 30 -> requires gold >= 90
+
+    // Positive control: NO foreign pressure (no purify) -> 90g pays 30g for SetPolicies (90->60g)!
+    const s90NoPur = structuredClone(s90Base);
+    const v90NoPur = observe(s90NoPur, 0, f90.content);
+    const expectedPaidDeck = bestPolicies(v90NoPur);
+    expect(expectedPaidDeck.length).toBeGreaterThan(0);
+    const paidPos = execPlanned(s90NoPur, v90NoPur, queryFor(s90NoPur), { subcase: 'paid-90g-without-purify-positive-control' });
+    expect(paidPos.command.action).toEqual({ type: 'SetPolicies', policyIds: expectedPaidDeck });
+    expect(paidPos.trace.stages.policy).toBe('selected');
+    expect(paidPos.state.players[0].gold).toBe(60);
+    expect(paidPos.diff.goldDelta).toBe(-30);
+    expect(paidPos.state.expansion!.policies![0].slotted).toEqual(expectedPaidDeck);
+
+    // With eligible purify: Step 3 purifies first (90->50g), next command (seq+1) CANNOT pay 30g!
+    const s90WithPur = structuredClone(s90Base);
+    s90WithPur.expansion!.faith!.faiths[2] = { founderId: 2, legend: 'kyogre', tenets: ['harmony', 'shrineFood'], foundedRound: 1 };
+    s90WithPur.expansion!.faith!.pressure[f90.hq0Id] = { 0: 100, 2: 60 };
+    const purFirst = execPlanned(s90WithPur, observe(s90WithPur, 0, f90.content), queryFor(s90WithPur), { subcase: 'paid-90g-with-purify-step1' });
+    expect(purFirst.command.action).toEqual({ type: 'PurifyCity', cityId: f90.hq0Id });
+    expect(purFirst.state.players[0].gold).toBe(50);
+    const afterPur = planVerified(observe(purFirst.state, 0, f90.content), queryFor(purFirst.state), {
+      subcase: 'paid-50g-after-purify-cannot-swap',
+      fixtureKind: 'real-step-chain',
+    });
+    expect(afterPur.command.action.type).not.toBe('SetPolicies');
+    expect(afterPur.trace.stages.policy).toBe('checked-none');
+    expect(purFirst.state.expansion!.policies![0].slotted).toEqual([]);
+
+    // -----------------------------------------------------------------------
+    // Part 3: Free Policy + Urgent War -> concrete policy DECK CHANGES from peace deck to war deck!
+    //   conservative + lance + ['gymCode', 'rangerCharter', 'breederAssociation'] + gymLeague (3M, 1E, 1W):
+    //   - Peace deck (wild slot -> economic 'professorNetwork'):
+    //       ['fieldDrill', 'gymChallenge', 'harvestFestival', 'nurseCorps', 'professorNetwork']
+    //   - War deck (atWar +15 military flips wild slot -> military 'rangerPatrol'):
+    //       ['fieldDrill', 'gymChallenge', 'harvestFestival', 'nurseCorps', 'rangerPatrol']
+    // -----------------------------------------------------------------------
+    const fDeck = makeCompetitionFixture({ personality: 'conservative', withT: false, ownCombat: 8, enemyCombat: 4 });
+    const sDeckBase = structuredClone(fDeck.state);
+    sDeckBase.players[0].leaderId = 'lance';
+    sDeckBase.expansion!.policies![0].adopted = ['gymCode', 'rangerCharter', 'breederAssociation'];
+    sDeckBase.expansion!.policies![0].slotted = [];
+    sDeckBase.expansion!.policies![0].freeSwap = true;
+    sDeckBase.expansion!.policies![0].government = 'gymLeague';
+    sDeckBase.expansion!.policies![0].governmentFreeSwap = false;
+
+    const expectedPeaceDeck = ['fieldDrill', 'gymChallenge', 'harvestFestival', 'nurseCorps', 'professorNetwork'];
+    const expectedWarDeck = ['fieldDrill', 'gymChallenge', 'harvestFestival', 'nurseCorps', 'rangerPatrol'];
+
+    // Peace control (no 85% alarm): selects concrete peace deck (with professorNetwork, without rangerPatrol)
+    const sPeaceDeck = structuredClone(sDeckBase);
+    const peaceDeckExec = execPlanned(sPeaceDeck, observe(sPeaceDeck, 0, fDeck.content), queryFor(sPeaceDeck), {
+      subcase: 'free-policy-peace-control-concrete-deck',
+    });
+    expect(peaceDeckExec.command.action).toEqual({ type: 'SetPolicies', policyIds: expectedPeaceDeck });
+    expect(peaceDeckExec.state.expansion!.policies![0].slotted).toEqual(expectedPeaceDeck);
+
+    // With real 85% alarm on GameState (no view patching!): urgent war FIRST, then concrete WAR deck (rangerPatrol replaces professorNetwork)!
+    const sWarDeck = structuredClone(sDeckBase);
+    const deckTargetDocs = sWarDeck.expansion!.world.victory!.targetDocumentedSpecies;
+    const deckDocs85 = Math.ceil(deckTargetDocs * 0.85);
+    const deckSpecies = Object.keys(fDeck.content.species) as SpeciesId[];
+    for (let i = 0; i < deckDocs85; i++) {
+      const sp = deckSpecies[i];
+      sWarDeck.expansion!.world.players[1].pokedex[sp] = {
+        speciesId: sp,
+        observed: true,
+        battled: true,
+        captured: true,
+        firstObservedRound: 1,
+        firstBattleRound: 1,
+        firstCaptureRound: 1,
+      };
+    }
+    resolveVictoryWatchRound(sWarDeck, fDeck.content);
+
+    const warFirst = execPlanned(sWarDeck, observe(sWarDeck, 0, fDeck.content), queryFor(sWarDeck), {
+      subcase: 'free-policy-urgentWar-step1',
+    });
+    expect(warFirst.command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
+    expect(warFirst.trace.stages.v30UrgentWar).toBe('selected');
+    expect(warFirst.trace.stages.policy).toBe('not-evaluated');
+
+    const warDeckExec = execPlanned(warFirst.state, observe(warFirst.state, 0, fDeck.content), queryFor(warFirst.state), {
+      subcase: 'free-policy-after-war-concrete-war-deck',
+    });
+    expect(warDeckExec.command.action).toEqual({ type: 'SetPolicies', policyIds: expectedWarDeck });
+    expect(warDeckExec.trace.stages.policy).toBe('selected');
+    expect(warDeckExec.state.expansion!.policies![0].slotted).toEqual(expectedWarDeck);
+    expect(warDeckExec.state.expansion!.policies![0].slotted).toContain('rangerPatrol');
+    expect(warDeckExec.state.expansion!.policies![0].slotted).not.toContain('professorNetwork');
   });
 
-  test('N9: urgent war precedes contest season (dist 3 excluded vs dist 4 allowed after war), plus independent confluence inputs 70->69g and dist 5->6', () => {
+  test('N9: urgent war precedes contest season with UNIQUE eligible entrant (pre-war enters; post-war dist 3 excluded vs dist 4 enters + event), plus independent confluence 70->69g & dist 5->6', () => {
     for (const enemyUnitDist of [3, 4] as const) {
       const f = makeCompetitionFixture({ personality: 'aggressive', withT: false, ownCombat: 5, enemyCombat: 4, enemyCityDistance: 5 });
       const { state, content, hq0Id } = f;
       const hq0Pos = state.cities[hq0Id].position;
-      // Place all 4 visible enemy units at exact distance `enemyUnitDist` from own pokemon at hq0, and make them visible via an own scout!
+
+      // Place ALL 4 visible enemy pokemon at exact distance `enemyUnitDist` from hq0Pos (and reveal via logistics scout).
       const ePos = findTileAtExactDistance(state, hq0Pos, enemyUnitDist);
       for (let i = 0; i < 4; i++) {
         state.units[200 + i].position = { ...ePos };
       }
-      // Make ePos visible by setting unit 100 vision or placing a nearby unit? Better: keep own units at hq0 (vision 2)
-      // and give unit 100 at hq0, plus put a non-pokemon scout or check visible tiles; actually wait:
-      // In `contest-season-plan.ts:47-48`, `front` is ALL visible enemy units (`view.units.filter(...)`),
-      // and `entrant` picks ANY own pokemon within 8 of own city whose distance to EVERY unit in `front` is >= 4!
-      // If we put a logistics unit near `ePos` to reveal `ePos`, all 5 own pokemon at `hq0Pos` are at distance `enemyUnitDist` from `ePos`!
       const scoutPos = findTileAtExactDistance(state, ePos, 1, [hq0Pos]);
       state.units[190] = createMapUnit({ kind: 'logistics', role: 'settler' }, 190, 0, scoutPos, content);
       state.units[190].actionLeft = 0;
 
-      // Open a contest season (round 45 is the first season window) where own pokemon at hq0 are legally eligible to EnterContest!
+      // Make unit 100 at hq0 the UNIQUE eligible contest entrant:
+      // place the other 4 own pokemon (101..104) at distance 9 (> 8) from hq0 with actionLeft = 0!
+      // They still count toward M=5 for DeclareWar, while ONLY unit 100 passes contest distance & actionLeft eligibility!
+      const farOwnPos = findTileAtExactDistance(state, hq0Pos, 9, [ePos, scoutPos, f.enemyPos]);
+      state.units[100].actionLeft = 1;
+      for (let i = 1; i < 5; i++) {
+        state.units[100 + i].position = { ...farOwnPos };
+        state.units[100 + i].actionLeft = 0;
+      }
+
+      // Open contest season (round 45), isolate from HoldContest.
       state.round = 45;
       state.expansion!.contests![0].halls = [hq0Id];
-      state.expansion!.contests![0].showReadyAtRound = 999; // isolate contestSeason from regular HoldContest
+      state.expansion!.contests![0].showReadyAtRound = 999;
       state.expansion!.contestSeasons!.entries = {};
       for (const rel of Object.values(state.expansion!.civilization.relations)) {
         rel.allianceLastProposalRound = state.round;
       }
-      for (let i = 0; i < 5; i++) state.units[100 + i].actionLeft = 1;
       refreshKnowledge(state, content);
       state.knowledge[0].lastKnownCities[f.hq1Id] = { ownerId: 1, position: { ...f.enemyPos }, lastSeenRound: state.round, headquartersOf: 1 };
       for (let i = 0; i < 4; i++) {
         state.knowledge[0].lastKnownUnits[200 + i] = { kind: 'pokemon', speciesId: 'pikachu', ownerId: 1, position: { ...ePos }, lastSeenRound: state.round };
       }
 
-      const v1 = observe(state, 0, content);
-      v1.expansion!.victoryWatch = [{ playerId: 1, route: 'pokedex', percent: 85, round: 1 }];
-      expect(v1.units.some(u => u.ownerId === 1 && hexDistance(u.position, hq0Pos, v1.map) === enemyUnitDist)).toBe(true);
+      // Verify unit 100 is the UNIQUE eligible entrant on the pre-war view!
+      const sPreWar = structuredClone(state);
+      const vPreWar = observe(sPreWar, 0, content);
+      const eligiblePreWar = vPreWar.units
+        .filter(u => u.ownerId === 0 && u.kind === 'pokemon' && viewContestEntryBlocker(vPreWar, u.id, content) === null)
+        .map(u => u.id);
+      expect(eligiblePreWar).toEqual([100]);
+      expect(vPreWar.units.some(u => u.ownerId === 1 && hexDistance(u.position, hq0Pos, vPreWar.map) === enemyUnitDist)).toBe(true);
 
-      // Command 1: urgent war FIRST (before contest season!)
-      const r1 = planVerified(v1, queryFor(state));
-      expect(r1.command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
-      expect(r1.trace.stages.v30UrgentWar).toBe('selected');
-      expect(r1.trace.stages.contestSeason).toBe('not-evaluated');
+      // Pre-war positive control (SAME unit placement, NO 85% alarm): unique entrant 100 CAN enter contest before war!
+      const preWarExec = execPlanned(sPreWar, vPreWar, queryFor(sPreWar), {
+        subcase: `dist-${enemyUnitDist}-prewar-unique-entrant-enters`,
+        extraLegality: { eligibleEntrants: eligiblePreWar },
+      });
+      expect(preWarExec.command.action).toEqual({ type: 'EnterContest', unitId: 100 });
+      expect(preWarExec.trace.stages.contestSeason).toBe('selected');
+      expect(preWarExec.state.expansion!.contestSeasons!.entries[0]?.unitId).toBe(100);
+      expect(preWarExec.events.some(e => e.payload.type === 'ContestSeasonEntered' && e.payload.playerId === 0 && e.payload.unitId === 100)).toBe(true);
 
-      // Command 2 after war: dist 3 excluded from EnterContest; dist 4 still enters!
-      const s2 = ok(state, 0, r1.command.action).state;
-      const r2 = planVerified(observe(s2, 0, content), queryFor(s2));
+      // Register real 85% pokedex watch directly on GameState (NO view patching!)
+      const sWarSeason = structuredClone(state);
+      const targetDocs = sWarSeason.expansion!.world.victory!.targetDocumentedSpecies;
+      const docs85 = Math.ceil(targetDocs * 0.85);
+      const allSpecies = Object.keys(content.species) as SpeciesId[];
+      for (let i = 0; i < docs85; i++) {
+        const sp = allSpecies[i];
+        sWarSeason.expansion!.world.players[1].pokedex[sp] = {
+          speciesId: sp,
+          observed: true,
+          battled: true,
+          captured: true,
+          firstObservedRound: 1,
+          firstBattleRound: 1,
+          firstCaptureRound: 1,
+        };
+      }
+      resolveVictoryWatchRound(sWarSeason, content);
+
+      // Command 1 (seq q): urgent war FIRST (before contest season!)
+      const v1 = observe(sWarSeason, 0, content);
+      const warStep = execPlanned(sWarSeason, v1, queryFor(sWarSeason), {
+        subcase: `dist-${enemyUnitDist}-urgentWar-precedes-season`,
+        extraLegality: { eligibleEntrants: eligiblePreWar },
+      });
+      expect(warStep.command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
+      expect(warStep.trace.stages.v30UrgentWar).toBe('selected');
+      expect(warStep.trace.stages.contestSeason).toBe('not-evaluated');
+
+      // Command 2 (seq q+1, re-observed after war): dist 3 excluded from EnterContest; dist 4 enters & emits ContestSeasonEntered!
+      const v2 = observe(warStep.state, 0, content);
+      expect(v2.commandSeq).toBe(v1.commandSeq + 1);
       if (enemyUnitDist === 3) {
+        const r2 = planVerified(v2, queryFor(warStep.state), {
+          subcase: 'dist-3-postwar-excluded',
+          fixtureKind: 'real-step-chain',
+        });
         expect(r2.command.action.type).not.toBe('EnterContest');
+        expect(r2.trace.stages.contestSeason).toBe('checked-none');
+        expect(warStep.state.expansion!.contestSeasons!.entries[0]).toBeUndefined();
       } else {
-        expect(r2.command.action.type).toBe('EnterContest');
-        expect(r2.trace.stages.contestSeason).toBe('selected');
+        const enterStep = execPlanned(warStep.state, v2, queryFor(warStep.state), {
+          subcase: 'dist-4-postwar-unique-entrant-enters',
+        });
+        expect(enterStep.command.action).toEqual({ type: 'EnterContest', unitId: 100 });
+        expect(enterStep.trace.stages.contestSeason).toBe('selected');
+        expect(enterStep.state.expansion!.contestSeasons!.entries[0]?.unitId).toBe(100);
+        expect(enterStep.events.some(e => e.payload.type === 'ContestSeasonEntered' && e.payload.playerId === 0 && e.payload.unitId === 100)).toBe(true);
       }
     }
 
@@ -1746,16 +2864,22 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     const fConf = makeCompetitionFixture({ personality: 'aggressive', withT: false, ownCombat: 5, enemyCombat: 4, enemyCityDistance: 5, watchPercent: 85 });
     fConf.view.expansion!.faith!.ownCityForeignPressure![fConf.hq0Id] = [{ founderId: 2, legend: 'kyogre', pressure: 60 }];
     fConf.view.economy.player.gold = 70;
-    expect(planVerified(fConf.view, fConf.query).command.action).toEqual({ type: 'PurifyCity', cityId: fConf.hq0Id });
+    expect(planVerified(fConf.view, fConf.query, { subcase: 'confluence-gold-70-purifies' }).command.action).toEqual({ type: 'PurifyCity', cityId: fConf.hq0Id });
     fConf.view.economy.player.gold = 69;
-    expect(planVerified(fConf.view, fConf.query).command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
+    expect(planVerified(fConf.view, fConf.query, { subcase: 'confluence-gold-69-skips-purify' }).command.action).toEqual({ type: 'DeclareWar', targetPlayerId: 1 });
 
     const fDist = makeCompetitionFixture({ personality: 'aggressive', withT: false, ownCombat: 5, enemyCombat: 4, enemyCityDistance: 6, watchPercent: 85 });
-    expect(planVerified(fDist.view, fDist.query).command.action.type).not.toBe('DeclareWar');
+    expect(planVerified(fDist.view, fDist.query, { subcase: 'confluence-dist-6-no-war' }).command.action.type).not.toBe('DeclareWar');
   });
 
-  test('N10: planNextWithTrace purity, deep equality with planNext, repeatability, frozen-input immutability, zero stdout/stderr, early-exit stages not-evaluated', () => {
-    const scenarios: Array<{ name: string; view: PlayerView; query: RuleQueries; verify: (r: ReturnType<typeof planNextWithTrace>) => void }> = [];
+  test('N10: planNextWithTrace purity, deep equality with planNext, repeatability, frozen view/query/non-empty memory immutability, zero RNG/Math.random/state/console/stdout/stderr side effects', () => {
+    const scenarios: Array<{
+      name: string;
+      state: GameState;
+      view: PlayerView;
+      query: RuleQueries;
+      verify: (r: ReturnType<typeof planNextWithTrace>) => void;
+    }> = [];
 
     // 1. D1 conflict (0 vs 85)
     const sD1 = createGame(makeSetup(30));
@@ -1765,7 +2889,8 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     vD1.expansion!.faith!.faithProgress = { 1: 0 };
     vD1.expansion!.victoryWatch = [{ playerId: 1, route: 'faith', percent: 85, round: 2 }];
     scenarios.push({
-      name: 'D1 conflict',
+      name: 'D1-conflict',
+      state: sD1,
       view: vD1,
       query: queryFor(sD1),
       verify: r => {
@@ -1794,7 +2919,8 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     delete vF5.expansion!.faith!.ownCityForeignPressure![701];
     vF5.expansion!.faith!.ownCityForeignPressure![702] = [];
     scenarios.push({
-      name: 'F5 missing vs empty',
+      name: 'F5-missing-vs-empty',
+      state: sF5,
       view: vF5,
       query: queryFor(sF5),
       verify: r => {
@@ -1811,7 +2937,8 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     sCta.activePlayerId = 2;
     const vCta = observe(sCta, 2, contentFor(sCta.setup));
     scenarios.push({
-      name: 'CTA early exit',
+      name: 'CTA-early-exit',
+      state: sCta,
       view: vCta,
       query: queryFor(sCta),
       verify: r => {
@@ -1829,32 +2956,160 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
     for (const sc of scenarios) {
       const frozenView = deepFreeze(structuredClone(sc.view));
-      const frozenMemory = deepFreeze([] as const);
-      const beforeView = structuredClone(sc.view);
+      const frozenQuery = deepFreeze({
+        ...sc.query,
+        ai: structuredClone(sc.query.ai ?? AI_THRESHOLDS),
+        content: structuredClone(sc.query.content),
+      });
+      const initialMemory: RejectedCitySite[] = [
+        { playerId: sc.view.playerId, position: { q: 1, r: 1 }, seq: 0 },
+        { playerId: (sc.view.playerId + 1) % 3, position: { q: 3, r: 4 }, seq: 0 },
+      ];
+      const frozenMemory = deepFreeze(structuredClone(initialMemory));
+      const mutableMemory = structuredClone(initialMemory);
+
+      const beforeViewJson = JSON.stringify(sc.view);
+      const beforeQueryAiJson = JSON.stringify(frozenQuery.ai);
+      const beforeQueryContentJson = JSON.stringify(frozenQuery.content);
+      const beforeQueryFns = Object.entries(frozenQuery).filter(([, v]) => typeof v === 'function');
+      const beforeMemoryJson = JSON.stringify(initialMemory);
+      const beforeStateRng = structuredClone(sc.state.rng);
+      const beforeStateCommandSeq = sc.state.commandSeq;
+      const beforeStateNextEntityId = sc.state.nextEntityId;
+      const beforeStateJson = JSON.stringify(sc.state);
 
       let stdoutBytes = 0;
       let stderrBytes = 0;
+      let consoleCalls = 0;
+      let mathRandomCalls = 0;
       const origOut = process.stdout.write.bind(process.stdout);
       const origErr = process.stderr.write.bind(process.stderr);
+      const origLog = console.log;
+      const origWarn = console.warn;
+      const origError = console.error;
+      const origInfo = console.info;
+      const origRandom = Math.random;
+
       process.stdout.write = ((chunk: string | Uint8Array) => { stdoutBytes += Buffer.byteLength(chunk); return true; }) as typeof process.stdout.write;
       process.stderr.write = ((chunk: string | Uint8Array) => { stderrBytes += Buffer.byteLength(chunk); return true; }) as typeof process.stderr.write;
-      try {
-        const main1 = planNext(frozenView, sc.query, frozenMemory);
-        const trace1 = planNextWithTrace(frozenView, sc.query, frozenMemory);
-        const main2 = planNext(frozenView, sc.query, frozenMemory);
-        const trace2 = planNextWithTrace(frozenView, sc.query, frozenMemory);
+      console.log = () => { consoleCalls++; };
+      console.warn = () => { consoleCalls++; };
+      console.error = () => { consoleCalls++; };
+      console.info = () => { consoleCalls++; };
+      Math.random = () => { mathRandomCalls++; return origRandom(); };
 
-        expect(main1).toEqual(trace1.command);
-        expect(main2).toEqual(main1);
-        expect(trace2).toEqual(trace1);
-        expect(frozenView).toEqual(beforeView);
-        sc.verify(trace1);
+      let main1!: Command;
+      let trace1!: ReturnType<typeof planNextWithTrace>;
+      let main2!: Command;
+      let trace2!: ReturnType<typeof planNextWithTrace>;
+      let mainMutMem!: Command;
+      let traceMutMem!: ReturnType<typeof planNextWithTrace>;
+      try {
+        main1 = planNext(frozenView, frozenQuery, frozenMemory);
+        trace1 = planNextWithTrace(frozenView, frozenQuery, frozenMemory);
+        main2 = planNext(frozenView, frozenQuery, frozenMemory);
+        trace2 = planNextWithTrace(frozenView, frozenQuery, frozenMemory);
+        // Also verify with UNFROZEN non-empty rejected-city memory so silent `.push()` would be caught!
+        mainMutMem = planNext(frozenView, frozenQuery, mutableMemory);
+        traceMutMem = planNextWithTrace(frozenView, frozenQuery, mutableMemory);
       } finally {
         process.stdout.write = origOut;
         process.stderr.write = origErr;
+        console.log = origLog;
+        console.warn = origWarn;
+        console.error = origError;
+        console.info = origInfo;
+        Math.random = origRandom;
       }
+
+      const viewEqual = JSON.stringify(frozenView) === beforeViewJson;
+      const queryAiEqual = JSON.stringify(frozenQuery.ai) === beforeQueryAiJson;
+      const queryContentEqual = JSON.stringify(frozenQuery.content) === beforeQueryContentJson;
+      const queryFnsUnchanged = beforeQueryFns.every(([k, fn]) => (frozenQuery as Record<string, unknown>)[k] === fn);
+      const frozenMemoryEqual = JSON.stringify(frozenMemory) === beforeMemoryJson;
+      const mutableMemoryEqual = JSON.stringify(mutableMemory) === beforeMemoryJson;
+      const stateRngEqual = JSON.stringify(sc.state.rng) === JSON.stringify(beforeStateRng);
+      const stateUnchanged = JSON.stringify(sc.state) === beforeStateJson
+        && sc.state.commandSeq === beforeStateCommandSeq
+        && sc.state.nextEntityId === beforeStateNextEntityId;
+      const repeatEqual = JSON.stringify(main1) === JSON.stringify(trace1.command)
+        && JSON.stringify(main2) === JSON.stringify(main1)
+        && JSON.stringify(trace2) === JSON.stringify(trace1)
+        && JSON.stringify(mainMutMem) === JSON.stringify(main1)
+        && JSON.stringify(traceMutMem) === JSON.stringify(trace1);
+
+      expect(main1).toEqual(trace1.command);
+      expect(main2).toEqual(main1);
+      expect(trace2).toEqual(trace1);
+      expect(mainMutMem).toEqual(main1);
+      expect(traceMutMem).toEqual(trace1);
+      expect(viewEqual).toBe(true);
+      expect(queryAiEqual).toBe(true);
+      expect(queryContentEqual).toBe(true);
+      expect(queryFnsUnchanged).toBe(true);
+      expect(frozenMemoryEqual).toBe(true);
+      expect(mutableMemoryEqual).toBe(true);
+      expect(stateRngEqual).toBe(true);
+      expect(stateUnchanged).toBe(true);
+      expect(mathRandomCalls).toBe(0);
       expect(stdoutBytes).toBe(0);
       expect(stderrBytes).toBe(0);
+      expect(consoleCalls).toBe(0);
+      sc.verify(trace1);
+
+      if (auditEnabled) {
+        const independentWarChecks = evaluateIndependentRouteBWarChecks(frozenView, frozenQuery, trace1.trace, trace1.command);
+        pushAuditRow({
+          caseId: 'N10',
+          subcase: nextSubcaseLabel('N10', `purity-${sc.name}`),
+          entryPoint: 'planNext+planNextWithTrace',
+          mode: 'plan-only',
+          synthetic: true,
+          fixtureKind: 'synthetic-view-patch',
+          gameplayVersion: frozenView.gameplayVersion ?? null,
+          seed: sc.state.setup.seed,
+          round: frozenView.round,
+          actorId: frozenView.playerId,
+          commandSeq: frozenView.commandSeq,
+          personality: frozenView.economy.player.personality,
+          route: trace1.trace.context.route,
+          mainEqualsTrace: JSON.stringify(main1) === JSON.stringify(trace1.command),
+          progressSources: summarizeProgressSources(trace1.trace),
+          round1Restriction: trace1.trace.round1Restriction as unknown as Record<string, unknown> | null,
+          stages: { ...trace1.trace.stages },
+          legality: { activeCallToArmsCount: activeViewCallToArms(frozenView).length },
+          candidatesAndSkips: summarizeCandidatesAndSkips(trace1.trace),
+          warCategory: classifyWarCategory(trace1.command, trace1.trace, independentWarChecks),
+          independentWarChecks,
+          finalCommand: trace1.command,
+          finalStage: trace1.trace.selected?.stage ?? null,
+          finalSource: trace1.trace.selected?.source ?? null,
+          beforeAfterDiff: {
+            viewEqual,
+            queryAiEqual,
+            queryContentEqual,
+            queryFnsUnchanged,
+            memoryBeforeLength: initialMemory.length,
+            frozenMemoryAfterLength: frozenMemory.length,
+            mutableMemoryAfterLength: mutableMemory.length,
+            frozenMemoryEqual,
+            mutableMemoryEqual,
+            stateRngBefore: beforeStateRng,
+            stateRngAfter: sc.state.rng,
+            stateRngEqual,
+            mathRandomCalls,
+            stateCommandSeqBefore: beforeStateCommandSeq,
+            stateCommandSeqAfter: sc.state.commandSeq,
+            stateNextEntityIdBefore: beforeStateNextEntityId,
+            stateNextEntityIdAfter: sc.state.nextEntityId,
+            stateUnchanged,
+            stdoutBytes,
+            stderrBytes,
+            consoleCalls,
+            repeatEqual,
+          },
+        });
+      }
     }
   });
 
@@ -1879,11 +3134,11 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     const alarms2 = [{ playerId: 1, route: 'pokedex' as const, percent: 85, round: 1 }];
     const v2p1 = observe(s2p, 0, content2);
     v2p1.expansion!.victoryWatch = alarms2;
-    const r2p1 = planVerified(v2p1, queryFor(s2p));
+    const r2p1 = execPlanned(s2p, v2p1, queryFor(s2p), { subcase: '2p-dissolve-alliance', fixtureKind: 'synthetic-view-patch' });
     expect(r2p1.command.action).toEqual({ type: 'DissolveAlliance', targetPlayerId: 1 });
     expect(r2p1.trace.selected?.source).toBe('civilization-relation-dissolve');
 
-    const s2pAfter = ok(s2p, 0, r2p1.command.action).state;
+    const s2pAfter = r2p1.state;
     expect(s2pAfter.round).toBe(s2p.round);
     const v2p2 = observe(s2pAfter, 0, content2);
     v2p2.expansion!.victoryWatch = alarms2;
@@ -1919,9 +3174,9 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
     const v3p1 = observe(s3p, 0, content3);
     v3p1.expansion!.victoryWatch = alarms2;
-    const r3p1 = planVerified(v3p1, queryFor(s3p));
+    const r3p1 = execPlanned(s3p, v3p1, queryFor(s3p), { subcase: '3p-cta-refuse-dissolves', fixtureKind: 'synthetic-view-patch' });
     expect(r3p1.command.action).toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 2, join: false });
-    const s3pAfter = ok(s3p, 0, r3p1.command.action).state;
+    const s3pAfter = r3p1.state;
     expect(s3pAfter.round).toBe(s3p.round);
     const v3p2 = observe(s3pAfter, 0, content3);
     v3p2.expansion!.victoryWatch = alarms2;
@@ -1970,8 +3225,39 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(rPlain.trace.alliancePolicy?.mergedBlockedTargetPlayerIds).toEqual([1]);
 
     // 4. 0 living opponents: merge helper never yields 0 when constructing fallback, and with no new blocks passes undefined without fabricating actions.
-    expect(mergeCivilizationAlliancePolicy(undefined, [], 0, false, false, false).policy).toBeUndefined();
-    expect(mergeCivilizationAlliancePolicy(undefined, [1], 0, false, false, false).policy?.maximumAllies).toBe(1);
+    const mergeEmpty = mergeCivilizationAlliancePolicy(undefined, [], 0, false, false, false);
+    const mergeOneBlock = mergeCivilizationAlliancePolicy(undefined, [1], 0, false, false, false);
+    expect(mergeEmpty.policy).toBeUndefined();
+    expect(mergeOneBlock.policy?.maximumAllies).toBe(1);
+    if (auditEnabled) {
+      pushAuditRow({
+        caseId: 'N12',
+        subcase: nextSubcaseLabel('N12', 'zero-living-opponents-fallback-helper'),
+        entryPoint: 'helper-mergeCivilizationAlliancePolicy',
+        mode: 'plan-only',
+        synthetic: true,
+        fixtureKind: 'synthetic-view-patch',
+        gameplayVersion: 30,
+        seed: 2027,
+        round: 3,
+        actorId: 0,
+        commandSeq: 0,
+        personality: 'expansion',
+        route: 'B',
+        mainEqualsTrace: null,
+        progressSources: null,
+        round1Restriction: null,
+        stages: null,
+        legality: { livingOpponents: 0 },
+        candidatesAndSkips: { mergeEmpty: mergeEmpty.trace, mergeOneBlock: mergeOneBlock.trace },
+        warCategory: 'none',
+        independentWarChecks: [],
+        finalCommand: null,
+        finalStage: null,
+        finalSource: 'helper-policy-merge',
+        beforeAfterDiff: null,
+      });
+    }
   });
 
   test('N13: R1 seat-order asymmetry under C4-4 recommended (first-mover aggressive accepts in R2 vs second-mover rejects in R1 locking until R12) + cap-full & strategic-block controls', () => {
@@ -2012,10 +3298,10 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     s2 = ok(s2, 0, { type: 'EndTurn' }).state;
     expect(s2.round).toBe(1);
     expect(s2.activePlayerId).toBe(1);
-    const rSecondMoverR1 = planVerified(observe(s2, 1, g2.content), queryFor(s2));
+    const rSecondMoverR1 = execPlanned(s2, observe(s2, 1, g2.content), queryFor(s2), { subcase: 'second-mover-R1-rejects' });
     expect(rSecondMoverR1.command.action).toEqual({ type: 'RespondAlliance', targetPlayerId: 0, accept: false });
     expect(rSecondMoverR1.trace.selected?.source).toBe('v30-alliance-reject-aggressive-r1');
-    s2 = ok(s2, 1, rSecondMoverR1.command.action).state;
+    s2 = rSecondMoverR1.state;
     s2.expansion!.civilization.relations[relationKey(1, 2)].allianceLastProposalRound = 100;
     s2.round = 11;
     expect(planVerified(observe(s2, 1, g2.content), queryFor(s2)).command.action.type).not.toBe('ProposeAlliance');
@@ -2127,10 +3413,10 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     s1.cities[hq0].food = 20;
     s1.players[0].gold = 0;
     s1.expansion!.civilization.players[0].offeringPoints = 57;
-    let r = planVerified(observe(s1, 0, c1), queryFor(s1));
-    expect(r.command.action).toEqual({ type: 'MakeOffering', cityId: hq0, resource: 'food' });
-    expect(r.trace.selected?.source).toBe('faith-offering');
-    expect(ok(s1, 0, r.command.action).state.expansion!.civilization.players[0].offeringPoints).toBe(60);
+    const rOffer1 = execPlanned(s1, observe(s1, 0, c1), queryFor(s1), { subcase: 'shrine-57-clamps-to-60' });
+    expect(rOffer1.command.action).toEqual({ type: 'MakeOffering', cityId: hq0, resource: 'food' });
+    expect(rOffer1.trace.selected?.source).toBe('faith-offering');
+    expect(rOffer1.state.expansion!.civilization.players[0].offeringPoints).toBe(60);
 
     // 60 -> cap reached, does NOT offer
     s1.expansion!.civilization.players[0].offeringPoints = 60;
@@ -2165,10 +3451,10 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     s2.cities[hq2].food = 10;
     s2.players[0].gold = 0;
     s2.expansion!.civilization.players[0].offeringPoints = 77;
-    r = planVerified(observe(s2, 0, c2), queryFor(s2));
-    expect(r.command.action).toEqual({ type: 'MakeOffering', cityId: hq2, resource: 'food' });
-    expect(r.trace.selected?.source).toBe('civilization-offering');
-    expect(ok(s2, 0, r.command.action).state.expansion!.civilization.players[0].offeringPoints).toBe(80);
+    const rOffer2 = execPlanned(s2, observe(s2, 0, c2), queryFor(s2), { subcase: 'sanctuary-77-clamps-to-80' });
+    expect(rOffer2.command.action).toEqual({ type: 'MakeOffering', cityId: hq2, resource: 'food' });
+    expect(rOffer2.trace.selected?.source).toBe('civilization-offering');
+    expect(rOffer2.state.expansion!.civilization.players[0].offeringPoints).toBe(80);
 
     // 80 -> cap reached, does NOT offer
     s2.expansion!.civilization.players[0].offeringPoints = 80;
@@ -2227,7 +3513,10 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
     // Wrapped events from step() EndTurn at end-of-round (seat 1 ends turn)
     state.activePlayerId = 1;
+    const beforeN17 = snapshotStateForDiff(state, 0);
+    const beforeUnitsCount = Object.keys(state.units).length;
     const ended = ok(state, 1, { type: 'EndTurn' });
+    const afterN17 = snapshotStateForDiff(ended.state, 0);
     // Legacy bug in baseline-run.mts: checking outer `e.type` finds 0!
     const outerBugCount = ended.events.filter(e => (e as unknown as { type?: string }).type === 'UnitRemoved').length;
     // Unified runner: unwrapping `e.payload` finds >= 1 (and <= 1 per civ per round)!
@@ -2236,5 +3525,41 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(payloadCount).toBe(1);
     expect(W5_PURIFY_MIN_FOREIGN_PRESSURE).toBe(50);
     expect(W5_PURIFY_GOLD_RESERVE).toBe(30);
+
+    if (auditEnabled) {
+      pushAuditRow({
+        caseId: 'N17',
+        subcase: nextSubcaseLabel('N17', 'step-wraps-deficitDisbanded-in-payload'),
+        entryPoint: 'core-resolveEconomy',
+        mode: 'executed',
+        synthetic: true,
+        fixtureKind: 'synthetic-state-setup',
+        gameplayVersion: 30,
+        seed: state.setup.seed,
+        round: state.round,
+        actorId: 1,
+        commandSeq: state.commandSeq,
+        personality: state.players[1].personality,
+        route: 'B',
+        mainEqualsTrace: null,
+        progressSources: null,
+        round1Restriction: null,
+        stages: null,
+        legality: { stepOk: true, rawPayloadsHasDisband: true, outerBugCount, payloadCount },
+        candidatesAndSkips: null,
+        warCategory: 'none',
+        independentWarChecks: [],
+        finalCommand: { actorId: 1, expectedSeq: state.commandSeq, action: { type: 'EndTurn' } },
+        finalStage: 'core-resolveEconomy',
+        finalSource: 'deficit-disband-payload-wrapper',
+        beforeAfterDiff: {
+          ...computeStepDiff(beforeN17, afterN17, ended.events),
+          unitsBefore: beforeUnitsCount,
+          unitsAfter: Object.keys(ended.state.units).length,
+          outerBugCount,
+          payloadCount,
+        },
+      });
+    }
   });
 });
