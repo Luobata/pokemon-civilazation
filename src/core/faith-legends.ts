@@ -458,13 +458,13 @@ export function viewSpreadTargetStatus(
 ): ViewSpreadTargetStatus {
   const faith = view.expansion?.faith;
   const civ = view.expansion?.civilization;
-  if (!faith || !civ || view.economy.player.eliminated) {
+  const v30 = isV30(view);
+  if (!faith || !civ || (v30 && view.economy.player.eliminated)) {
     return { ok: false, cost: FAITH_RULES.spreadCost, hostile: false, reason: 'faith-unavailable' };
   }
   const mineFaith = faith.faiths.find(item => item.founderId === view.playerId);
   if (!mineFaith) return { ok: false, cost: FAITH_RULES.spreadCost, hostile: false, reason: 'faith-missing' };
   const visibleCity = view.cities.find(city => city.id === target.id);
-  const v30 = isV30(view);
   if (v30 && !visibleCity) {
     const baseCost = spreadCostForTarget(view, view.playerId, mineFaith.tenets, null);
     return { ok: false, cost: baseCost, hostile: false, reason: 'spread-unseen' };

@@ -724,15 +724,16 @@ describe('W2 Pack 1 (4-A2): v30 FaithView & event projection isolation (no found
     }
   });
 
-  test('T4-3: purification thresholds (84->49 detach, 85->50 keep, 100->65 cooldown R+3) + 5 roles × 4 visibility timings × 4 output surfaces', () => {
+  test('T4-3: purification thresholds (84->49 detach, 85->50 keep, 100->65 cooldown R+3) + real active/passive/purify events across all reachable role×timing cells and all 4 output surfaces (incl. Chronicle replay)', () => {
     const { state: base, fogPos } = createFoundedV30FourPlayer(['shrineGold', 'harmony']);
     const content = contentFor(base.setup);
     const cityId = 990;
+    const cityIdx = hexToIndex(fogPos, base.map)!;
     base.expansion!.faith!.faiths[1] = { founderId: 1, legend: 'hooh', tenets: ['harmony', 'shrineFood'], foundedRound: 1 };
     base.cities[cityId] = createCity(cityId, 2, fogPos, false);
     base.players[2].gold = 200;
 
-    // 1) Purification threshold precision: 84->49 (detach), 85->50 (keep), 100->65 (keep, cooldown until R+3).
+    // 1) Purification threshold precision via real step(PurifyCity): 84->49 (detach), 85->50 (keep), 100->65 (keep, cooldown until R+3).
     const testPurifyAt = (initialPressure: number) => {
       const s = clonePlain(base);
       s.activePlayerId = 2;
@@ -772,110 +773,257 @@ describe('W2 Pack 1 (4-A2): v30 FaithView & event projection isolation (no found
     expect(cdState.round).toBe(purifyRound + 3);
     expect(validateFaithAction(cdState, 2, { type: 'PurifyCity', cityId }, content)).toBeNull();
 
-    // 2) Full 5-role × 4-visibility-timing × 4-output-surface matrix across CityConverted (active & passive) and CityPurified (84 detach & 85 non-detach).
-    const eventCases: { name: string; payload: GameEvent['payload'] }[] = [
-      { name: 'CityConverted(active)', payload: { type: 'CityConverted', playerId: 0, cityId, legend: 'lugia', public: true } },
-      { name: 'CityConverted(passive)', payload: { type: 'CityConverted', playerId: 0, cityId, legend: 'lugia', public: true } },
-      { name: 'CityPurified(84->49 detached)', payload: { type: 'CityPurified', playerId: 2, cityId, detached: true, previousLegend: 'hooh', public: true } },
-      { name: 'CityPurified(85->50 not-detached)', payload: { type: 'CityPurified', playerId: 2, cityId, detached: false, public: true } },
-    ];
+    // 2) Real active CityConverted via step(SpreadFaith) (verifying active provenance: offering deducted, spreadsThisRound incremented).
+    const activeStart = clonePlain(base);
+    activeStart.expansion!.civilization.players[0].offeringPoints = 40;
+    activeStart.expansion!.faith!.pressure[cityId] = { 0: 60 };
+    placeScoutNear(activeStart, 0, fogPos, 9810);
+    refreshKnowledge(activeStart, content);
+    const activeRes = submit(activeStart, 0, { type: 'SpreadFaith', cityId });
+    expect(activeRes.ok).toBe(true);
+    if (!activeRes.ok) throw new Error(activeRes.reason);
+    expect(activeRes.state.expansion!.civilization.players[0].offeringPoints).toBe(10); // war surcharge 30 deducted
+    expect(activeRes.state.expansion!.faith!.spreadsThisRound?.[0]?.[cityId]).toBe(1);
+    const activeEvents = activeRes.events.filter(e => e.payload.type === 'CityConverted' && e.payload.cityId === cityId);
+    expect(activeEvents).toHaveLength(1);
+    expect(activeEvents[0].payload).toEqual({ type: 'CityConverted', playerId: 0, cityId, legend: 'lugia', public: true });
 
-    // 5 roles: owner=P2, founder=P0, visibleBystander=P3 (when visible), rememberedInFog=P1, neverSeen=P3 (when not visible)
-    const timings = [
+    // 3) Real passive CityConverted via full round-end step(EndTurn) -> resolveFaithRound (verifying passive provenance: no active spread, round advances, offering unchanged).
+    // Source city #992 is owned by P2 (already owner of #990) so neither P0, P1, nor P3 inherits city vision onto #990.
+    const passiveStart = clonePlain(base);
+    const sourcePos = findIsolatedFogTile(passiveStart, 0, fogPos, 2, 4, [fogPos]);
+    passiveStart.cities[992] = createCity(992, 2, sourcePos, false);
+    passiveStart.expansion!.faith!.cityFaith[992] = 0;
+    passiveStart.expansion!.faith!.pressure[cityId] = { 0: 97 };
+    // Advance to the last actor in turnOrder so a single EndTurn triggers round resolution.
+    let passiveBefore = passiveStart;
+    while (passiveBefore.activePlayerId !== passiveBefore.turnOrder[passiveBefore.turnOrder.length - 1]) {
+      const r = submit(passiveBefore, passiveBefore.activePlayerId, { type: 'EndTurn' });
+      if (!r.ok) throw new Error(r.reason);
+      passiveBefore = r.state;
+    }
+    const offeringBeforePassive = passiveBefore.expansion!.civilization.players[0].offeringPoints;
+    const roundBeforePassive = passiveBefore.round;
+    const passiveRes = submit(passiveBefore, passiveBefore.activePlayerId, { type: 'EndTurn' });
+    expect(passiveRes.ok).toBe(true);
+    if (!passiveRes.ok) throw new Error(passiveRes.reason);
+    expect(passiveRes.state.round).toBe(roundBeforePassive + 1);
+    expect(passiveRes.state.expansion!.civilization.players[0].offeringPoints).toBe(offeringBeforePassive);
+    expect(passiveRes.state.expansion!.faith!.spreadsThisRound).toEqual({});
+    const passiveEvents = passiveRes.events.filter(e => e.payload.type === 'CityConverted' && e.payload.cityId === cityId);
+    expect(passiveEvents).toHaveLength(1);
+    expect(passiveEvents[0].payload).toEqual({ type: 'CityConverted', playerId: 0, cityId, legend: 'lugia', public: true });
+
+    // Helper: verify ALL FOUR output surfaces (raw projectEvents, PresentationController live activity, toastFor rail, and ChronicleLog replay observer with mandatory CityFounded positive control).
+    const assertAllFourSurfaces = (
+      label: string,
+      before: GameState,
+      after: GameState,
+      faithEvents: readonly GameEvent[],
+      viewerId: number,
+      expectedHit: boolean,
+    ) => {
+      const payload = faithEvents[0].payload;
+      // Surface 1: raw projectEvents
+      const projected = projectEvents(before, after, faithEvents, viewerId, content);
+      expect(projected.length, `${label} projectEvents`).toBe(expectedHit ? 1 : 0);
+      expect(faithCityEventReaches(after, viewerId, visibleTiles(after, viewerId, content), cityId), `${label} faithCityEventReaches`).toBe(expectedHit);
+
+      // Surfaces 2 & 3: PresentationController live activity + toastFor notification rail
+      const afterView = observe(after, viewerId, content);
+      const { activities, toasts } = runPresentationOutputs(afterView, projected);
+      if (!expectedHit) {
+        expect(activities, `${label} activity`).toEqual([]);
+        expect(toasts, `${label} toasts`).toEqual([]);
+      } else {
+        expect(activities.length, `${label} activity`).toBe(1);
+        if (payload.type === 'CityPurified' && viewerId === payload.playerId) {
+          expect(toasts.length, `${label} owner purify toast`).toBe(1);
+          expect(toastFor(projected[0].payload, afterView)).not.toBeNull();
+        } else if (payload.type === 'CityPurified' && payload.detached) {
+          expect(toasts.length, `${label} detached purify toast`).toBe(1);
+          expect(toastFor(projected[0].payload, afterView)).not.toBeNull();
+        } else if (payload.type === 'CityPurified' && !payload.detached) {
+          // CE-M2b: authorized bystander gets projected event + live activity even when toastFor returns null.
+          expect(toastFor(projected[0].payload, afterView)).toBeNull();
+        }
+      }
+
+      // Surface 4: ChronicleLog.createReplayObserver() (`chronicle.ts:251-276`) with mandatory CityFounded positive control so an empty path can NEVER pass!
+      const chronicle = new ChronicleLog();
+      const receivedByChronicle: VisibleEvent[] = [];
+      const origObserve = chronicle.observe.bind(chronicle);
+      chronicle.observe = (b, a, evs, opts) => {
+        receivedByChronicle.push(...evs);
+        return origObserve(b, a, evs, opts);
+      };
+      const replayBefore = clonePlain(before);
+      const replayAfter = clonePlain(after);
+      // Configure viewerId as the sole human controller so ChronicleLog.createReplayObserver tracks humanId === viewerId.
+      replayBefore.setup.players = replayBefore.setup.players.map(p => (p.id === viewerId
+        ? { id: p.id, controller: 'human' as const, starterId: 'bulbasaur' as const, leaderId: p.leaderId }
+        : { id: p.id, controller: 'ai' as const, personality: 'conservative' as const, leaderId: p.leaderId }));
+      replayAfter.setup.players = clonePlain(replayBefore.setup.players);
+      replayBefore.activePlayerId = viewerId;
+      replayAfter.activePlayerId = viewerId;
+
+      const observer = chronicle.createReplayObserver();
+      observer.onStart?.(replayBefore, content);
+      const entriesBefore = chronicle.entries().length;
+      const viewerHqId = replayBefore.players[viewerId].headquartersCityId;
+      const triggerEvent: GameEvent = {
+        seq: 1,
+        index: 0,
+        payload: {
+          type: 'CityFounded',
+          playerId: viewerId,
+          cityId: viewerHqId,
+          unitId: 1,
+          position: replayBefore.cities[viewerHqId].position,
+        },
+      };
+      const stepEvents: GameEvent[] = [triggerEvent, ...faithEvents.map((e, i) => ({ ...e, seq: i + 2, index: i + 1 }))];
+      observer.onStep?.(replayBefore, replayAfter, { actorId: viewerId, expectedSeq: replayBefore.commandSeq, action: { type: 'EndTurn' } }, stepEvents, 0, 1, content);
+
+      // Positive-control verification: rebuild path genuinely triggered and recorded the CityFounded entry
+      // (after-only timing may also legitimately record a `firstContact` entry when revealing a new foreign civ).
+      const newEntries = chronicle.entries().slice(entriesBefore);
+      expect(receivedByChronicle.some(e => e.payload.type === 'CityFounded' && e.payload.playerId === viewerId), `${label} chronicle positive trigger`).toBe(true);
+      expect(newEntries.some(e => e.kind === 'cityFounded'), `${label} chronicle positive CityFounded entry appended`).toBe(true);
+
+      const faithInChronicle = receivedByChronicle.filter(e => (e.payload.type === 'CityConverted' || e.payload.type === 'CityPurified') && e.payload.cityId === cityId);
+      if (expectedHit) {
+        expect(faithInChronicle.length, `${label} chronicle must receive authorized faith event`).toBe(1);
+        expect(faithInChronicle[0].payload).toEqual(payload);
+        expect(activities[0], `${label} visible activity resolves real city name`).not.toContain('城邦');
+      } else {
+        expect(faithInChronicle, `${label} chronicle must block unauthorized faith event`).toEqual([]);
+        expect(JSON.stringify(newEntries), `${label} new chronicle entries no cityId leak`).not.toContain(String(cityId));
+        expect(JSON.stringify(chronicle.entries()), `${label} chronicle entries no cityId leak`).not.toContain(String(cityId));
+        expect(JSON.stringify(chronicle.entries()), `${label} chronicle entries no fallback name leak`).not.toContain('城邦');
+      }
+    };
+
+    const prepareViewerVisibility = (srcBefore: GameState, srcAfter: GameState, viewerId: number, remembered: boolean, visBefore: boolean, visAfter: boolean) => {
+      const b = clonePlain(srcBefore);
+      const a = clonePlain(srcAfter);
+      // Clear any pre-existing units of viewerId within 6 hexes of fogPos so visibility is controlled cleanly.
+      for (const [uid, u] of Object.entries(b.units)) {
+        if (isMapUnit(u) && u.ownerId === viewerId && hexDistance(u.position, fogPos, b.map) <= 6) delete b.units[Number(uid)];
+      }
+      for (const [uid, u] of Object.entries(a.units)) {
+        if (isMapUnit(u) && u.ownerId === viewerId && hexDistance(u.position, fogPos, a.map) <= 6) delete a.units[Number(uid)];
+      }
+      if (remembered) {
+        b.knowledge[viewerId].lastKnownCities[cityId] = { ownerId: 2, position: { ...fogPos }, lastSeenRound: b.round - 1, headquartersOf: null };
+        a.knowledge[viewerId].lastKnownCities[cityId] = { ownerId: 2, position: { ...fogPos }, lastSeenRound: a.round - 1, headquartersOf: null };
+      } else {
+        delete b.knowledge[viewerId].lastKnownCities[cityId];
+        delete a.knowledge[viewerId].lastKnownCities[cityId];
+      }
+      expect(visibleTiles(b, viewerId, content).has(cityIdx)).toBe(false);
+      expect(visibleTiles(a, viewerId, content).has(cityIdx)).toBe(false);
+      if (visBefore) placeScoutNear(b, viewerId, fogPos, 9850 + viewerId);
+      if (visAfter) placeScoutNear(a, viewerId, fogPos, 9860 + viewerId);
+      expect(visibleTiles(b, viewerId, content).has(cityIdx)).toBe(visBefore);
+      expect(visibleTiles(a, viewerId, content).has(cityIdx)).toBe(visAfter);
+      return { before: b, after: a };
+    };
+
+    const realEventGroups = [
+      { name: 'CityConverted(active-SpreadFaith)', before: activeStart, after: activeRes.state, events: activeEvents, activeFounderOnlyBoth: true },
+      { name: 'CityConverted(passive-resolveFaithRound)', before: passiveBefore, after: passiveRes.state, events: passiveEvents, activeFounderOnlyBoth: false },
+      { name: 'CityPurified(84->49-detached)', before: p84.before, after: p84.after, events: p84.events.filter(e => e.payload.type === 'CityPurified'), activeFounderOnlyBoth: false },
+      { name: 'CityPurified(85->50-not-detached)', before: p85.before, after: p85.after, events: p85.events.filter(e => e.payload.type === 'CityPurified'), activeFounderOnlyBoth: false },
+    ] as const;
+
+    const allTimings = [
       { key: 'before-only', visBefore: true, visAfter: false, nonOwnerReceives: false },
       { key: 'after-only', visBefore: false, visAfter: true, nonOwnerReceives: true },
       { key: 'both', visBefore: true, visAfter: true, nonOwnerReceives: true },
       { key: 'neither', visBefore: false, visAfter: false, nonOwnerReceives: false },
     ] as const;
 
-    for (const evCase of eventCases) {
-      const rawEvents: GameEvent[] = [{ seq: 1, index: 0, payload: evCase.payload }];
-      for (const timing of timings) {
-        // Test each non-owner role under all 4 timings: founder (P0), remembered bystander (P1), never-seen/bystander (P3).
-        for (const role of [
-          { label: 'founder', viewerId: 0, remembered: false },
-          { label: 'remembered-fog', viewerId: 1, remembered: true },
-          { label: 'bystander-never-seen', viewerId: 3, remembered: false },
-        ] as const) {
-          const before = clonePlain(base);
-          const after = clonePlain(base);
-          if (role.remembered) {
-            before.knowledge[role.viewerId].lastKnownCities[cityId] = { ownerId: 2, position: { ...fogPos }, lastSeenRound: before.round - 1, headquartersOf: null };
-            after.knowledge[role.viewerId].lastKnownCities[cityId] = { ownerId: 2, position: { ...fogPos }, lastSeenRound: after.round - 1, headquartersOf: null };
-          }
-          // Ensure viewer starts without vision of fogPos by removing any accidental nearby units of viewerId.
-          for (const [uid, u] of Object.entries(before.units)) {
-            if (isMapUnit(u) && u.ownerId === role.viewerId && hexDistance(u.position, fogPos, before.map) <= 5) {
-              delete before.units[Number(uid)];
-              delete after.units[Number(uid)];
-            }
-          }
-          // Also ensure viewer's own cities/sanctuaries do not illuminate fogPos.
-          expect(visibleTiles(before, role.viewerId, content).has(hexToIndex(fogPos, before.map)!)).toBe(false);
-          if (timing.visBefore) placeScoutNear(before, role.viewerId, fogPos, 9850 + role.viewerId);
-          if (timing.visAfter) placeScoutNear(after, role.viewerId, fogPos, 9860 + role.viewerId);
+    // Explicitly track ONLY reachable cells (no inflated unreachable owner or active-caster-in-fog repeats):
+    // - Owner (P2): own standing city is always visible in both before & after -> 1 reachable timing (`both`) per event group = 4 cells.
+    // - Active CityConverted founder (P0): under 1-A active SpreadFaith requires current vision -> 1 reachable timing (`both`) = 1 cell.
+    // - All other non-owner roles (founder on passive/purify, remembered-fog P1, never-seen P3): 4 timings each = 44 cells.
+    // Total reachable cells = 4 + 1 + (3 * 4) + (4 * 2 * 4) = 49 cells.
+    let reachableCellsChecked = 0;
 
-          const projected = projectEvents(before, after, rawEvents, role.viewerId, content);
-          const expectedHit = timing.nonOwnerReceives;
-          expect(projected.length, `${evCase.name} ${role.label} ${timing.key}`).toBe(expectedHit ? 1 : 0);
-          expect(faithCityEventReaches(after, role.viewerId, visibleTiles(after, role.viewerId, content), cityId)).toBe(expectedHit);
+    for (const group of realEventGroups) {
+      // A) City owner (P2): standing owned city is always visible in both before & after (`before-only`/`after-only`/`neither` unreachable).
+      expect(visibleTiles(group.before, 2, content).has(cityIdx)).toBe(true);
+      expect(visibleTiles(group.after, 2, content).has(cityIdx)).toBe(true);
+      assertAllFourSurfaces(`${group.name} owner(P2) both`, group.before, group.after, group.events, 2, true);
+      reachableCellsChecked++;
 
-          // Output surface 2 & 3: PresentationController live activity + toastFor notification rail
-          const afterView = observe(after, role.viewerId, content);
-          const { activities, toasts } = runPresentationOutputs(afterView, projected);
-          if (!expectedHit) {
-            expect(activities).toEqual([]);
-            expect(toasts).toEqual([]);
-            // Specifically verify CE-M2b: even though detached:false produces no bystander toast, it must ALSO be absent from projected & activity!
-            expect(projected).toEqual([]);
-          } else {
-            expect(activities.length).toBe(1);
-            if (evCase.payload.type === 'CityPurified' && evCase.payload.detached) {
-              expect(toasts.length).toBe(1);
-              expect(toastFor(projected[0].payload, afterView)).not.toBeNull();
-            } else if (evCase.payload.type === 'CityPurified' && !evCase.payload.detached) {
-              expect(toastFor(projected[0].payload, afterView)).toBeNull();
-            }
-          }
+      // B) Founder P0: active SpreadFaith requires current vision (`both` only); passive & purify cover all 4 timings.
+      if (group.activeFounderOnlyBoth) {
+        expect(visibleTiles(group.before, 0, content).has(cityIdx)).toBe(true);
+        expect(visibleTiles(group.after, 0, content).has(cityIdx)).toBe(true);
+        assertAllFourSurfaces(`${group.name} founder(P0) both`, group.before, group.after, group.events, 0, true);
+        reachableCellsChecked++;
+      } else {
+        for (const timing of allTimings) {
+          const pair = prepareViewerVisibility(group.before, group.after, 0, false, timing.visBefore, timing.visAfter);
+          assertAllFourSurfaces(`${group.name} founder(P0) ${timing.key}`, pair.before, pair.after, group.events, 0, timing.nonOwnerReceives);
+          reachableCellsChecked++;
         }
+      }
 
-        // City owner (P2) ALWAYS receives across all 4 timings & all 4 event cases!
-        const ownerProj = projectEvents(base, base, rawEvents, 2, content);
-        expect(ownerProj.length, `${evCase.name} owner ${timing.key}`).toBe(1);
-        const ownerView = observe(base, 2, content);
-        const ownerOut = runPresentationOutputs(ownerView, ownerProj);
-        expect(ownerOut.activities.length).toBe(1);
-        if (evCase.payload.type === 'CityPurified') {
-          expect(ownerOut.toasts.length).toBe(1);
+      // C) Non-owner remembered-in-fog (P1) and never-seen (P3): all 4 timings reachable!
+      for (const role of [
+        { label: 'remembered-fog(P1)', viewerId: 1, remembered: true },
+        { label: 'never-seen(P3)', viewerId: 3, remembered: false },
+      ] as const) {
+        for (const timing of allTimings) {
+          const pair = prepareViewerVisibility(group.before, group.after, role.viewerId, role.remembered, timing.visBefore, timing.visAfter);
+          assertAllFourSurfaces(`${group.name} ${role.label} ${timing.key}`, pair.before, pair.after, group.events, role.viewerId, timing.nonOwnerReceives);
+          reachableCellsChecked++;
         }
       }
     }
+    expect(reachableCellsChecked).toBe(49);
 
-    // 3) Output surface 4: ChronicleLog replay observer (`chronicle.ts:267-275`) projects through `projectEvents` and never leaks unseen city IDs!
-    const chronicle = new ChronicleLog();
-    const receivedByChronicle: VisibleEvent[] = [];
-    const origObserve = chronicle.observe.bind(chronicle);
-    chronicle.observe = (b, a, evs, opts) => {
-      receivedByChronicle.push(...evs);
-      return origObserve(b, a, evs, opts);
+    // 4) End-to-end ChronicleLog replay via both deserializeSave(..., createReplayObserver()) and rebuildFromLog(log)
+    // on a genuine command-driven v30 save containing visible SpreadFaith + PurifyCity (positive-control milestones recorded, zero '城邦' leak).
+    const fixture = faithV30Fixture();
+    const parsedFixture = deserializeSave(fixture.save);
+    const fixContent = contentFor(parsedFixture.state.setup);
+    const purifyCmd: Command = { actorId: 0, expectedSeq: parsedFixture.state.commandSeq, action: { type: 'PurifyCity', cityId: fixture.ownHqId } };
+    const afterPurify = step(parsedFixture.state, purifyCmd, fixContent);
+    expect(afterPurify.ok).toBe(true);
+    if (!afterPurify.ok) throw new Error(afterPurify.reason);
+    const fullLog: CommandLog = { ...parsedFixture.log, commands: [...parsedFixture.log.commands, purifyCmd] };
+    const fullSaveText = serializeSave(afterPurify.state, fullLog);
+
+    const loadChronicle = new ChronicleLog();
+    const loadObserved: VisibleEvent[] = [];
+    const loadOrigObserve = loadChronicle.observe.bind(loadChronicle);
+    loadChronicle.observe = (b, a, evs, opts) => {
+      loadObserved.push(...evs);
+      return loadOrigObserve(b, a, evs, opts);
     };
-    const replayObserver = chronicle.createReplayObserver();
-    const replayBefore = clonePlain(base);
-    replayBefore.setup.players[0] = { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' };
-    const replayAfter = clonePlain(replayBefore);
-    replayObserver.onStart?.(replayBefore, content);
-    // Simulate a step that carries BOTH a chronicle-relevant event (CityFounded by P0) AND unauthorized unseen CityConverted + CityPurified (85->50 & 84->49) for #990!
-    const mixedEvents: GameEvent[] = [
-      { seq: 1, index: 0, payload: { type: 'CityFounded', playerId: 0, cityId: replayBefore.players[0].headquartersCityId, unitId: 1, position: replayBefore.cities[replayBefore.players[0].headquartersCityId].position } },
-      { seq: 2, index: 1, payload: { type: 'CityConverted', playerId: 0, cityId, legend: 'lugia', public: true } },
-      { seq: 3, index: 2, payload: { type: 'CityPurified', playerId: 2, cityId, detached: false, public: true } },
-      { seq: 4, index: 3, payload: { type: 'CityPurified', playerId: 2, cityId, detached: true, previousLegend: 'hooh', public: true } },
-    ];
-    replayObserver.onStep?.(replayBefore, replayAfter, { actorId: 0, expectedSeq: 0, action: { type: 'EndTurn' } }, mixedEvents, 0, 1, content);
-    expect(receivedByChronicle.some(e => e.payload.type === 'CityConverted' || e.payload.type === 'CityPurified')).toBe(false);
-    expect(JSON.stringify(chronicle.entries())).not.toContain(String(cityId));
-    expect(JSON.stringify(chronicle.entries())).not.toContain('城邦');
-  });
+    deserializeSave(fullSaveText, fixContent, loadChronicle.createReplayObserver());
+
+    const e2eChronicle = new ChronicleLog();
+    const e2eObserved: VisibleEvent[] = [];
+    const e2eOrigObserve = e2eChronicle.observe.bind(e2eChronicle);
+    e2eChronicle.observe = (b, a, evs, opts) => {
+      e2eObserved.push(...evs);
+      return e2eOrigObserve(b, a, evs, opts);
+    };
+    e2eChronicle.rebuildFromLog(fullLog, fullLog.commands.length, fixContent);
+
+    expect(loadChronicle.entries().length).toBeGreaterThanOrEqual(2);
+    expect(loadChronicle.entries().some(entry => entry.kind === 'cityFounded')).toBe(true);
+    expect(loadObserved.length).toBeGreaterThan(0);
+    expect(e2eChronicle.entries()).toEqual(loadChronicle.entries());
+    expect(e2eObserved.length).toBe(loadObserved.length);
+    expect(JSON.stringify(loadChronicle.entries())).not.toContain('城邦');
+    expect(JSON.stringify(e2eChronicle.entries())).not.toContain('城邦');
+  }, 30_000);
 
   test('T4-4: fogged remembered city telemetry isolation at equal commandSeq; re-scouting restores live readings', () => {
     const { state: base, fogPos } = createFoundedV30FourPlayer(['shrineGold', 'harmony']);
@@ -937,7 +1085,7 @@ describe('W2 Pack 1 (4-A2): v30 FaithView & event projection isolation (no found
 });
 
 describe('W2 Pack 1: legacy v27–v29 isolation, offerings/phantoms invariance, and no new config/view fields', () => {
-  test('T1-7 & T4-6: v27, v28, v29 keep legacy fog SpreadFaith, full FaithView dicts, and public CityConverted/CityPurified projection unchanged', () => {
+  test('T1-7 & T4-6: v27, v28, v29 keep legacy viewSpreadTargetStatus (alive & eliminated), fog SpreadFaith, full FaithView dicts, and public CityConverted/CityPurified unchanged; v30 eliminated returns faith-unavailable', () => {
     for (const gv of [27, 28, 29] as const) {
       let state = createGame(makeSetup(gv, 3, 2027));
       const content = contentFor(state.setup);
@@ -951,9 +1099,50 @@ describe('W2 Pack 1: legacy v27–v29 isolation, offerings/phantoms invariance, 
 
       const hq0 = state.cities[state.players[0].headquartersCityId];
       const fogPos = findIsolatedFogTile(state, 0, hq0.position, 5, 8);
+      const outPos = findIsolatedFogTile(state, 0, hq0.position, 10, 14, [fogPos]);
       state.cities[950] = createCity(950, 1, fogPos, false);
+      state.cities[951] = createCity(951, 1, outPos, false);
+      state.cities[952] = { ...createCity(952, 1, fogPos, false), ownerId: null };
+      state.cities[953] = createCity(953, 2, fogPos, false);
+      state.players[2].eliminated = true;
 
-      // Legacy v27–v29: unseen city still allowed by validateFaithAction and viewSpreadTargetStatus!
+      // Legacy v27–v29 alive viewSpreadTargetStatus: unseen city in range is ok, out-of-range is spread-range, neutral/eliminated remembered owner is spread-unavailable, low points is faith-offering.
+      const aliveView0 = observe(state, 0, content);
+      expect(viewSpreadTargetStatus(aliveView0, { id: 950, ownerId: 1, position: fogPos })).toEqual({
+        ok: true, cost: 15, hostile: false, reason: null,
+      });
+      expect(viewSpreadTargetStatus(aliveView0, { id: 951, ownerId: 1, position: outPos })).toEqual({
+        ok: false, cost: 15, hostile: false, reason: 'spread-range',
+      });
+      expect(viewSpreadTargetStatus(aliveView0, { id: 952, ownerId: null, position: fogPos })).toEqual({
+        ok: false, cost: 15, hostile: false, reason: 'spread-unavailable',
+      });
+      expect(viewSpreadTargetStatus(aliveView0, { id: 953, ownerId: 2, position: fogPos })).toEqual({
+        ok: false, cost: 15, hostile: false, reason: 'spread-unavailable',
+      });
+      const lowState = clonePlain(state);
+      lowState.expansion!.civilization.players[0].offeringPoints = 10;
+      expect(viewSpreadTargetStatus(observe(lowState, 0, content), { id: 950, ownerId: 1, position: fogPos })).toEqual({
+        ok: false, cost: 15, hostile: false, reason: 'faith-offering',
+      });
+
+      // Legacy v27–v29 eliminated actor with faith: viewSpreadTargetStatus preserves exact 3b050cd legacy return (does NOT short-circuit to faith-unavailable!), while authority validateFaithAction remains faith-unavailable.
+      const elimNoCity = clonePlain(state);
+      elimNoCity.players[0].eliminated = true;
+      elimNoCity.cities[hq0.id].ownerId = 1;
+      expect(viewSpreadTargetStatus(observe(elimNoCity, 0, content), { id: 950, ownerId: 1, position: fogPos })).toEqual({
+        ok: false, cost: 15, hostile: false, reason: 'spread-range',
+      });
+      expect(validateFaithAction(elimNoCity, 0, { type: 'SpreadFaith', cityId: 950 }, content)).toBe('faith-unavailable');
+
+      const elimWithCity = clonePlain(state);
+      elimWithCity.players[0].eliminated = true;
+      expect(viewSpreadTargetStatus(observe(elimWithCity, 0, content), { id: 950, ownerId: 1, position: fogPos })).toEqual({
+        ok: true, cost: 15, hostile: false, reason: null,
+      });
+      expect(validateFaithAction(elimWithCity, 0, { type: 'SpreadFaith', cityId: 950 }, content)).toBe('faith-unavailable');
+
+      // Legacy v27–v29 authority SpreadFaith still allows unseen city.
       expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 950 }, content)).toBeNull();
       const s1 = submit(state, 0, { type: 'SpreadFaith', cityId: 950 });
       expect(s1.ok).toBe(true);
@@ -969,6 +1158,18 @@ describe('W2 Pack 1: legacy v27–v29 isolation, offerings/phantoms invariance, 
       // Legacy projectEvents still projects CityConverted publicly to unseen seat 2.
       expect(projectEvents(s1.state, s2.state, s2.events, 2, content).some(e => e.payload.type === 'CityConverted' && e.payload.cityId === 950)).toBe(true);
     }
+
+    // v30 eliminated actor aligns viewSpreadTargetStatus with validateFaithAction ('faith-unavailable').
+    const { state: v30Base, fogPos: v30Pos } = createFoundedV30FourPlayer(['missionaries', 'shrineGold']);
+    const v30Content = contentFor(v30Base.setup);
+    v30Base.cities[950] = createCity(950, 1, v30Pos, false);
+    placeScoutNear(v30Base, 0, v30Pos, 9895);
+    v30Base.players[0].eliminated = true;
+    v30Base.cities[v30Base.players[0].headquartersCityId].ownerId = 1;
+    expect(viewSpreadTargetStatus(observe(v30Base, 0, v30Content), { id: 950, ownerId: 1, position: v30Pos })).toEqual({
+      ok: false, cost: 20, hostile: false, reason: 'faith-unavailable',
+    });
+    expect(validateFaithAction(v30Base, 0, { type: 'SpreadFaith', cityId: 950 }, v30Content)).toBe('faith-unavailable');
   });
 
   test('Offerings cap, actual gains (57->+3, 59->+1, 60->cap), phantom prices (30/45/60/75/90), config keys and FaithView keys remain unchanged', () => {
