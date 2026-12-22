@@ -19,6 +19,7 @@ import { bestAttackType, speciesAttackTypes } from '../../src/core/combat-math.t
 import { resolveAttack } from '../../src/core/combat.ts';
 import { compareDeficitDisband, resolveEconomy, viewProjectedNextGold } from '../../src/core/economy.ts';
 import { validateEconomyAction } from '../../src/core/economy-commands.ts';
+import { faithVictory } from '../../src/core/faith-legends.ts';
 import { createGame } from '../../src/core/game.ts';
 import { GOLD_SINK_REASONS, goldSinkQuote, viewGoldSinkQuote } from '../../src/core/gold-sinks.ts';
 import { hexDistance, hexToIndex, neighbors } from '../../src/core/hex.ts';
@@ -628,90 +629,124 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     expect(viewGoldSinkQuote(observe(state29, 0, content), { type: 'RushProduction', cityId: city29.id }, content).ok).toBe(true);
   });
 
-  test('C1 pve-science map (seed 2027, 24x16) v30 AI run has zero escapable rampager civilian knockdowns through round 40 and positive rampager startles by round 60', () => {
-    const setup: GameSetup = {
-      seed: 2027,
-      width: 24,
-      height: 16,
-      roundLimit: 100,
-      expansionVersion: 1,
-      eraProgression: 'simple-v1',
-      gameplayVersion: 30,
-      players: [
-        { id: 0, controller: 'ai', personality: 'expansion' },
-        { id: 1, controller: 'ai', personality: 'aggressive' },
-        { id: 2, controller: 'ai', personality: 'conservative' },
-      ],
-    };
-    const content = contentFor(setup);
-    const query = { ...RULE_QUERIES, content };
-    const memory: RejectedCitySite[] = [];
-    let state = createGame(setup, content);
-    let completedRound40 = false;
-    let rampagerBattlesThrough40 = 0;
-    let improperKillsThrough40 = 0;
-    let totalStartledThrough60 = 0;
-    let rampagerStartledThrough60 = 0;
-    let wildStartledThrough60 = 0;
-    let improperKillsThrough60 = 0;
+  test('C1 pve-science map (seed 2027, 24x16) v30 AI: original rotation reaches legal faith victory at round 35 with 0 improper kills and positive rampager startles; independent same-map control completes round 40 and round 60', () => {
+    const runRampagerTrajectory = (personalities: readonly ['expansion' | 'aggressive' | 'conservative', 'expansion' | 'aggressive' | 'conservative', 'expansion' | 'aggressive' | 'conservative']) => {
+      const setup: GameSetup = {
+        seed: 2027,
+        width: 24,
+        height: 16,
+        roundLimit: 100,
+        expansionVersion: 1,
+        eraProgression: 'simple-v1',
+        gameplayVersion: 30,
+        players: personalities.map((personality, id) => ({ id, controller: 'ai' as const, personality })),
+      };
+      const content = contentFor(setup);
+      const query = { ...RULE_QUERIES, content };
+      const memory: RejectedCitySite[] = [];
+      let state = createGame(setup, content);
+      let completedRound40 = false;
+      let rampagerBattlesThrough40 = 0;
+      let improperKillsThrough40 = 0;
+      let totalStartledThrough60 = 0;
+      let rampagerStartledThrough60 = 0;
+      let wildStartledThrough60 = 0;
+      let improperKillsThrough60 = 0;
+      let gameEndedEvent: { kind: string; winners: number[] } | null = null;
 
-    const recordStep = (before: GameState, after: GameState, events: ReturnType<typeof step> extends infer R ? R extends { ok: true; events: infer E } ? E : never : never) => {
-      const rampagers = new Set([
-        ...(before.expansion?.world.rampagingUnitIds ?? []),
-        ...(after.expansion?.world.rampagingUnitIds ?? []),
-      ]);
-      const inFirst40 = before.round <= 40;
-      for (const ev of events) {
-        if (ev.payload.type === 'CivilianFled') {
-          totalStartledThrough60++;
-          if (rampagers.has(ev.payload.wildId)) rampagerStartledThrough60++;
-          else wildStartledThrough60++;
-        }
-        if (ev.payload.type === 'BattleResolved' && rampagers.has(ev.payload.attackerId)) {
-          if (inFirst40) rampagerBattlesThrough40++;
-          for (const kd of ev.payload.knockdowns ?? []) {
-            if (kd.target.kind === 'logistics') {
-              const attacker = before.units[ev.payload.attackerId] ?? after.units[ev.payload.attackerId];
-              const victim = before.units[kd.target.id];
-              const escorted = victim && isMapUnit(victim) ? stateProtectedCivilian(before, victim, content) : false;
-              const escape = attacker && victim && isMapUnit(attacker) && isMapUnit(victim) ? fleeTile(before, attacker, victim, content) : null;
-              if (escorted || escape !== null) {
-                improperKillsThrough60++;
-                if (inFirst40) improperKillsThrough40++;
+      const recordStep = (before: GameState, after: GameState, events: ReturnType<typeof step> extends infer R ? R extends { ok: true; events: infer E } ? E : never : never) => {
+        const rampagers = new Set([
+          ...(before.expansion?.world.rampagingUnitIds ?? []),
+          ...(after.expansion?.world.rampagingUnitIds ?? []),
+        ]);
+        const inFirst40 = before.round <= 40;
+        for (const ev of events) {
+          if (ev.payload.type === 'GameEnded') {
+            gameEndedEvent = { kind: ev.payload.outcome.kind, winners: [...ev.payload.outcome.winners] };
+          }
+          if (ev.payload.type === 'CivilianFled') {
+            totalStartledThrough60++;
+            if (rampagers.has(ev.payload.wildId)) rampagerStartledThrough60++;
+            else wildStartledThrough60++;
+          }
+          if (ev.payload.type === 'BattleResolved' && rampagers.has(ev.payload.attackerId)) {
+            if (inFirst40) rampagerBattlesThrough40++;
+            for (const kd of ev.payload.knockdowns ?? []) {
+              if (kd.target.kind === 'logistics') {
+                const attacker = before.units[ev.payload.attackerId] ?? after.units[ev.payload.attackerId];
+                const victim = before.units[kd.target.id];
+                const escorted = victim && isMapUnit(victim) ? stateProtectedCivilian(before, victim, content) : false;
+                const escape = attacker && victim && isMapUnit(attacker) && isMapUnit(victim) ? fleeTile(before, attacker, victim, content) : null;
+                if (escorted || escape !== null) {
+                  improperKillsThrough60++;
+                  if (inFirst40) improperKillsThrough40++;
+                }
               }
             }
           }
         }
+        if (after.round > 40) completedRound40 = true;
+      };
+
+      while (!state.outcome && state.round <= 60 && state.commandSeq < 50_000) {
+        const before = state;
+        const view = observe(before, before.activePlayerId, content);
+        const command = planNext(view, query, memory);
+        const res = step(before, command, content);
+        if (res.ok) {
+          recordStep(before, res.state, res.events);
+          state = res.state;
+        } else {
+          rememberCityRejection(memory, view, command, res.reason);
+          const ended = step(before, { actorId: view.playerId, expectedSeq: view.commandSeq, action: { type: 'EndTurn' } }, content);
+          if (!ended.ok) break;
+          recordStep(before, ended.state, ended.events);
+          state = ended.state;
+        }
       }
-      if (after.round > 40) completedRound40 = true;
+      return {
+        state,
+        content,
+        completedRound40,
+        rampagerBattlesThrough40,
+        improperKillsThrough40,
+        totalStartledThrough60,
+        rampagerStartledThrough60,
+        wildStartledThrough60,
+        improperKillsThrough60,
+        gameEndedEvent,
+      };
     };
 
-    while (!state.outcome && state.round <= 60 && state.commandSeq < 50_000) {
-      const before = state;
-      const view = observe(before, before.activePlayerId, content);
-      const command = planNext(view, query, memory);
-      const res = step(before, command, content);
-      if (res.ok) {
-        recordStep(before, res.state, res.events);
-        state = res.state;
-      } else {
-        rememberCityRejection(memory, view, command, res.reason);
-        const ended = step(before, { actorId: view.playerId, expectedSeq: view.commandSeq, action: { type: 'EndTurn' } }, content);
-        if (!ended.ok) break;
-        recordStep(before, ended.state, ended.events);
-        state = ended.state;
-      }
-    }
-    // Stage 1 (module-plan.md §2.4 C1 checkpoint): actually completed round 40 with active rampager combat and 0 improper civilian kills.
-    expect(completedRound40).toBe(true);
-    expect(rampagerBattlesThrough40).toBeGreaterThan(0);
-    expect(improperKillsThrough40).toBe(0);
-    // Stage 2 (same trajectory continued through round 60): non-vacuous rampager-sourced CivilianFled > 0 and cumulative improper kills still 0.
-    expect(state.round).toBeGreaterThan(60);
-    expect(rampagerStartledThrough60 + wildStartledThrough60).toBe(totalStartledThrough60);
-    expect(rampagerStartledThrough60).toBeGreaterThan(0);
-    expect(improperKillsThrough60).toBe(0);
-  }, 60_000);
+    // 1. Original natural trajectory (seed 2027, 24x16, expansion/aggressive/conservative):
+    //    With W5 Batch 1 AI (including A1xA5 rework), seat 0 legitimately reaches a Faith victory at round 35 (never misreported as >40/>60),
+    //    already accumulating active rampager combat, non-vacuous rampager startles, and 0 improper civilian kills.
+    const natural = runRampagerTrajectory(['expansion', 'aggressive', 'conservative']);
+    expect(natural.state.commandSeq).toBeLessThan(50_000);
+    expect(natural.state.round).toBe(35);
+    expect(natural.state.outcome?.kind).toBe('faith');
+    expect(natural.state.outcome?.winners).toEqual([0]);
+    expect(natural.gameEndedEvent).toEqual({ kind: 'faith', winners: [0] });
+    expect(faithVictory(natural.state, 0, natural.content).won).toBe(true);
+    expect(natural.rampagerBattlesThrough40).toBeGreaterThan(0);
+    expect(natural.improperKillsThrough40).toBe(0);
+    expect(natural.rampagerStartledThrough60 + natural.wildStartledThrough60).toBe(natural.totalStartledThrough60);
+    expect(natural.rampagerStartledThrough60).toBeGreaterThan(0);
+    expect(natural.improperKillsThrough60).toBe(0);
+
+    // 2. Independent same-map, same-version pure-AI control (seed 2027, 24x16, conservative/conservative/expansion):
+    //    Actually completes round 40 (module-plan.md §2.4 C1 checkpoint) AND runs past round 60 with active rampager
+    //    combat, non-vacuous rampager-sourced CivilianFled > 0, 0 improper civilian kills, and bounded commandSeq.
+    const control = runRampagerTrajectory(['conservative', 'conservative', 'expansion']);
+    expect(control.state.commandSeq).toBeLessThan(50_000);
+    expect(control.completedRound40).toBe(true);
+    expect(control.rampagerBattlesThrough40).toBeGreaterThan(0);
+    expect(control.improperKillsThrough40).toBe(0);
+    expect(control.state.round).toBeGreaterThan(60);
+    expect(control.rampagerStartledThrough60 + control.wildStartledThrough60).toBe(control.totalStartledThrough60);
+    expect(control.rampagerStartledThrough60).toBeGreaterThan(0);
+    expect(control.improperKillsThrough60).toBe(0);
+  }, 90_000);
 
   test('E1 round-end boundary (legal EndTurn + save/replay): trade gold recovering to 0 or > 0 clears deficitRounds so next deficit keeps grace buffer and sustained deficit disbands max 1', () => {
     for (const mode of ['zero', 'positive'] as const) {
