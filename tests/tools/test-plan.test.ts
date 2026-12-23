@@ -279,3 +279,30 @@ describe('CLI and smoke runner', () => {
     expect(() => parseSmokeArgs(['--cases', '48'], 64)).toThrow();
   });
 });
+
+test('optional simulation advice escalates by impact without scheduling any balance jobs', () => {
+  for (const file of ['src/ui-icons.css', 'src/browser/render/scene.ts', 'docs/tech/testing.md']) {
+    expect(plan([file]).balance).toMatchObject({ level: 'none', actions: [], command: null });
+  }
+  const local = plan(['src/core/rivals.ts']);
+  expect(local.balance).toMatchObject({ level: 'local', domains: ['rivals'] });
+  expect(local.balance.actions.join(' ')).toMatch(/rivals\.test.*--cases.*defects.*signed matrix/);
+  for (const p of [plan(['src/core/rivals.ts'], { merge: true }), plan(['src/core/step.ts']),
+    plan(['src/core/rivals.ts', 'src/ai/war-plan.ts']), plan(['src/core/rivals.ts'], { release: true })]) {
+    expect(p.balance.level).toBe('specialist');
+    expect(planSteps(p).flatMap(step => step.args).filter(a => /^tools\/balance-/.test(a))).toEqual([]);
+  }
+});
+
+test('manual advice requires an explicit version and separates exclusive calls from fixed adapters', () => {
+  for (const file of ['src/core/v28-stances.ts', 'src/core/faith-legends.ts', 'src/core/rivals.ts', 'src/core/combat-math.ts', 'src/ai/war-plan.ts']) {
+    const { balance } = plan([file]);
+    const sample = balance.actions.find(action => action.includes('tools/balance-batch.ts'))!;
+    expect(sample).toMatch(/--batch 2 .*sample-v\$GAMEPLAY/);
+    for (const command of [sample, balance.command].filter((value): value is string => value !== null)) {
+      expect(command).toMatch(/^flock --no-fork .* --gameplay "\$\{GAMEPLAY:\?.*\}" .*--workers 1/);
+      expect(command).not.toMatch(/--gameplay \d|--workers 2|--batch 3/);
+    }
+    expect(balance.actions.join(' ')).toMatch(/--resume yes.*reviewed fixed adapter.*one CPU.*No outer flock.*exclusive/);
+  }
+});

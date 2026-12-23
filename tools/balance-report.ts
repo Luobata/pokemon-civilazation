@@ -5,7 +5,8 @@
  *
  * `--baseline` = the previous version, `--anchor` = a frozen reference; each adds a delta column with a 95% interval.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { verifiedRows } from './balance-integrity.ts';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { COMBAT_ROLES } from './telemetry.ts';
@@ -18,11 +19,9 @@ import { GAME_CONTENT as REGIONAL_CONTENT } from '../src/content/units.ts';
 import { dexMaxGeneration, evolutionLines } from '../src/content/regional-dex.ts';
 
 export type BalanceData = { directory: string; manifest: BalanceManifest; games: GameMetrics[]; curves: CurveRow[] };
-const readJsonl = <T>(file: string): T[] => readFileSync(file, 'utf8').split('\n').filter(line => line.trim()).map(line => JSON.parse(line) as T);
 export function loadBalance(directory: string, withCurves = true): BalanceData {
-  const root = resolve(directory);
-  return { directory: root, manifest: JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8')) as BalanceManifest,
-    games: readJsonl<GameMetrics>(resolve(root, 'metrics.jsonl')), curves: withCurves ? readJsonl<CurveRow>(resolve(root, 'curves.jsonl')) : [] };
+  const data = verifiedRows(resolve(directory));
+  return withCurves ? data : { ...data, curves: [] };
 }
 
 const OUTCOME_NAMES: Record<OutcomeKind, string> = { conquest: '征服', score: '积分（打满轮数）', pokedex: '图鉴', contest: '华丽大赛', faith: '信仰', championship: '冠军赛', origin: '起源', playerDefeat: '玩家失败' };

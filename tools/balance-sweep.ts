@@ -15,7 +15,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contentFor } from '../src/content/units.ts';
 import type { JsonValue } from '../src/core/snapshot.ts';
-import { balanceCases, finalizeRun, formatSeeds, parseWorkers, prepareRun, resolveConfig, runJobs, splitFlags } from './balance-run.ts';
+import { balanceCases, finalizeRun, formatSeeds, parseWorkers, prepareRun, resolveConfig, runJobs, runWorkerCli, splitFlags } from './balance-run.ts';
 import type { BalanceConfig, BalanceJob, BalanceManifest } from './balance-run.ts';
 import { acceptance, delta, estimate, measure } from './balance-metrics.ts';
 import { formatDelta, formatValue, loadBalance } from './balance-report.ts';
@@ -142,7 +142,7 @@ ${cells.map(cell => `- ${cell.name}：\`${cell.data.directory}\``).join('\n')}
 `;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+async function sweepMain(signal: AbortSignal) {
   const args = parseSweepArgs(process.argv.slice(2)), root = resolve(args.out);
   if (existsSync(root)) throw new Error(`${root} already exists; use a new --out directory`);
   const cells = sweepCells(args.config, args.params, args.occlusions);
@@ -153,7 +153,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       patch: cell.patch ? { file: null, value: cell.patch } : null }) }));
   const jobs: BalanceJob[] = prepared.flatMap(item => item.jobs);
   console.log(`${cells.length} cells × ${prepared[0].jobs.length} games = ${jobs.length} games on ${args.workers} workers`);
-  const timings = await runJobs(jobs, args.workers, (done, total, job, status) => { if (done % 10 === 0 || done === total || status !== 'completed') console.log(`${done}/${total} ${job.file} ${status}`); });
+  const timings = await runJobs(jobs, args.workers, (done, total, job, status) => { if (done % 10 === 0 || done === total || status !== 'completed') console.log(`${done}/${total} ${job.file} ${status}`); }, signal);
   let offset = 0;
   const manifests: BalanceManifest[] = prepared.map(item => {
     const slice = timings.slice(offset, offset + item.jobs.length);
@@ -170,3 +170,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log(resolve(root, 'response.md'));
   if (manifests.some(manifest => Object.keys(manifest.statuses ?? {}).some(status => status !== 'completed'))) process.exitCode = 1;
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await runWorkerCli(sweepMain);

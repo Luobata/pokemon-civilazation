@@ -215,7 +215,7 @@ export type Plan = {
   prod: { run: boolean; why: string };
   smoke: { run: boolean; tier: 'quick' | 'merge'; cases: number[]; versions: number[]; supported: number[]; ruleFiles: string[]; why: string; proven: boolean;
     byVersion: Record<number, string>; baseCached: number[]; merge: SmokeSelection; mergeSeconds: number };
-  balance: { recommend: boolean; params: string[]; command: string | null; why: string };
+  balance: ReturnType<typeof extraSimulations>;
   notes: string[];
   estimate: { selectedSeconds: number; fullSeconds: number };
 };
@@ -228,6 +228,45 @@ export function loadContext(root = REPO_ROOT): Context {
 }
 
 const filesMatching = (graph: Graph, glob: string): string[] => [...graph.files].filter(file => globToRegExp(glob).test(file)).sort();
+
+/** Advice only. Deliberately separate from planSteps, including at merge and release. */
+export function extraSimulations(files: string[], integration: boolean) {
+  const params = [...new Set(BALANCE_KNOBS.filter(rule => files.some(file => matches(file, rule.files))).flatMap(rule => rule.params))];
+  const domains = [
+    { name: 'rivals', paths: ['**/*rival*', '**/world24*'], test: 'tests/core/rivals.test.ts' },
+    { name: 'combat', paths: ['**/*combat*', '**/*battle*', '**/strength*'], test: 'tests/core/combat.test.ts' },
+    { name: 'economy', paths: ['**/*economy*', '**/city*', '**/balance*'], test: 'tests/core/economy.test.ts' },
+    { name: 'AI', paths: ['src/ai/**'], test: 'tests/ai/rejection.test.ts' },
+    { name: 'victory', paths: ['**/victory*'], test: 'tests/core/victory.test.ts' },
+    { name: 'map', paths: ['**/map*', '**/terrain*', '**/vision*'], test: 'tests/core/map.test.ts' },
+    { name: 'roster', paths: ['**/*dex*', '**/*roster*', '**/species*', '**/units*'], test: 'tests/core/regional-dex.test.ts' },
+  ].filter(domain => files.some(file => matches(file, domain.paths)));
+  const shared = files.some(file => matches(file, ['src/core/step.ts', 'src/core/game.ts', 'src/core/rng.ts', 'src/core/model.ts',
+    'src/core/snapshot.ts', 'src/core/combat*.ts', 'src/core/victory*.ts', 'src/core/economy*.ts', 'src/content/balance.ts',
+    'src/content/eras.ts', 'src/ai/plan.ts', 'src/ai/thresholds.ts']));
+  const level = !files.length ? 'none' : integration || shared || domains.length > 1 ? 'specialist' : 'local';
+  const tests = [...new Set([...domains.map(d => d.test), 'tests/core/snapshot.test.ts', 'tests/core/battle-replay.test.ts', 'tests/core/eliminated-diplomacy.test.ts'])];
+  const legacy = 'flock --no-fork /tmp/poketactics-review-20261220.lock';
+  const version = '--gameplay "${GAMEPLAY:?choose an approved gameplay version}"';
+  const sample = `${legacy} node tools/balance-batch.ts --preset sweep ${version} --size 24x16 --rounds 100 --seeds 31-32`
+    + ' --cases s31-expansion-r0,s31-aggressive-r4,s32-conservative-r8 --workers 1 --batch 2 --out "${OUT:?set an external directory}/sample-v$GAMEPLAY"';
+  const actions = files.length ? [
+    'Reproduce the changed boundary and its opposite first. Keep old gameplay, saves and replay checks.',
+    `npx vitest run --maxWorkers=1 ${tests.join(' ')}`,
+    'Choose GAMEPLAY explicitly per affected version (27/28/29/30), use a separate output for each. Never mix the default 29 with opt-in 30.',
+    'Choose ONE path. Legacy standalone: exclusive flock per batch. After exit 2 check remaining and first error, then resubmit separately with --resume yes.',
+    sample,
+    'Factory simulation: reviewed fixed adapter only, one CPU, --workers 1, --batch 1 or 2. No outer flock or nesting. Direct argv stays exclusive.',
+    'Whole runs, parameter sweeps and leader-balance stay exclusive. Record external wait, per-batch elapsedMs and idle gaps separately.',
+    ...(level === 'specialist' ? [`Check paired outcomes and affected metrics for ${domains.map(d => d.name).join(', ') || list(files)} across the approved versions and modes.`] : []),
+    'Exceptions, defects, unexpected differences or borderline metrics: keep first failure, diagnose, then widen seeds and rotations on both sides.',
+    'For intended balance changes run the relevant sweep. Preserve every signed matrix and release gate. See docs/tech/testing.md.',
+  ] : [];
+  const concrete = params.find(param => !/[<…]/.test(param));
+  return { level, recommend: files.length > 0, params, actions, domains: domains.map(d => d.name),
+    why: files.length ? `affected rules/AI: ${list(files)}` : 'no extra large-map games',
+    command: concrete ? `${legacy} node tools/balance-sweep.ts --param ${concrete} ${version} --workers 1 --out "\${OUT:?set an external directory}/sweep-v$GAMEPLAY"   # only for intended tuning, 54 games PER cell` : null };
+}
 
 export function planFor(context: Context, source: ChangeSource, options: PlanOptions = {}): Plan {
   const { graph, supported } = context;
@@ -349,12 +388,8 @@ export function planFor(context: Context, source: ChangeSource, options: PlanOpt
   }
 
   // Balance (never automatic).
-  const knobs = [...new Set(BALANCE_KNOBS.filter(rule => balanceFiles.some(file => matches(file, rule.files))).flatMap(rule => rule.params))];
-  const balance: Plan['balance'] = balanceFiles.length
-    ? { recommend: true, params: knobs, why: `rule/AI files in the balance-run closure changed: ${list(balanceFiles)}`,
-      command: `node tools/balance-sweep.ts ${(knobs.length ? knobs.slice(0, 2) : ['<patch.path>=v1,v2']).map(param => `--param ${param}`).join(' ')} --out /tmp/balance/sweep-<name>   # preset sweep: 54 games` }
-    : { recommend: false, params: [], command: null, why: 'no rule or AI file changed' };
-  if (release) notes.push('release: run the 216-game balance gate by hand — node tools/balance-run.ts --preset gate --out /tmp/balance/gate-<sha>, then node tools/balance-report.ts /tmp/balance/gate-<sha> --anchor <previous gate> --out docs/design/balance/gate-<version>.md');
+  const balance = extraSimulations([...new Set([...balanceFiles, ...files.filter(file => matches(file, RULES))])], mergeTier);
+  if (release) notes.push('release: run the 216-game balance gate by hand — node tools/balance-run.ts --preset gate --gameplay "${GAMEPLAY:?choose approved release version}" --out /tmp/balance/gate-<sha>, then node tools/balance-report.ts /tmp/balance/gate-<sha> --anchor <previous gate> --out docs/design/balance/gate-<version>.md');
   if (unknown.length) notes.push(`unknown paths (${list(unknown)}): wider tier — every vitest file, tsc, eslint, vite build and the always-run browser specs`);
   if (!full && docs.length === files.length && files.length) notes.push('docs only: no checks (no markdown linter is configured)');
 
@@ -450,6 +485,8 @@ export function formatPlan(plan: Plan): string {
     out.push(`              before merging: npm run ${plan.full.on ? 'check:full' : 'check:merge'} — gameplay ${ranges(smoke.merge.versions)} × ${SMOKE_CASES} cases, ~${formatDuration(smoke.mergeSeconds)} of smoke`);
   }
   out.push(`balance     ${plan.balance.recommend ? 'recommended (not run): ' : 'not needed: '}${plan.balance.why}`);
+  if (plan.balance.recommend) out.push(`              ${plan.balance.level} · manual only · set OUT to a fresh external directory · never nest locks`);
+  for (const action of plan.balance.actions) out.push(`              ${action}`);
   if (plan.balance.command) out.push(`              ${plan.balance.command}`);
   for (const note of plan.notes) out.push(`note        ${note}`);
   out.push(`estimate    ~${formatDuration(plan.estimate.selectedSeconds)} vs ~${formatDuration(plan.estimate.fullSeconds)} for the full gate`);

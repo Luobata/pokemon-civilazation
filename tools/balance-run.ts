@@ -452,43 +452,74 @@ export function playJob(job: BalanceJob): { status: LeaderGameResult['status'] }
 
 type WorkerReply = { type: 'done'; index: number; status: LeaderGameResult['status']; ms: number } | { type: 'error'; index: number; error: string };
 const SCRIPT = fileURLToPath(import.meta.url);
-/** Runs jobs on `workers` child processes (each job writes its own file); resolves with per-job status and milliseconds. */
-export function runJobs(jobs: readonly BalanceJob[], workers: number, onDone?: (done: number, total: number, job: BalanceJob, status: string) => void)
-  : Promise<{ status: LeaderGameResult['status']; ms: number }[]> {
+/** The caller may release its output lock only after every started child has closed. */
+export function runJobs(jobs: readonly BalanceJob[], workers: number, onDone?: (done: number, total: number, job: BalanceJob, status: string, ms: number) => void,
+  signal?: AbortSignal): Promise<{ status: LeaderGameResult['status']; ms: number }[]> {
   const results: { status: LeaderGameResult['status']; ms: number }[] = new Array(jobs.length);
+  if (signal?.aborted) return Promise.reject(signal.reason);
   if (jobs.length === 0) return Promise.resolve(results);
   return new Promise((resolvePromise, reject) => {
-    let next = 0, done = 0, failed = false;
-    const children: ChildProcess[] = [];
-    const dispatch = (child: ChildProcess) => {
-      if (next >= jobs.length) return; // idle until every job is done
-      const index = next++;
-      child.send({ type: 'job', index, job: jobs[index] });
+    let next = 0, done = 0, stopping = false;
+    let failure: Error | undefined, timer: NodeJS.Timeout | undefined;
+    const live = new Set<ChildProcess>();
+    const finish = () => {
+      if (live.size) return;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      if (failure) reject(failure);
+      else resolvePromise(results);
     };
     const fail = (error: Error) => {
-      if (failed) return;
-      failed = true;
-      for (const child of children) child.kill();
-      reject(error);
+      if (failure) return;
+      failure = error;
+      stopping = true;
+      clearTimeout(timer);
+      // A successful kill() only means the signal was sent. Keep waiting for close after escalation.
+      for (const child of live) child.kill('SIGTERM');
+      timer = setTimeout(() => {
+        for (const child of live) child.kill('SIGKILL');
+      }, 250);
+      finish();
     };
-    for (let count = 0; count < Math.min(workers, jobs.length); count++) {
-      const child = fork(SCRIPT, ['--worker'], { execArgv: ['--disable-warning=ExperimentalWarning'], stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-      children.push(child);
-      child.on('message', (message: WorkerReply) => {
-        if (message.type === 'error') { fail(new Error(`${jobs[message.index].case.id}: ${message.error}`)); return; }
-        results[message.index] = { status: message.status, ms: message.ms };
-        done++;
-        onDone?.(done, jobs.length, jobs[message.index], message.status);
-        if (done === jobs.length) {
-          for (const worker of children) if (worker.connected) worker.send({ type: 'exit' });
-          resolvePromise(results);
-        } else dispatch(child);
-      });
-      // Workers only leave after the final `exit` message, so any earlier exit (even code 0) loses a job.
-      child.on('exit', (code, signal) => { if (!failed && done < jobs.length) fail(new Error(`worker exited early (code ${code}, signal ${signal})`)); });
-      child.on('error', fail);
-      dispatch(child);
-    }
+    const abort = () => fail(signal!.reason);
+    const send = (child: ChildProcess, message: object) => {
+      try { child.send(message, error => { if (error) fail(error); }); }
+      catch (error) { fail(error as Error); }
+    };
+    const dispatch = (child: ChildProcess) => {
+      if (stopping || next >= jobs.length) return;
+      const index = next++;
+      send(child, { type: 'job', index, job: jobs[index] });
+    };
+    signal?.addEventListener('abort', abort);
+    const receive = (child: ChildProcess, message: WorkerReply) => {
+      if (stopping) return;
+      if (message.type === 'error') { fail(new Error(`${jobs[message.index].case.id}: ${message.error}`)); return; }
+      results[message.index] = { status: message.status, ms: message.ms };
+      done++;
+      try { onDone?.(done, jobs.length, jobs[message.index], message.status, message.ms); }
+      catch (error) { fail(error as Error); return; }
+      if (stopping) return;
+      if (done < jobs.length) { dispatch(child); return; }
+      stopping = true;
+      if (signal) timer = setTimeout(() => fail(new Error('worker shutdown timed out')), 1000);
+      for (const worker of live) if (worker.connected && !failure) send(worker, { type: 'exit' });
+    };
+    try {
+      for (let count = 0; !stopping && count < Math.min(workers, jobs.length); count++) {
+        const child = fork(SCRIPT, ['--worker'], { execArgv: ['--disable-warning=ExperimentalWarning'], stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+        live.add(child);
+        child.on('error', fail);
+        child.once('close', (code, cause) => {
+          live.delete(child);
+          // close follows exit, or a failed spawn (which may never emit exit).
+          if (!failure && (!stopping || code !== 0)) fail(new Error(`worker exited ${stopping ? 'during shutdown' : 'early'} (code ${code}, signal ${cause})`));
+          else finish();
+        });
+        child.on('message', (message: WorkerReply) => receive(child, message));
+        dispatch(child);
+      }
+    } catch (error) { fail(error as Error); }
   });
 }
 function workerMain(): void {
@@ -506,6 +537,7 @@ function workerMain(): void {
 
 export type BalanceManifest = {
   schemaVersion: 1;
+  checkpoint?: { fingerprint: string; selection: string[] | null };
   tool: 'tools/balance-run.ts';
   command: string[];
   gitHead: string | null;
@@ -533,18 +565,18 @@ function git(args: string[]): string | null {
     return null;
   }
 }
-/** Creates `out` (refusing an existing path), writes the starting manifest and returns the jobs for it. */
-export function prepareRun(out: string, input: { preset: string; config: BalanceConfig; workers: number; command: string[];
-  patch?: { file: string | null; value: Record<string, JsonValue> } | null }): { manifest: BalanceManifest; jobs: BalanceJob[] } {
+export type RunInput = { preset: string; config: BalanceConfig; workers: number; command: string[];
+  patch?: { file: string | null; value: Record<string, JsonValue> } | null };
+
+/** Resolve the same schedule and patch without touching an existing run. */
+export function describeRun(out: string, input: RunInput, selection?: string[]): { manifest: BalanceManifest; jobs: BalanceJob[] } {
   const directory = resolve(out);
-  if (existsSync(directory)) throw new Error(`${directory} already exists; use a new --out directory`);
-  const cases = balanceCases(input.config);
+  const all = balanceCases(input.config);
+  const cases = selection ? all.filter(item => selection.includes(item.id)) : all;
+  if (!cases.length || (selection && cases.length !== selection.length)) throw new Error('empty, duplicate or unknown case selection');
   const stock = contentFor(cases[0].setup);
   // Validate before creating anything.
   const parsed = input.patch ? parsePatch(input.patch.value, stock) : null;
-  mkdirSync(dirname(directory), { recursive: true });
-  mkdirSync(directory);
-  mkdirSync(resolve(directory, 'games'));
   const head = git(['rev-parse', 'HEAD']), status = git(['status', '--porcelain', '--untracked-files=no']);
   const manifest: BalanceManifest = {
     schemaVersion: 1, tool: 'tools/balance-run.ts', command: input.command, gitHead: head, gitDirty: status === null ? null : status.length > 0,
@@ -554,9 +586,19 @@ export function prepareRun(out: string, input: { preset: string; config: Balance
     scheduleSha256: createHash('sha256').update(canonicalSerialize(JSON.parse(JSON.stringify(cases)) as JsonValue)).digest('hex'),
     workers: input.workers, started: new Date().toISOString(), finished: null, wallSeconds: null, cpuSeconds: null, statuses: null, gameMs: null,
   };
-  writeFileSync(resolve(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   const patch = parsed ? parsed.patch : null;
   return { manifest, jobs: cases.map(item => ({ case: item, patch, file: resolve(directory, 'games', `${item.id}.json`) })) };
+}
+/** Creates `out` only after validation, refusing an existing path. */
+export function prepareRun(out: string, input: RunInput): ReturnType<typeof describeRun> {
+  const directory = resolve(out);
+  if (existsSync(directory)) throw new Error(`${directory} already exists; use a new --out directory`);
+  const run = describeRun(out, input);
+  mkdirSync(dirname(directory), { recursive: true });
+  mkdirSync(directory);
+  mkdirSync(resolve(directory, 'games'));
+  writeFileSync(resolve(directory, 'manifest.json'), JSON.stringify(run.manifest, null, 2) + '\n');
+  return run;
 }
 export function readGameRecord(file: string): BalanceGameRecord {
   return JSON.parse(readFileSync(file, 'utf8')) as BalanceGameRecord;
@@ -579,22 +621,44 @@ export function finalizeRun(out: string, manifest: BalanceManifest, jobs: readon
   writeFileSync(resolve(directory, 'manifest.json'), JSON.stringify(finished, null, 2) + '\n');
   return finished;
 }
+/** Only the CLI owns process signals. Keep the outer lock until runJobs has reaped every worker. */
+export async function runWorkerCli(main: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  const controller = new AbortController();
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  let interrupted: NodeJS.Signals | undefined;
+  const interrupt = (signal: NodeJS.Signals) => {
+    if (interrupted) return;
+    interrupted = signal;
+    controller.abort(new Error(`balance interrupted by ${signal}`));
+  };
+  for (const name of signals) process.on(name, interrupt);
+  try {
+    await main(controller.signal);
+  } catch (error) {
+    // A later signal during failure cleanup must not hide the original worker error.
+    if (!interrupted || error !== controller.signal.reason) throw error;
+  } finally {
+    for (const name of signals) process.off(name, interrupt);
+  }
+  if (interrupted) process.kill(process.pid, interrupted);
+}
+
 export async function runBalance(input: { out: string; preset: string; config: BalanceConfig; workers: number; command?: string[];
-  patch?: { file: string | null; value: Record<string, JsonValue> } | null; log?: (line: string) => void }): Promise<BalanceManifest> {
+  patch?: { file: string | null; value: Record<string, JsonValue> } | null; log?: (line: string) => void }, signal?: AbortSignal): Promise<BalanceManifest> {
   const started = Date.now();
   const { manifest, jobs } = prepareRun(input.out, { ...input, command: input.command ?? [] });
-  const timings = await runJobs(jobs, input.workers, (done, total, job, status) => input.log?.(`${done}/${total} ${job.case.id} ${status}`));
+  const timings = await runJobs(jobs, input.workers, (done, total, job, status) => input.log?.(`${done}/${total} ${job.case.id} ${status}`), signal);
   return finalizeRun(input.out, manifest, jobs, timings, Date.now() - started);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === '--worker') workerMain();
-  else {
+  else await runWorkerCli(async signal => {
     const flags = parseBalanceArgs(process.argv.slice(2));
     const patch = flags.patch ? { file: resolve(flags.patch), value: JSON.parse(readFileSync(flags.patch, 'utf8')) as Record<string, JsonValue> } : null;
     const manifest = await runBalance({ out: flags.out, preset: flags.preset, config: flags.config, workers: flags.workers, patch,
-      command: ['node', 'tools/balance-run.ts', ...process.argv.slice(2)], log: line => console.log(line) });
+      command: ['node', 'tools/balance-run.ts', ...process.argv.slice(2)], log: line => console.log(line) }, signal);
     console.log(JSON.stringify({ out: resolve(flags.out), games: manifest.games, statuses: manifest.statuses, wallSeconds: manifest.wallSeconds, cpuSeconds: manifest.cpuSeconds }));
     if (Object.keys(manifest.statuses ?? {}).some(status => status !== 'completed')) process.exitCode = 1;
-  }
+  });
 }
