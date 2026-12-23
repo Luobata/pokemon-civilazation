@@ -1354,18 +1354,36 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     state.cities[620].position = { ...pos8 };
     state.units[820] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 820, 0, { ...pos8 }, content);
     refreshKnowledge(state, content);
-    expect(planFaithVerified(observe(state, 0, content), { subcase: 'dist-8-allowed' })).toEqual({ type: 'SpreadFaith', cityId: 620 });
+    const vDist8 = observe(state, 0, content);
+    expect(vDist8.cities.some(c => c.id === 620)).toBe(true);
+    expect(viewSpreadTargetStatus(vDist8, { id: 620, ownerId: 1, position: pos8 }).ok).toBe(true);
+    expect(planFaithVerified(vDist8, { subcase: 'dist-8-allowed' })).toEqual({ type: 'SpreadFaith', cityId: 620 });
+    expect(planFaithActionWithTrace(vDist8).spreads[620]).toMatchObject({ eligible: true, selected: true });
+    expect(planNext(vDist8, queryFor(state)).action).toEqual({ type: 'SpreadFaith', cityId: 620 });
 
-    // Remembered-only city (in lastKnownCities, NOT currently visible): viewSpreadTargetStatus is ok, yet AI still does NOT spread!
+    // Remembered-only city (in lastKnownCities, NOT currently visible): v30 AI must scout/see before spreading,
+    // so both faith and top-level AI entry points + traces emit no spread action and city 620 never enters spread trace.
+    // Core's `viewSpreadTargetStatus` visibility rule is verified by core tests; keep `rememberedStatus` in audit legality.
     delete state.units[820];
     refreshKnowledge(state, content);
     const vis = visibleTiles(state, 0, content);
     expect(vis.has(hexToIndex(pos8, state.map)!)).toBe(false);
     const vFog = observe(state, 0, content);
     expect(vFog.cities.some(c => c.id === 620)).toBe(false);
+    expect(vFog.knowledge.lastKnownCities[620]).toMatchObject({ ownerId: 1, position: pos8, lastSeenRound: state.round });
     const rememberedStatus = viewSpreadTargetStatus(vFog, { id: 620, ownerId: 1, position: pos8 });
-    expect(rememberedStatus.ok).toBe(true);
     expect(planFaithVerified(vFog, { subcase: 'remembered-only-skipped', extraLegality: { rememberedStatus } })).toBeNull();
+    const rememberedFaithTrace = planFaithActionWithTrace(vFog);
+    expect(rememberedFaithTrace.action).toBeNull();
+    expect(rememberedFaithTrace.source).toBeNull();
+    expect(Object.hasOwn(rememberedFaithTrace.spreads, 620)).toBe(false);
+    const fogQuery = queryFor(state);
+    const rememberedPlan = planNext(vFog, fogQuery);
+    const rememberedPlanTraced = planNextWithTrace(vFog, fogQuery);
+    expect(rememberedPlanTraced.command).toEqual(rememberedPlan);
+    expect(rememberedPlan.action).toEqual({ type: 'EndTurn' });
+    expect(rememberedPlanTraced.trace.stages.faith).toBe('checked-none');
+    expect(rememberedPlanTraced.trace.cities[620]?.spread).toBeUndefined();
 
     // Explored-only city (not in lastKnownCities, not visible) -> also null
     delete state.knowledge[0].lastKnownCities[620];
