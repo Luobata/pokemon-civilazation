@@ -20,7 +20,7 @@ import {
   validateFaithAction,
 } from '../../src/core/faith-legends.ts';
 import { createGame } from '../../src/core/game.ts';
-import { hexDistance, hexToIndex, indexToHex } from '../../src/core/hex.ts';
+import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../src/core/hex.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 import { step } from '../../src/core/step.ts';
 import { eliminateCivilization } from '../../src/core/victory.ts';
@@ -86,7 +86,34 @@ function findTileAtDistance(state: GameState, origin: { q: number; r: number }, 
   throw new Error(`No tile found in [${minDist}, ${maxDist}]`);
 }
 
-function placeKnownEnemyCity(state: GameState, cityId: number, ownerId: number, position: { q: number; r: number }, markKnownFor?: number) {
+function placeScoutNear(state: GameState, ownerId: number, position: { q: number; r: number }, unitId: number) {
+  const spot = neighbors(position, state.map).find(pos => {
+    const idx = hexToIndex(pos, state.map);
+    return idx !== null && state.map.tiles[idx] !== 'ocean';
+  }) ?? position;
+  state.units[unitId] = {
+    id: unitId,
+    kind: 'pokemon',
+    speciesId: 'pikachu',
+    ownerId,
+    location: 'map',
+    position: { ...spot },
+    hp: 20,
+    xp: 0,
+    actionLeft: 1,
+    enraged: false,
+    wildHome: null,
+  };
+}
+
+function placeKnownEnemyCity(
+  state: GameState,
+  cityId: number,
+  ownerId: number,
+  position: { q: number; r: number },
+  markKnownFor?: number,
+  scoutUnitId?: number,
+) {
   state.cities[cityId] = createCity(cityId, ownerId, position, false);
   if (markKnownFor !== undefined) {
     state.knowledge[markKnownFor].lastKnownCities[cityId] = {
@@ -95,6 +122,7 @@ function placeKnownEnemyCity(state: GameState, cityId: number, ownerId: number, 
       lastSeenRound: state.round,
       headquartersOf: null,
     };
+    if (scoutUnitId !== undefined) placeScoutNear(state, markKnownFor, position, scoutUnitId);
   }
 }
 
@@ -105,7 +133,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     const hq = state.cities[state.players[0].headquartersCityId];
     // On the founding round itself, even HQ just converted this round -> spread-source.
     const nearHq = findTileAtDistance(state, hq.position, 2, 4);
-    placeKnownEnemyCity(state, 901, 1, nearHq, 0);
+    placeKnownEnemyCity(state, 901, 1, nearHq, 0, 9901);
     expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 901 }, content)).toBe('spread-source');
 
     // Next round: HQ has been converted for 1 round -> allowed.
@@ -117,7 +145,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     state.cities[902] = createCity(902, 0, farOwn, false);
     const nearFar = findTileAtDistance(state, farOwn, 2, 4);
     expect(hexDistance(hq.position, nearFar, state.map)).toBeGreaterThan(FAITH_RULES.spreadRange);
-    placeKnownEnemyCity(state, 903, 1, nearFar, 0);
+    placeKnownEnemyCity(state, 903, 1, nearFar, 0, 9903);
     // #902 is within 8 tiles of #903, but #902 is unconverted -> spread-source.
     expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 903 }, content)).toBe('spread-source');
 
@@ -140,7 +168,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     const content = contentFor(state.setup);
     const hq = state.cities[state.players[0].headquartersCityId];
     const targetPos = findTileAtDistance(state, hq.position, 3, 6);
-    placeKnownEnemyCity(state, 910, 1, targetPos, 0);
+    placeKnownEnemyCity(state, 910, 1, targetPos, 0, 9910);
     state.expansion!.civilization.players[0].offeringPoints = 60;
 
     // First spread succeeds: +50 pressure (< 100 -> not converted in 1 round).
@@ -157,7 +185,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
 
     // Another target city in the same round is still allowed.
     const otherPos = findTileAtDistance(state, hq.position, 2, 7);
-    placeKnownEnemyCity(state, 911, 1, otherPos, 0);
+    placeKnownEnemyCity(state, 911, 1, otherPos, 0, 9911);
     expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 911 }, content)).toBeNull();
 
     // Next round resets per-round spread count: second spread converts city #910 (50 -> 100).
@@ -174,7 +202,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     slow = advanceRound(slow);
     const slowHq = slow.cities[slow.players[0].headquartersCityId];
     const farTarget = findTileAtDistance(slow, slowHq.position, 5, 7);
-    placeKnownEnemyCity(slow, 912, 1, farTarget, 0);
+    placeKnownEnemyCity(slow, 912, 1, farTarget, 0, 9912);
     slow.expansion!.civilization.players[0].offeringPoints = 60;
     const r1 = submit(slow, 0, { type: 'SpreadFaith', cityId: 912 });
     expect(r1.ok).toBe(true);
@@ -298,7 +326,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
       const content = contentFor(state.setup);
       const hq = state.cities[state.players[0].headquartersCityId];
       const enemyPos = findTileAtDistance(state, hq.position, 2, 5);
-      placeKnownEnemyCity(state, 920, 1, enemyPos, 0);
+      placeKnownEnemyCity(state, 920, 1, enemyPos, 0, 9920);
 
       // Peace: base cost.
       expect(isTargetAdverseToSpread(state, 0, 1)).toBe(false);
@@ -320,7 +348,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     }
   });
 
-  test('F8: SpreadFaith requires target to be visible or in lastKnownCities, runs before range/neutral, hides nonexistent IDs', () => {
+  test('F8 (1-A): SpreadFaith requires target to be currently visible, rejects fogged lastKnownCities, runs before range/neutral, hides nonexistent IDs', () => {
     let state = foundFaithState(30);
     state = advanceRound(state);
     const content = contentFor(state.setup);
@@ -353,8 +381,12 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     placeKnownEnemyCity(state, 931, 1, fogOut8Pos!);
     expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 931 }, content)).toBe('spread-unseen');
 
-    // 4. Previously seen (in lastKnownCities) while currently in fog -> allowed!
+    // 4. Previously seen (in lastKnownCities) while currently in fog -> rejected with spread-unseen (1-A: scout before spreading).
     state.knowledge[0].lastKnownCities[930] = { ownerId: 1, position: { ...fogIn8Pos! }, lastSeenRound: state.round - 1, headquartersOf: null };
+    expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 930 }, content)).toBe('spread-unseen');
+
+    // 4b. Regaining vision over #930 with a scout -> immediately allowed!
+    placeScoutNear(state, 0, fogIn8Pos!, 9930);
     expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 930 }, content)).toBeNull();
 
     // 5. Currently visible city -> allowed!
@@ -448,9 +480,9 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     const farRival2 = findTileAtDistance(state, farBase, 3, 5);
     expect(hexDistance(hq.position, farRival1, state.map)).toBeGreaterThan(FAITH_RULES.spreadRange);
     expect(hexDistance(hq.position, farRival2, state.map)).toBeGreaterThan(FAITH_RULES.spreadRange);
-    placeKnownEnemyCity(state, 960, 1, nearPos, 0);
-    placeKnownEnemyCity(state, 961, 1, farRival1, 0);
-    placeKnownEnemyCity(state, 962, 2, farRival2, 0);
+    placeKnownEnemyCity(state, 960, 1, nearPos, 0, 9960);
+    placeKnownEnemyCity(state, 961, 1, farRival1, 0, 9961);
+    placeKnownEnemyCity(state, 962, 2, farRival2, 0, 9962);
 
     // Same round: founder establishes 2 fresh forward cities right beside the far rival cities (like pvp-a R38 #202/#203).
     state.cities[963] = createCity(963, 0, farBase, false);

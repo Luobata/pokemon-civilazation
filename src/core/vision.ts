@@ -17,7 +17,7 @@ import { observeLegends } from './legends.ts';
 import { observeEraHonors } from './era-honors.ts';
 import { observePromotions } from './promotions.ts';
 import { observeDistricts, rememberDistricts } from './districts.ts';
-import { observeFaith } from './faith-legends.ts';
+import { faithCityEventReaches, observeFaith } from './faith-legends.ts';
 import { observeContests } from './contests.ts';
 import { observeRareBerries } from './rare-berries.ts';
 import { observeBonds } from './bonds.ts';
@@ -191,7 +191,7 @@ export function observe(state: GameState, playerId: number, content: Content = c
       ...(state.expansion.wildEncounters ? { wildEncounters: observeWildEncounters(state, playerId) } : {}),
       cityProjects: observeCityProjects(state, playerId),
       ...(state.expansion.promotions ? { promotions: observePromotions(state, playerId, visible, hex => hexToIndex(hex, state.map)) } : {}),
-      ...(state.expansion.faith ? { faith: observeFaith(state, playerId, content) } : {}),
+      ...(state.expansion.faith ? { faith: observeFaith(state, playerId, content, visible) } : {}),
       ...(state.expansion.contests ? { contests: observeContests(state, playerId, content) } : {}),
       ...(state.expansion.rareBerries ? { rareBerries: observeRareBerries(state, playerId, visible) } : {}),
       ...(state.expansion.eraAbilities ? { eraAbilities: observeEraAbilities(state, playerId, visible, hex => hexToIndex(hex, state.map)) } : {}) } } : {}),
@@ -226,7 +226,8 @@ export function observe(state: GameState, playerId: number, content: Content = c
 
 export function projectEvents(before: GameState, after: GameState, events: readonly GameEvent[],
   playerId: number, content: Content = contentFor(before.setup)): VisibleEvent[] {
-  const visible = new Set([...visibleTiles(before, playerId, content), ...visibleTiles(after, playerId, content)]);
+  const afterVisible = visibleTiles(after, playerId, content);
+  const visible = new Set([...visibleTiles(before, playerId, content), ...afterVisible]);
   const projected: VisibleEvent[] = [];
   for (const event of events) {
     if (event.payload.type === 'DiplomacyChanged') {
@@ -246,6 +247,13 @@ export function projectEvents(before: GameState, after: GameState, events: reado
     }
     if (event.payload.type === 'CityRenamed') {
       if (event.payload.playerId === playerId || cityRenamedReaches(after, playerId, visible, event.payload.cityId)) {
+        projected.push({ seq: event.seq, payload: clonePlain(event.payload) });
+      }
+      continue;
+    }
+    // v30 (4-A2): location-level faith events reach only the city owner or viewers who see the city in `after` (no founder exception).
+    if (isV30(after) && (event.payload.type === 'CityConverted' || event.payload.type === 'CityPurified')) {
+      if (faithCityEventReaches(after, playerId, afterVisible, event.payload.cityId)) {
         projected.push({ seq: event.seq, payload: clonePlain(event.payload) });
       }
       continue;

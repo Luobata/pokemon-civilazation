@@ -120,13 +120,31 @@ function hasForeignFaithPresence(faith: FaithState, cityId: number, ownerId: num
   if (!row) return false;
   return Object.entries(row).some(([founderText, value]) => Number(founderText) !== ownerId && value > 0);
 }
-/** v30 (F8): target city is currently visible or was previously seen (`lastKnownCities`). Never checks explored tiles alone. */
-function isSpreadTargetKnown(state: GameState, actorId: number, cityId: number, content: Content): boolean {
+/**
+ * v30 (F8, 1-A): target city must be currently visible (own cities are always visible).
+ * Never accepts fogged remembered cities (`lastKnownCities`) or explored tiles alone.
+ */
+function isSpreadTargetVisible(state: GameState, actorId: number, cityId: number, content: Content): boolean {
   const city = state.cities[cityId];
   if (!city) return false;
-  if (Object.hasOwn(state.knowledge[actorId]?.lastKnownCities ?? {}, cityId)) return true;
   const tileIndex = hexToIndex(city.position, state.map);
   return tileIndex !== null && visibleTiles(state, actorId, content).has(tileIndex);
+}
+/**
+ * v30 (4-A2): location-level faith events (`CityConverted`, `CityPurified`) reach only the city's owner at settlement
+ * or viewers who see the city tile in `after`. Intentionally has NO founder (`event.playerId === viewer`) exception.
+ */
+export function faithCityEventReaches(
+  after: GameState,
+  playerId: number,
+  afterVisible: ReadonlySet<number>,
+  cityId: number,
+): boolean {
+  const city = after.cities[cityId];
+  if (!city) return false;
+  if (city.ownerId === playerId) return true;
+  const index = hexToIndex(city.position, after.map);
+  return index !== null && afterVisible.has(index);
 }
 /** Yield additions for an owned city following its owner's faith. */
 export function faithCityYield(state: GameState, city: { id: number; ownerId: number | null }): { food: number; production: number; gold: number; research: number } {
@@ -175,8 +193,8 @@ export function validateFaithAction(
   }
   if (!faith.faiths[actorId]) return 'faith-missing';
   const v30 = isV30(state);
-  // F8 runs before every target-dependent check so unseen and nonexistent city IDs share one indistinguishable code.
-  if (v30 && !isSpreadTargetKnown(state, actorId, action.cityId, content)) return 'spread-unseen';
+  // F8 (1-A) runs before every target-dependent check so nonexistent, unseen, and fogged remembered city IDs share one indistinguishable code.
+  if (v30 && !isSpreadTargetVisible(state, actorId, action.cityId, content)) return 'spread-unseen';
   const city = state.cities[action.cityId];
   if (!city || city.ownerId === null || faith.cityFaith[city.id] === actorId) return 'spread-unavailable';
   const ownInRange = Object.values(state.cities).filter(own => own.ownerId === actorId && hexDistance(own.position, city.position, state.map) <= FAITH_RULES.spreadRange);
@@ -335,18 +353,46 @@ export function faithVictory(state: GameState, founder: number, content: Content
   return { minimum, target, followers, opponents, blocked, won, percent };
 }
 
-export function observeFaith(state: GameState, playerId: number, content: Content = contentFor(state.setup)): FaithView | undefined {
+export function observeFaith(
+  state: GameState,
+  playerId: number,
+  content: Content = contentFor(state.setup),
+  visible?: ReadonlySet<number>,
+): FaithView | undefined {
   const faith = state.expansion?.faith;
   if (!faith) return undefined;
   const owned = faithCities(state);
-  const base: FaithView = {
-    faiths: Object.values(faith.faiths).map(item => ({ ...item, tenets: [...item.tenets], followers: owned.filter(city => faith.cityFaith[city.id] === item.founderId).length })),
-    cityFaith: { ...faith.cityFaith },
-    ownPressure: Object.fromEntries(Object.entries(faith.pressure).map(([cityId, row]) => [Number(cityId), row[playerId] ?? 0])),
-    totalCities: owned.length, ...faithWinShareView(content), victory: faithVictory(state, playerId, content),
-  };
-  if (!isV30(state)) return base;
-  const ownCities = Object.values(state.cities).filter(city => city.ownerId === playerId).sort((a, b) => a.id - b.id);
+  const faiths = Object.values(faith.faiths).map(item => ({
+    ...item,
+    tenets: [...item.tenets],
+    followers: owned.filter(city => faith.cityFaith[city.id] === item.founderId).length,
+  }));
+  if (!isV30(state)) {
+    return {
+      faiths,
+      cityFaith: { ...faith.cityFaith },
+      ownPressure: Object.fromEntries(Object.entries(faith.pressure).map(([cityId, row]) => [Number(cityId), row[playerId] ?? 0])),
+      totalCities: owned.length,
+      ...faithWinShareView(content),
+      victory: faithVictory(state, playerId, content),
+    };
+  }
+  const vis = visible ?? visibleTiles(state, playerId, content);
+  const visibleOrOwnCities = Object.values(state.cities)
+    .filter(city => {
+      if (city.ownerId === playerId) return true;
+      const index = hexToIndex(city.position, state.map);
+      return index !== null && vis.has(index);
+    })
+    .sort((a, b) => a.id - b.id);
+  const filteredCityFaith: Record<number, number> = {};
+  const filteredOwnPressure: Record<number, number> = {};
+  for (const city of visibleOrOwnCities) {
+    const follower = faith.cityFaith[city.id];
+    if (follower !== undefined) filteredCityFaith[city.id] = follower;
+    filteredOwnPressure[city.id] = faith.pressure[city.id]?.[playerId] ?? 0;
+  }
+  const ownCities = visibleOrOwnCities.filter(city => city.ownerId === playerId);
   const ownCityForeignPressure: Record<number, CityForeignPressure[]> = {};
   const ownConvertedAtRound: Record<number, number> = {};
   const purifyReadyAtRound: Record<number, number> = {};
@@ -367,7 +413,12 @@ export function observeFaith(state: GameState, playerId: number, content: Conten
       .map(id => [id, faithVictory(state, id, content).percent]),
   );
   return {
-    ...base,
+    faiths,
+    cityFaith: filteredCityFaith,
+    ownPressure: filteredOwnPressure,
+    totalCities: owned.length,
+    ...faithWinShareView(content),
+    victory: faithVictory(state, playerId, content),
     ownCityForeignPressure,
     ownConvertedAtRound,
     spreadsThisRound: { ...(faith.spreadsThisRound?.[playerId] ?? {}) },
@@ -398,7 +449,8 @@ export type ViewSpreadTargetStatus = {
 
 /**
  * Shared view-side mirror of `validateFaithAction` for `SpreadFaith` (used by AI and browser UI).
- * Assumes `target` comes from visible or remembered cities (`view.cities` / `knownCities(view)`).
+ * In v30 (1-A), only currently visible cities (`view.cities`) may be targeted; fogged remembered cities
+ * return `spread-unseen` without reading stale ownership or applying war surcharges.
  */
 export function viewSpreadTargetStatus(
   view: PlayerView,
@@ -406,22 +458,27 @@ export function viewSpreadTargetStatus(
 ): ViewSpreadTargetStatus {
   const faith = view.expansion?.faith;
   const civ = view.expansion?.civilization;
-  if (!faith || !civ) return { ok: false, cost: FAITH_RULES.spreadCost, hostile: false, reason: 'faith-unavailable' };
+  const v30 = isV30(view);
+  if (!faith || !civ || (v30 && view.economy.player.eliminated)) {
+    return { ok: false, cost: FAITH_RULES.spreadCost, hostile: false, reason: 'faith-unavailable' };
+  }
   const mineFaith = faith.faiths.find(item => item.founderId === view.playerId);
   if (!mineFaith) return { ok: false, cost: FAITH_RULES.spreadCost, hostile: false, reason: 'faith-missing' };
-  const visible = view.cities.some(city => city.id === target.id);
-  const remembered = Object.hasOwn(view.knowledge.lastKnownCities, target.id);
-  const v30 = isV30(view);
-  if (v30 && !visible && !remembered) return { ok: false, cost: FAITH_RULES.spreadCost, hostile: false, reason: 'spread-unseen' };
-  const rememberedOwnerEliminated = !visible && target.ownerId !== null
+  const visibleCity = view.cities.find(city => city.id === target.id);
+  if (v30 && !visibleCity) {
+    const baseCost = spreadCostForTarget(view, view.playerId, mineFaith.tenets, null);
+    return { ok: false, cost: baseCost, hostile: false, reason: 'spread-unseen' };
+  }
+  const rememberedOwnerEliminated = !visibleCity && target.ownerId !== null
     && Boolean(view.civilizations.find(item => item.id === target.ownerId)?.eliminated);
-  const effectiveOwner = rememberedOwnerEliminated ? null : target.ownerId;
+  const effectiveOwner = v30 ? visibleCity!.ownerId : (rememberedOwnerEliminated ? null : target.ownerId);
+  const targetPos = v30 ? visibleCity!.position : target.position;
   const hostile = v30 && isTargetAdverseToSpread(view, view.playerId, effectiveOwner);
   const cost = spreadCostForTarget(view, view.playerId, mineFaith.tenets, effectiveOwner);
   if (effectiveOwner === null || faith.cityFaith[target.id] === view.playerId) {
     return { ok: false, cost, hostile, reason: 'spread-unavailable' };
   }
-  const ownInRange = view.economy.cities.filter(own => hexDistance(own.position, target.position, view.map) <= FAITH_RULES.spreadRange);
+  const ownInRange = view.economy.cities.filter(own => hexDistance(own.position, targetPos, view.map) <= FAITH_RULES.spreadRange);
   if (!ownInRange.length) return { ok: false, cost, hostile, reason: 'spread-range' };
   if (v30) {
     const hasQualifiedSource = ownInRange.some(own =>
