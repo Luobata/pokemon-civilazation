@@ -43,14 +43,16 @@ describe('authoritative local multiplayer rooms', () => {
         seatId: 0, joinToken: created.seats[0].joinToken,
       })) as unknown as JoinResponse;
       expect(joined.view.eraProgression).toBe(eraProgression);
+      expect(joined.view.gameplayVersion).toBe(30);
       expect(joined.view.economy.player.leaderId).toBe('joy');
       expect((await post(server, `/api/rooms/${created.roomId}/owner/save`, { slot: 'slot-1' }, created.ownerToken)).status).toBe(200);
       expect((await post(server, `/api/rooms/${created.roomId}/commands`, { expectedSeq: 0, action: { type: 'EndTurn' } }, joined.seatToken)).status).toBe(200);
       expect((await post(server, `/api/rooms/${created.roomId}/owner/load`, { slot: 'slot-1' }, created.ownerToken)).status).toBe(200);
       const refreshed = await payload(await get(server, `/api/rooms/${created.roomId}/state`, joined.seatToken)) as unknown as StateResponse;
-      expect(refreshed.view).toMatchObject({ eraProgression, commandSeq: 0, economy: { player: { leaderId: 'joy' } } });
+      expect(refreshed.view).toMatchObject({ eraProgression, gameplayVersion: 30, commandSeq: 0, economy: { player: { leaderId: 'joy' } } });
       const exported = await payload(await post(server, `/api/rooms/${created.roomId}/owner/export`, {}, created.ownerToken)) as unknown as SaveFile;
-      expect(exported.state.setup).toMatchObject({ eraProgression, roundLimit: 100 });
+      expect(exported.state.setup).toMatchObject({ eraProgression, gameplayVersion: 30, roundLimit: 100 });
+      expect(exported.log.setup.gameplayVersion).toBe(30);
       expect(exported.state.setup.players.map(player => player.leaderId)).toEqual(['joy', 'lance']);
     }
     for (const bad of [{ eraProgression: 'unknown' }, { leaderIds: ['joy'] }, { leaderIds: ['joy', 'unknown'] }]) {

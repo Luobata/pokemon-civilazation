@@ -35,6 +35,19 @@ test('v22: entering an era, the end-turn button asks for a dedication, the era s
   await expect(confirm).toBeEnabled();
   await section.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${reports}/dedications.png` });
+  const redraw = await page.evaluateHandle(() => {
+    const root = document.querySelector('#era-panel')!;
+    const timeline: { ms: number; chosen: boolean; previousDetached: boolean }[] = [];
+    let last = root.querySelector('.dedications');
+    const observer = new MutationObserver(() => {
+      const next = root.querySelector('.dedications');
+      if (next === last) return;
+      timeline.push({ ms: performance.now(), chosen: !!next?.querySelector('article.chosen'), previousDetached: !!last && !last.isConnected });
+      last = next;
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return { observer, timeline };
+  });
   await confirm.click();
 
   const chosen = page.locator('.dedications:not(.pending)');
@@ -43,7 +56,43 @@ test('v22: entering an era, the end-turn button asks for a dedication, the era s
   await expect(chosen).toContainText(honor.age === 'golden' ? '黄金效果生效中' : '承诺进度 +0 时代分');
   await expect(page.locator('[data-reminder="#era-panel"]')).toHaveCount(0);
   await expect(endTurn).not.toHaveText('选择时代献礼 ›');
-  await chosen.scrollIntoViewIfNeeded();
+  // Confirm refreshes controls synchronously, then the presentation frame may
+  // replace the era panel again. Scroll the current card in the same DOM task
+  // and require a connected, stable selection across the following frames.
+  const cardSelector = '#era-panel .dedications:not(.pending) article.chosen[data-dedication="professorNotes"]';
+  await expect.poll(() => page.evaluate(async selector => {
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    await frame();
+    const card = document.querySelector<HTMLElement>(selector);
+    if (!card?.isConnected) return false;
+    card.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const rect = card.getBoundingClientRect();
+    await frame();
+    await frame();
+    const current = document.querySelector(selector);
+    if (current !== card || !card.isConnected) return false;
+    const next = card.getBoundingClientRect();
+    return next.width > 0 && next.height > 0 && rect.top === next.top && rect.left === next.left;
+  }, cardSelector)).toBe(true);
+  const selected = page.locator(cardSelector);
+  await expect(chosen).toBeVisible();
+  await expect(selected).toBeVisible();
+  await expect(selected).toBeInViewport();
+  await expect(selected).toContainText(DEDICATIONS.professorNotes.name);
+  const applied = await page.evaluate(async () => {
+    const { session, developerAdapter } = await import('/src/browser/main.ts' as string);
+    const view = session.getView();
+    return { ledger: view.expansion.eraHonors.dedication, last: developerAdapter.exportLog().commands.at(-1) };
+  });
+  expect(applied.ledger).toMatchObject({ pending: 0, chosen: ['professorNotes'] });
+  expect(applied.last).toMatchObject({ actorId: 0, expectedSeq: fixture.state.commandSeq,
+    action: { type: 'ChooseDedication', dedicationIds: ['professorNotes'] } });
+  const timeline = await redraw.evaluate(({ observer, timeline }) => {
+    observer.disconnect();
+    return { timeline, stableAt: performance.now() };
+  });
+  await test.info().attach('dedication-redraw', { body: JSON.stringify(timeline), contentType: 'application/json' });
+  await redraw.dispose();
   await page.screenshot({ path: `${reports}/dedications-chosen.png` });
   expect(errors).toEqual([]);
 });

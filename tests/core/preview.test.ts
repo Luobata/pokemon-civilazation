@@ -3,11 +3,11 @@ import { combatFixture, pokemon } from './combat-fixture.ts';
 import { observe, refreshKnowledge } from '../../src/core/vision.ts';
 import { previewAttack, previewCapture } from '../../src/core/preview.ts';
 
-test('v27 strength preview: 22–26 damage, counter 5; preview includes possible vs guaranteed knockout', () => {
-  const state = combatFixture(); pokemon(state, 10, 'charmeleon').hp = 51; pokemon(state, 11, 'ivysaur', null, 4);
+test.each([[27, 5], [undefined, 8]] as const)('strength preview for %s: 22–26 damage, counter %i and knockout boundaries', (version, counter) => {
+  const state = combatFixture(version); pokemon(state, 10, 'charmeleon').hp = 51; pokemon(state, 11, 'ivysaur', null, 4);
   refreshKnowledge(state); const view = observe(state, 0);
   expect(previewAttack(view, 10, { kind: 'unit', id: 11 })).toMatchObject({
-    ok: true, damage: { min: 22, max: 26 }, counter: { trigger: 'always', damage: 5 }, knockdown: 'none',
+    ok: true, damage: { min: 22, max: 26 }, counter: { trigger: 'always', damage: counter }, knockdown: 'none',
     strength: { attack: 45, defense: 44, gap: 14, immune: false, logistics: false },
   });
   view.units.find(unit => unit.id === 11)!.hp = 25;

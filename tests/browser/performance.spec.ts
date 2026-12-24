@@ -4,6 +4,8 @@ import { cpus, platform, release } from 'node:os';
 import { dirname } from 'node:path';
 import { reachableFixture, verifyImportedReplay } from './fixtures/reachable.ts';
 import { generateRealGame, realGameSave } from './fixtures/real-game.ts';
+import type { RealGameOptions } from './fixtures/real-game.ts';
+import { checkJournal } from './fixtures/performance-rejections.ts';
 import { openDevDrawer } from './ui.ts';
 
 const scenarios = [
@@ -23,10 +25,14 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
   const results = [];
   for (const scenario of scenarios) {
     const dense = scenario.name === 'dense-105-units' ? reachableFixture('dense') : null;
-    const game = dense ? null : generateRealGame({ ...scenario, expansionVersion: 1, leaderIds: ['oak', 'lance', 'jenny', 'joy'], personalities: ['expansion', 'expansion', 'expansion', 'expansion'] });
+    const options: RealGameOptions = { ...scenario, expansionVersion: 1, leaderIds: ['oak', 'lance', 'jenny', 'joy'], personalities: ['expansion', 'expansion', 'expansion', 'expansion'] };
+    const game = dense ? null : generateRealGame(options);
     if (game) {
       expect(game.finalState.outcome).not.toBeNull();
-      expect(game.invalid).toBe(0);
+      // D38. The independent authority and official-session audit is in
+      // tests/tools/rejections.test.ts, outside every timed draw loop.
+      checkJournal(scenario.name, game, options);
+      if (scenario.name !== 'standard-600' && scenario.name !== 'large-1040') expect(game.invalid).toBe(0);
       expect(game.maxUnits).toBeGreaterThanOrEqual(40);
     }
     const saved = dense ? dense.save : realGameSave(game!, true);
@@ -127,7 +133,8 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
     if (dense) expect(measured.painted!.cachedStill.p95).toBeGreaterThan(0);
     if (dense) expect(measured.painted!.cachedAmbient.p95).toBeGreaterThan(0);
     results.push({ scenario: scenario.name, seed: scenario.seed, round: peakState.round,
-      commandSeq: peakState.commandSeq, expansionVersion: peakState.setup.expansionVersion,
+      commandSeq: peakState.commandSeq, gameplayVersion: peakState.setup.gameplayVersion,
+      invalid: game?.invalid ?? null, rejections: game?.rejections ?? null, expansionVersion: peakState.setup.expansionVersion,
       contentVersion: peakState.contentVersion, ...measured });
     expect(errors).toEqual([]);
   }

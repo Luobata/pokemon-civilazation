@@ -14,8 +14,8 @@ const setup: GameSetup = {
   ],
 };
 
-function allianceFixture(): GameState {
-  const state = createGame(setup);
+function allianceFixture(gameplayVersion?: GameSetup['gameplayVersion']): GameState {
+  const state = createGame({ ...setup, gameplayVersion });
   state.activePlayerId = 0;
   state.players[0].gold = 0;
   for (const city of Object.values(state.cities).filter(city => city.ownerId === 0)) city.food = 0;
@@ -63,9 +63,9 @@ describe('civilization planning policy', () => {
     expect(validateCivilizationAction(state, 0, planned!)).toBeNull();
   });
 
-  test('incoming alliance proposals are rejected legally at the cap or when blocked', () => {
+  test.each([[29, 'dissolved'], [undefined, 'rejected']] as const)('incoming proposals on %s are rejected privately at the cap or when blocked', (version, status) => {
     for (const blocked of [false, true]) {
-      const state = allianceFixture();
+      const state = allianceFixture(version);
       quietPlayer(state);
       state.expansion!.civilization.relations['0:1']!.allianceSinceRound = 1;
       state.expansion!.civilization.relations['0:2']!.allianceProposal = { proposerId: 2, proposedRound: state.round };
@@ -76,7 +76,7 @@ describe('civilization planning policy', () => {
       expect(planned).toEqual({ type: 'RespondAlliance', targetPlayerId: 2, accept: false });
       expect(validateCivilizationAction(state, 0, planned!)).toBeNull();
       const events = applyCivilizationAction(state, 0, planned!);
-      expect(events).toMatchObject([{ type: 'AllianceChanged', status: 'dissolved' }]);
+      expect(events).toMatchObject([{ type: 'AllianceChanged', public: false, status, proposerId: 2 }]);
       expect(state.expansion!.civilization.relations['0:2']!.allianceProposal).toBeNull();
       expect(state.expansion!.civilization.relations['0:2']!.allianceSinceRound).toBeNull();
     }

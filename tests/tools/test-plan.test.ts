@@ -197,7 +197,21 @@ describe('CLI and smoke runner', () => {
     expect(parseCli(['--merge'])).toMatchObject({ merge: true });
     expect(parseCli(['--vitest-workers', '3'])).toMatchObject({ vitestWorkers: 3 });
     expect(() => parseCli(['--vitest-workers', '0'])).toThrow();
-    expect(resolveVitestWorkers(undefined, undefined)).toBe(COST.vitestWorkers);
+    const previousWorkers = process.env.VITEST_MAX_WORKERS;
+    try {
+      delete process.env.VITEST_MAX_WORKERS;
+      expect(COST.vitestWorkers).toBe(4);
+      expect(resolveVitestWorkers(undefined, undefined)).toBe(COST.vitestWorkers);
+      process.env.VITEST_MAX_WORKERS = '2';
+      expect(resolveVitestWorkers()).toBe(2);
+      process.env.VITEST_MAX_WORKERS = '5';
+      expect(resolveVitestWorkers()).toBe(5);
+      expect(resolveVitestWorkers(3)).toBe(3);
+    } finally {
+      if (previousWorkers === undefined) delete process.env.VITEST_MAX_WORKERS;
+      else process.env.VITEST_MAX_WORKERS = previousWorkers;
+    }
+    expect(process.env.VITEST_MAX_WORKERS).toBe(previousWorkers);
     expect(resolveVitestWorkers(undefined, '2')).toBe(2);
     expect(resolveVitestWorkers(6, '2')).toBe(6);
     expect(() => resolveVitestWorkers(0, undefined)).toThrow();

@@ -195,7 +195,7 @@ function render(): void {
   const pendingPeace = hasPendingPeace(currentView);
   const ended = currentView.outcome !== null;
   const disabled = !active || ended || pendingPeace;
-  status.textContent = `房间 ${currentClient.roomId} · 文明 ${currentView.playerId + 1} · 第 ${currentView.round}/${currentView.roundLimit} 轮 · ${active ? '轮到你行动' : `等待文明 ${currentView.activePlayerId + 1}`}`;
+  status.textContent = `房间 ${currentClient.roomId} · v${currentView.gameplayVersion} · 文明 ${currentView.playerId + 1} · 第 ${currentView.round}/${currentView.roundLimit} 轮 · ${active ? '轮到你行动' : `等待文明 ${currentView.activePlayerId + 1}`}`;
   hud.textContent = `第 ${currentView.round} 轮 · 当前文明 ${currentView.activePlayerId + 1} · 序列 ${currentView.commandSeq} · 金币 ${currentView.economy.player.gold} · 城市 ${currentView.economy.cities.length} · 可见单位 ${currentView.units.length}`;
   renderTargets();
   renderInvites();

@@ -23,6 +23,9 @@ export type CreateGameOptions = {
 };
 
 export function createGame(rawSetup: GameSetup, content?: Content, options?: CreateGameOptions): GameState {
+  if (options?.replay && !isGameplayVersion(rawSetup?.gameplayVersion)) {
+    throw new Error('存档或回放缺少有效的玩法版本，请用原版本打开。');
+  }
   if (rawSetup.players.some(player => player.leaderId !== undefined && !isLeaderId(player.leaderId))) {
     throw new Error('Unknown leader.');
   }

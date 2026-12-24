@@ -12,39 +12,33 @@ import { step } from '../../src/core/step.ts';
 import { reachablePaths } from '../../src/core/movement.ts';
 import { indexToHex } from '../../src/core/hex.ts';
 import { productionCost } from '../../src/core/city.ts';
+import { replay } from '../../src/app/session.ts';
+import { canonicalSerialize } from '../../src/core/snapshot.ts';
+import { verifyImportedReplay } from './fixtures/reachable.ts';
 import { serializeSave } from '../../src/app/save.ts';
-import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
+import type { Command, GameState } from '../../src/core/model.ts';
 import type { Hex } from '../../src/core/hex.ts';
+import { checkTrainingRoute, magnemiteSetup, player0MagnemiteReady, trainedRoute } from './fixtures/magnemite.ts';
 import { openDevDrawer } from './ui.ts';
 
 type MagnemiteFixture = { state: GameState; commands: Command[]; save: string; unitId: number; destination: Hex };
 
-function player0MagnemiteReady(state: GameState): boolean {
-  return state.activePlayerId === 0 && !state.outcome && Object.values(state.units).some(unit =>
-    unit.ownerId === 0 && unit.location === 'map' && unit.kind === 'pokemon'
-    && unit.speciesId === 'magnemite' && unit.actionLeft === 1);
-}
-
-function legalMagnemiteFixture(): MagnemiteFixture {
-  const setup: GameSetup = {
-    seed: 11, width: 24, height: 16, roundLimit: 100, expansionVersion: 1,
-    players: [
-      { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
-      { id: 1, controller: 'ai', personality: 'conservative', leaderId: 'lance' },
-      { id: 2, controller: 'ai', personality: 'conservative', leaderId: 'jenny' },
-      { id: 3, controller: 'ai', personality: 'conservative', leaderId: 'joy' },
-    ],
-  };
+// Preserve the old automated route as a paired control. Never step past the
+// end of a match just because the unit requested by the test has not appeared.
+function automatedRoute(gameplayVersion?: 29) {
+  const setup = { ...magnemiteSetup(), ...(gameplayVersion ? { gameplayVersion } : {}) };
   const content = contentFor(setup);
   let state = createGame(setup, content);
   const commands: Command[] = [];
   const rejectedCities: RejectedCitySite[] = [];
+  const rejections: { command: Command; reason: string }[] = [];
 
-  for (let attempt = 0; attempt < 20_000 && !player0MagnemiteReady(state); attempt++) {
+  for (let attempt = 0; attempt < 20_000 && !state.outcome && !player0MagnemiteReady(state); attempt++) {
     const view = observe(state, state.activePlayerId, content);
     let command = planNext(view, { ...RULE_QUERIES, content, ai: AI_THRESHOLDS }, rejectedCities);
     let result = step(state, command, content);
     if (!result.ok) {
+      rejections.push({ command, reason: result.reason });
       rememberCityRejection(rejectedCities, view, command, result.reason);
       command = { actorId: view.playerId, expectedSeq: view.commandSeq, action: { type: 'EndTurn' } };
       result = step(state, command, content);
@@ -54,6 +48,19 @@ function legalMagnemiteFixture(): MagnemiteFixture {
     commands.push(command);
   }
 
+  expect(rejections).toEqual([]);
+  return { state, commands, rejectedCities };
+}
+
+function trainedFixture() {
+  const route = trainedRoute();
+  checkTrainingRoute(route);
+  return { state: route.state, commands: route.log.commands, rejectedCities: route.log.aiRejectedCitySites! };
+}
+
+function legalMagnemiteFixture(version: 29 | 30): MagnemiteFixture {
+  const { state, commands, rejectedCities } = version === 29 ? automatedRoute(29) : trainedFixture();
+  const content = contentFor(state.setup);
   const unit = Object.values(state.units).find(unit =>
     unit.ownerId === 0 && unit.location === 'map' && unit.kind === 'pokemon'
     && unit.speciesId === 'magnemite' && unit.actionLeft === 1);
@@ -90,9 +97,29 @@ async function clickHex(page: Page, position: Hex) {
   await page.mouse.click(point.x, point.y);
 }
 
-test('expansion-only content works through selection, movement, production and audit UI', async ({ page, context }) => {
+test('seed 11 default automated route ends without a ready Magnemite and replays exactly', () => {
   test.setTimeout(120_000);
-  const fixture = legalMagnemiteFixture();
+  const { state, commands } = automatedRoute();
+  expect(state.setup.gameplayVersion).toBe(30);
+  expect(state.outcome?.kind).toBe('playerDefeat');
+  expect(state.round).toBe(59);
+  expect(state.commandSeq).toBe(2177);
+  expect(state.players[0].registeredSpeciesIds).not.toContain('magnemite');
+  expect(step(state, { actorId: 1, expectedSeq: state.commandSeq, action: { type: 'EndTurn' } }))
+    .toEqual({ ok: false, reason: 'game-ended' });
+  expect(player0MagnemiteReady(state)).toBe(false);
+  const restored = replay({ version: 1, schemaVersion: state.schemaVersion, rulesVersion: state.rulesVersion,
+    contentVersion: state.contentVersion, setup: state.setup, commands });
+  expect(canonicalSerialize(restored)).toBe(canonicalSerialize(state));
+});
+
+for (const version of [29, 30] as const) test(`v${version}: expansion-only content works through selection, movement, production and audit UI`, async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const fixture = legalMagnemiteFixture(version);
+  if (version === 30) {
+    expect(fixture.unitId).toBe(116);
+    expect(fixture.destination).toEqual({ q: 20, r: 2 });
+  }
   const definition = GAME_CONTENT.units.magnemite;
   const item = { kind: 'pokemon' as const, defId: 'magnemite' as const };
   const cost = productionCost(item, GAME_CONTENT);
@@ -103,7 +130,9 @@ test('expansion-only content works through selection, movement, production and a
   await page.locator('#animate').uncheck();
   await page.locator('#import-save').setInputFiles({ name: 'expansion-magnemite.json', mimeType: 'application/json', buffer: Buffer.from(fixture.save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
+  await verifyImportedReplay(page, fixture.save);
   const imported = await state(page);
+  expect(imported.setup.gameplayVersion).toBe(version);
   expect(imported.contentVersion).toBe(GAME_CONTENT.version);
   expect(imported.players[0].registeredSpeciesIds).toContain('magnemite');
 
@@ -135,6 +164,7 @@ test('expansion-only content works through selection, movement, production and a
   await openDevDrawer(page);
   await page.locator('#open-audit').click();
   const audit = await popup;
+  audit.on('pageerror', error => errors.push(error.message));
   await audit.waitForLoadState();
   await audit.locator('#system-nav a[href="?system=s12-movement"]').click();
   await expect(audit.locator('#system-title')).toHaveText('单位与移动');

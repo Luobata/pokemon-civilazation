@@ -7,6 +7,7 @@ import { DISASTER_NAMES } from '../../core/disasters.ts';
 import type { PlayerSession } from '../../app/session.ts';
 import { discoveryText } from '../../content/discoveries.ts';
 import { ERA_ABILITIES, WEATHERS } from '../../content/era-abilities.ts';
+import { isV30 } from '../../content/eras.ts';
 import { ERA_AGES } from '../../content/era-honors.ts';
 import { ESSENCES } from '../../content/essences.ts';
 import { LEGENDS } from '../../content/faith-legends.ts';
@@ -34,6 +35,7 @@ import type { SoundId } from '../audio/index.ts';
 import { attackSound } from '../audio/sfx.ts';
 import { resetBattleLog } from '../battle-log.ts';
 import { battleLook } from '../battle-presentation.ts';
+import type { BattleVisibleMemory } from '../battle-presentation.ts';
 import { clearReplays, recordChallengeResult } from '../battle-replay.ts';
 import { closeBattleViewer } from '../battle-viewer.ts';
 import { HEX_RADIUS } from '../camera.ts';
@@ -56,9 +58,16 @@ import { currentScreen } from '../screens.ts';
 import type { UIState } from './ui-state.ts';
 
 export type BattlePayload = Extract<VisibleEvent['payload'], { type: 'BattleResolved' }>;
-export type PresentedEvent = { type: string; animated: boolean; effectiveness?: number | null; recorded?: number };
+export type PresentedEvent = {
+  type: string;
+  animated: boolean;
+  effectiveness?: number | null;
+  recorded?: number;
+  attackType?: TypeId | null;
+  counterType?: TypeId | null;
+};
 export type AnimationSummary = {
-  effects: { kind: string; color?: string; text?: string; tone?: string; ownerId?: number | null; label?: string; form?: string; progress: number }[];
+  effects: { kind: string; color?: string; typeId?: TypeId | null; text?: string; tone?: string; ownerId?: number | null; label?: string; form?: string; progress: number }[];
   poses: { id: number; alpha?: number; grey?: boolean; scale?: number; evolution?: string; white?: number; speciesId?: string }[];
   night?: number;
   weather?: { key: string; alpha: number }[];
@@ -120,6 +129,8 @@ export class PresentationController {
   readonly knownUnitLabels = new Map<number, string>();
   readonly knownCityOwners = new Map<number, number | null>();
   readonly knownOwnCityIds = new Set<number>();
+  readonly knownBattleTera = new Map<number, TypeId>();
+  readonly knownBattleTypeResearch = new Map<number, boolean>();
   private readonly presenting = new Map<string, VisibleEvent['payload']>();
   private readonly presentationLog: PresentedEvent[] = [];
   private readonly speciesChanges = new Map<number, { from: SpeciesId; to: SpeciesId }>();
@@ -216,13 +227,21 @@ export class PresentationController {
     });
   }
 
+  private battleMemory(): BattleVisibleMemory {
+    return { tera: this.knownBattleTera, typeResearch: this.knownBattleTypeResearch };
+  }
+
   private battleSpec(payload: BattlePayload, view: PlayerView, key: string, finish: () => void): BattleSpec {
-    const look = battleLook(payload, view, this.knownUnits, this.knownCityOwners);
+    const look = battleLook(payload, view, this.knownUnits, this.knownCityOwners, this.battleMemory());
     const color = (type: TypeId | null) => type ? TYPE_COLORS[type] : undefined;
     const onImpact = (counter: boolean) => audio.play((counter ? look.attackerDown : look.targetDown) ? 'knockdown' : 'hit');
+    const counterSound = isV30(view) && payload.target.kind === 'unit' && payload.counterDamage > 0 && look.counterType
+      ? attackSound(look.counterType)
+      : null;
     return {
       key, attacker: payload.positions[0], target: payload.positions[1], damage: payload.damage, counterDamage: payload.counterDamage,
       map: view.map, motion: !this.reducedMotion(), ranged: look.ranged, effectiveness: look.effectiveness, onFinish: finish, onImpact,
+      ...(counterSound ? { onCounterLaunch: () => audio.play(counterSound) } : {}),
       ...(color(look.attackType) ? { attackColor: color(look.attackType) } : {}),
       ...(color(look.counterType) ? { counterColor: color(look.counterType) } : {}),
       ...(look.attackType ? { attackType: look.attackType } : {}),
@@ -366,7 +385,7 @@ export class PresentationController {
   private battleSounds(payload: BattlePayload, view: PlayerView, animated: boolean): SoundId[] {
     const me = view.playerId, involved = this.battleInvolvesViewer(payload, view);
     if (!involved && !this.onScreen(payload.positions, view)) return [];
-    const look = battleLook(payload, view, this.knownUnits, this.knownCityOwners);
+    const look = battleLook(payload, view, this.knownUnits, this.knownCityOwners, this.battleMemory());
     const sounds: SoundId[] = [attackSound(look.attackType), ...((look.effectiveness ?? 100) > 100 ? ['superEffective' as const] : [])];
     const ownCity = payload.target.kind === 'city' && (this.knownOwnCityIds.has(payload.target.id) || this.knownCityOwners.get(payload.target.id) === me);
     if (!animated) sounds.push(payload.knockedDownUnitIds.length ? 'knockdown' : 'hit');
@@ -484,6 +503,14 @@ export class PresentationController {
     this.knownOwnCityIds.clear();
     for (const city of view.economy.cities) this.knownOwnCityIds.add(city.id);
     for (const city of view.cities) this.knownCityOwners.set(city.id, city.ownerId);
+    this.knownBattleTera.clear();
+    for (const [id, status] of Object.entries(view.expansion?.eraAbilities?.units ?? {})) {
+      if (status.tera) this.knownBattleTera.set(Number(id), status.tera);
+    }
+    this.knownBattleTypeResearch.clear();
+    for (const [id, combat] of Object.entries(view.combat.units)) {
+      this.knownBattleTypeResearch.set(Number(id), combat.typeResearch);
+    }
   }
 
   tapFeedback(index: number, tone: 'ok' | 'error', animateChecked: boolean): void {
@@ -524,9 +551,10 @@ export class PresentationController {
       if (track) this.timeline.add(track, now);
       const payload = event.payload, battle = payload.type === 'BattleResolved' ? payload : null;
       const recorded = battle?.knockdowns?.find(record => !record.counter && record.source.id === battle.attackerId && record.target.kind !== 'city')?.effectiveness;
+      const look = battle ? battleLook(battle, this.host.currentView(), this.knownUnits, this.knownCityOwners, this.battleMemory()) : null;
       this.presentationLog.push({
         type: payload.type, animated: track !== null,
-        ...(battle ? { effectiveness: battleLook(battle, this.host.currentView(), this.knownUnits, this.knownCityOwners).effectiveness, ...(recorded !== undefined ? { recorded } : {}) } : {}),
+        ...(look ? { effectiveness: look.effectiveness, attackType: look.attackType, counterType: look.counterType, ...(recorded !== undefined ? { recorded } : {}) } : {}),
       });
       if (this.presentationLog.length > 80) this.presentationLog.shift();
     }
@@ -546,6 +574,7 @@ export class PresentationController {
       effects: animation.effects.map(effect => ({
         kind: effect.kind, progress: effect.progress,
         ...('color' in effect ? { color: effect.color } : {}),
+        ...('typeId' in effect && effect.typeId ? { typeId: effect.typeId } : {}),
         ...('text' in effect ? { text: effect.text, tone: effect.tone } : {}),
         ...('ownerId' in effect ? { ownerId: effect.ownerId } : {}),
         ...('label' in effect && effect.label ? { label: effect.label } : {}),
@@ -600,6 +629,8 @@ export class PresentationController {
       this.knownUnits.clear();
       this.knownCityOwners.clear();
       this.knownOwnCityIds.clear();
+      this.knownBattleTera.clear();
+      this.knownBattleTypeResearch.clear();
     }
   }
 
@@ -607,5 +638,7 @@ export class PresentationController {
     this.knownUnitLabels.clear();
     this.knownUnits.clear();
     this.knownCityOwners.clear();
+    this.knownBattleTera.clear();
+    this.knownBattleTypeResearch.clear();
   }
 }

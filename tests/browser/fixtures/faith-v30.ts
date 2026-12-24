@@ -1,3 +1,4 @@
+import { createCity } from '../../../src/core/city.ts';
 import { planNext } from '../../../src/ai/plan.ts';
 import { rememberCityRejection } from '../../../src/ai/memory.ts';
 import type { RejectedCitySite } from '../../../src/ai/memory.ts';
@@ -266,4 +267,41 @@ function buildFixture(): FaithV30Fixture {
 
 export function faithV30Fixture(): FaithV30Fixture {
   return cached ??= buildFixture();
+}
+
+// Synthetic, command-free states for UI edge cases, separate from the replayable save above.
+// Two visible targets cost 20 each. Hidden owners and pressure may change, public history may not.
+export function faithPanelState() {
+  const state = createGame({
+    seed: 2027, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1',
+    gameplayVersion: 30, multiplayer: true,
+    players: (['oak', 'joy', 'jenny', 'brock'] as const).map((leaderId, id) =>
+      ({ id, leaderId, controller: 'human', starterId: 'bulbasaur' })),
+  });
+  state.round = 5;
+  const hq = state.cities[state.players[0].headquartersCityId];
+  const exp = state.expansion!, faith = exp.faith!;
+  exp.civilization.players[0].offeringPoints = 25;
+  state.players[0].gold = 100;
+  hq.food = 20;
+  faith.faiths[0] = { founderId: 0, legend: 'lugia', tenets: ['harmony', 'shrineGold'], foundedRound: 1 };
+  faith.faiths[1] = { founderId: 1, legend: 'hooh', tenets: ['pilgrims', 'shrineGold'], foundedRound: 1 };
+  faith.faiths[2] = { founderId: 2, legend: 'rayquaza', tenets: ['pilgrims', 'harmony'], foundedRound: 1 };
+  faith.cityFaith[hq.id] = 0;
+  faith.convertedAtRound![hq.id] = 1;
+  const visible = visibleTiles(state, 0, contentFor(state.setup));
+  const land = state.map.tiles.flatMap((tile, i) => tile !== 'ocean' && !state.map.features?.peaks?.includes(i)
+    && !Object.values(state.cities).some(city => hexToIndex(city.position, state.map) === i) ? [i] : []);
+  const near = land.filter(i => visible.has(i));
+  const far = land.filter(i => !visible.has(i) && hexDistance(indexToHex(i, state.map), hq.position, state.map) > 8);
+  for (const [offset, id] of [920, 921].entries()) {
+    state.cities[id] = createCity(id, 1, indexToHex(near[offset], state.map), false);
+    faith.pressure[id] = { 0: offset * 30 };
+    const position = indexToHex(far[offset], state.map);
+    state.cities[id + 10] = createCity(id + 10, 1, position, false);
+    state.knowledge[0].lastKnownCities[id + 10] = { position, ownerId: 1, lastSeenRound: 3 };
+  }
+  const shrine = exp.civilization.sanctuaries.find(site => !visible.has(hexToIndex(site.position, state.map)!))!;
+  state.knowledge[0].exploredTileIds.push(hexToIndex(shrine.position, state.map)!);
+  return { state, hqId: hq.id, shrine };
 }

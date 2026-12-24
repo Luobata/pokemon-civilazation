@@ -61,10 +61,10 @@ test.each([100, 200, 300] as const)('stage 8 scores after settlement at %i bound
   expect(result.events.findIndex(event => event.payload.type === 'GameEnded')).toBeGreaterThan(result.events.findIndex(event => event.payload.type === 'TechCompleted'));
   expect(issue(next, { type: 'SetResearch', techId: 'stoneCraft' })).toEqual({ ok: false, reason: 'game-ended' });
 });
-test('score multiplier, tie breakers and shared winners', () => {
-  const state = combatFixture(); state.players[0].registeredSpeciesIds = ['bulbasaur', 'charmander'];
+test.each([[29, 1200], [undefined, 1080]] as const)('score multiplier on %s, tie breakers and shared winners', (version, permille) => {
+  const state = combatFixture(version); state.players[0].registeredSpeciesIds = ['bulbasaur', 'charmander'];
   state.players[0].knockdownCount = 7; state.players[0].research.unlockedIds = ['leagueRules'];
-  expect(scorePlayer(state, 0).total).toBe(Math.floor((80 + 20 + 10 + 20 + 14) * 1.2));
+  expect(scorePlayer(state, 0).total).toBe(Math.floor((80 + 20 + 10 + 20 + 14) * permille / 1000));
   const a = scorePlayer(state, 0);
   for (const key of ['cities', 'population', 'techs', 'knockdowns'] as const) expect(compareScores({ ...a, [key]: a[key] + 1 }, a)).toBeLessThan(0);
   state.players[0] = { ...structuredClone(state.players[1]), id: 0 };

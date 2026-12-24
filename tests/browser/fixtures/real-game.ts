@@ -20,7 +20,10 @@ export type RealGameOptions = {
   roundLimit?: 100 | 200 | 300;
   leaderIds?: LeaderId[];
   expansionVersion?: 1;
+  gameplayVersion?: GameSetup['gameplayVersion'];
   stopAtUnits?: number;
+  /** Optional scripted choices for seat zero only. AI seats always use the production planner. */
+  humanOrders?: ReadonlyMap<number, Command['action']>;
 };
 
 export type RealGame = {
@@ -31,12 +34,14 @@ export type RealGame = {
   maxCommands: Command[];
   maxUnits: number;
   invalid: number;
+  rejections: { round: number; command: Command; reason: string }[];
   milestones: Record<string, number>;
 };
 
 export function generateRealGame(options: RealGameOptions): RealGame {
   const setup: GameSetup = {
     seed: options.seed, width: options.width, height: options.height, roundLimit: options.roundLimit ?? 100,
+    ...(options.gameplayVersion === undefined ? {} : { gameplayVersion: options.gameplayVersion }),
     ...(options.expansionVersion ? { expansionVersion: options.expansionVersion } : {}),
     players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', ...(options.leaderIds?.[0] ? { leaderId: options.leaderIds[0] } : {}) },
@@ -50,18 +55,22 @@ export function generateRealGame(options: RealGameOptions): RealGame {
   let maxCommands: Command[] = [];
   let maxUnits = 0;
   let invalid = 0;
+  const rejections: RealGame['rejections'] = [];
   const commands: Command[] = [];
   const memory: RejectedCitySite[] = [];
   const milestones: Record<string, number> = {};
   const first = (name: string) => { if (milestones[name] === undefined) milestones[name] = commands.length - 1; };
   while (!state.outcome && state.commandSeq < 100_000) {
     const view = observe(state, state.activePlayerId, content);
-    const command = planNext(view, { ...RULE_QUERIES, content }, memory);
+    const order = view.playerId === 0 && options.humanOrders?.get(view.commandSeq);
+    const command = order ? { actorId: 0, expectedSeq: view.commandSeq, action: order }
+      : planNext(view, { ...RULE_QUERIES, content }, memory);
     const result = step(state, command, content);
     let accepted = result;
     let acceptedCommand = command;
     if (!result.ok) {
       invalid++;
+      rejections.push({ round: state.round, command: structuredClone(command), reason: result.reason });
       rememberCityRejection(memory, view, command, result.reason);
       acceptedCommand = { actorId: view.playerId, expectedSeq: view.commandSeq, action: { type: 'EndTurn' } };
       accepted = step(state, acceptedCommand, content);
@@ -84,7 +93,7 @@ export function generateRealGame(options: RealGameOptions): RealGame {
     }
   }
   if (state.outcome) milestones.outcome = commands.length - 1;
-  return { setup, commands, finalState: state, maxState, maxCommands, maxUnits, invalid, milestones };
+  return { setup, commands, finalState: state, maxState, maxCommands, maxUnits, invalid, rejections, milestones };
 }
 
 export function realGameLog(game: RealGame, commands = game.commands): CommandLog {

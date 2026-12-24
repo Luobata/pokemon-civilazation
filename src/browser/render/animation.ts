@@ -182,6 +182,7 @@ export const LUNGE_MS = 150;
 export const MELEE_IMPACT_MS = 150;
 export const RANGED_IMPACT_MS = 270;
 export const PROJECTILE_FROM_MS = 100;
+export const COUNTER_LAUNCH_OFFSET_MS = 40;
 export const COUNTER_DELAY_MS = 180;
 export const NUMBER_MS = 450;
 export const IMPACT_MS = 380;
@@ -238,6 +239,8 @@ export type BattleSpec = {
   onFinish?(): void;
   /** Runs when the hit lands and, with a counter, when the counter lands. */
   onImpact?(counter: boolean): void;
+  /** Runs once when a presentable counter-attack launches (`impact + COUNTER_LAUNCH_OFFSET_MS`), strictly between main impact and counter impact. */
+  onCounterLaunch?(): void;
 };
 /** When the hit and the counter-attack land, and how long the whole battle plays. */
 export function battleTiming(spec: Pick<BattleSpec, 'counterDamage' | 'ranged' | 'targetDown' | 'attackerDown' | 'capture'>) {
@@ -257,8 +260,12 @@ export function battleTrack(spec: BattleSpec): Track {
   const back = hexToWorld(nearestCopy(target, attacker, map));
   const attackColor = spec.attackColor ?? '#FFF3C4', counterColor = spec.counterColor ?? '#D4DED5';
   const hint = matchupHint(spec.effectiveness);
-  const onImpact = spec.onImpact;
-  const cues = onImpact ? [{ at: impact, run: () => onImpact(false) }, ...(counter === null ? [] : [{ at: counter, run: () => onImpact(true) }])] : undefined;
+  const onImpact = spec.onImpact, onCounterLaunch = spec.onCounterLaunch;
+  const cueList: { at: number; run(): void }[] = [];
+  if (onImpact) cueList.push({ at: impact, run: () => onImpact(false) });
+  if (counter !== null && onCounterLaunch) cueList.push({ at: impact + COUNTER_LAUNCH_OFFSET_MS, run: onCounterLaunch });
+  if (counter !== null && onImpact) cueList.push({ at: counter, run: () => onImpact(true) });
+  const cues = cueList.length ? cueList : undefined;
   const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
   /** Afterimage of a unit that went down at `at`: unchanged before, then sinks (with motion), greys and fades. */
   const ghost = (unit: UnitMarkIdentity, position: Point, elapsed: number, at: number, frame: AnimationFrame) => {
@@ -304,8 +311,8 @@ export function battleTrack(spec: BattleSpec): Track {
         if (motion) addShake(frame, shakeAt(since, shakeAmplitude(damage)));
       }
       if (counter !== null) {
-        if (motion && spec.ranged && elapsed >= impact + 40 && elapsed < counter)
-          frame.effects.push({ kind: 'projectile', from: there, to: back, color: counterColor, progress: (elapsed - impact - 40) / (counter - impact - 40) });
+        if (motion && spec.ranged && elapsed >= impact + COUNTER_LAUNCH_OFFSET_MS && elapsed < counter)
+          frame.effects.push({ kind: 'projectile', from: there, to: back, color: counterColor, progress: (elapsed - impact - COUNTER_LAUNCH_OFFSET_MS) / (counter - impact - COUNTER_LAUNCH_OFFSET_MS) });
         if (elapsed >= counter) {
           const since = elapsed - counter;
           if (since < IMPACT_MS) {

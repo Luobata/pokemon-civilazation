@@ -149,12 +149,276 @@ test.describe('phone landscape', () => {
     await touch('touchEnd', []);
     await expect(page.locator('#screen-host')).toBeHidden();
     await expect.poll(async () => (await shellState(page)).round, { timeout: 20_000 }).toBe(2);
-    expect(await page.evaluate(() => localStorage.getItem('pokemon-civilization-autosave')?.length ?? 0)).toBeGreaterThan(1000);
+    expect(await page.evaluate(() => localStorage.getItem('pokemon-civilization-autosave-v30')?.length ?? 0)).toBeGreaterThan(1000);
     await page.reload();
     await expect(page.locator('.resume-bar')).toContainText('第 2 轮');
     await page.locator('[data-resume="yes"]').tap();
     await expect.poll(async () => (await shellState(page)).round).toBe(2);
   });
+
+  test('a rejected legacy resume survives pagehide and a new game in a separate slot', async ({ page }) => {
+    const key = 'pokemon-civilization-autosave';
+    const original = JSON.stringify({ state: { round: 9 }, formatVersion: 0 });
+    await page.addInitScript(({ key, original }) => localStorage.setItem(key, original), { key, original });
+    await page.goto('/?layout=phone');
+    await expect(page.locator('.resume-bar')).toContainText('第 9 轮');
+    await page.locator('[data-resume="yes"]').tap();
+    await expect(page.locator('.resume-bar')).toContainText('原档已保留');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect(await page.evaluate(key => localStorage.getItem(key + '-v30'), key)).toBeNull();
+    await page.locator('[data-resume="no"]').tap();
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original);
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key + '-v30')!).state.setup.gameplayVersion, key)).toBe(30);
+  });
+
+  for (const scenario of ['pending', 'rejected', 'rejected-v30'] as const) {
+    test(`menu new game re-enables autosave after ${scenario} resume without replacing the old slot`, async ({ page }) => {
+      const current = 'pokemon-civilization-autosave-v30';
+      const key = scenario === 'rejected-v30' ? current : 'pokemon-civilization-autosave';
+      const original = JSON.stringify({ state: { round: 9 }, formatVersion: 0 });
+      await page.addInitScript(({ key, original }) => {
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, original);
+      }, { key, original });
+      await page.goto('/?layout=phone&seed=31&size=24x16');
+      const bar = page.locator('.resume-bar');
+      await expect(bar).toContainText('第 9 轮');
+      if (scenario !== 'pending') {
+        await page.locator('[data-resume="yes"]').tap();
+        await expect(bar).toContainText('原档已保留');
+      }
+      const background = () => page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      const read = (name: string) => page.evaluate(name => localStorage.getItem(name), name);
+      await background();
+      expect(await read(key)).toBe(original);
+      await page.locator('[data-open-screen="menu"]').tap();
+      await page.locator('#new-game').tap();
+      await expect(bar).toHaveCount(0);
+      const active = await read(current + '-slot') ?? current;
+      expect(active).not.toBe(key);
+      const saved = async () => JSON.parse((await read(active))!).state;
+      expect(await saved()).toMatchObject({ round: 1, setup: { gameplayVersion: 30 } });
+      await page.locator('#end-turn').click({ modifiers: ['Shift'] });
+      await expect.poll(async () => (await saved()).round, { timeout: 20_000 }).toBe(2);
+      const roundTwo = await read(active);
+      await page.evaluate(name => localStorage.removeItem(name), active);
+      await background();
+      expect(await read(active)).toBe(roundTwo);
+      expect(await read(key)).toBe(original);
+      await page.reload();
+      await expect(bar).toContainText('第 2 轮');
+      await page.locator('[data-resume="yes"]').tap();
+      await expect(bar).toHaveCount(0);
+      expect((await shellState(page)).round).toBe(2);
+      expect(await read(key)).toBe(original);
+    });
+  }
+
+  test('legal v30 autosave reuses one slot through repeated prompt, menu and manual switches', async ({ page }) => {
+    test.setTimeout(120_000);
+    const key = 'pokemon-civilization-autosave-v30';
+    const manualKey = 'pokemon-civilization-save-v30';
+    const background = () => page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    const open = (seed: number) => page.goto('/?layout=phone&size=24x16&seed=' + seed);
+    await open(42);
+    await page.locator('[data-open-screen="menu"]').tap();
+    await page.locator('[data-client-action="save"]').tap();
+    const read = (name: string) => page.evaluate(k => localStorage.getItem(k), name);
+    const manual = await read(manualKey);
+    expect(JSON.parse(manual!).state.setup.seed).toBe(42);
+    await background();
+    for (const [i, action] of ['prompt', 'menu', 'load', 'prompt'].entries()) {
+      const prior = await read(key);
+      await open(60 + i);
+      const bar = page.locator('.resume-bar');
+      await expect(bar).toBeVisible();
+      await background();
+      expect(await read(key)).toBe(prior);
+      if (action === 'prompt') await page.locator('[data-resume="no"]').tap();
+      else {
+        await page.locator('[data-open-screen="menu"]').tap();
+        await page.locator(action === 'menu' ? '#new-game' : '#load-game').tap();
+      }
+      await expect(bar).toHaveCount(0);
+      await background();
+      const seed = action === 'load' ? 42 : 60 + i;
+      expect(JSON.parse((await read(key))!).state.setup).toMatchObject({ seed, gameplayVersion: 30 });
+      expect(await page.evaluate(k => Object.keys(localStorage).filter(name => name.startsWith(k)), key)).toEqual([key]);
+      expect(await read(manualKey)).toBe(manual);
+      await page.reload();
+      await page.locator('[data-resume="yes"]').tap();
+      await expect(bar).toHaveCount(0);
+      const loaded = await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.save());
+      expect(JSON.parse(loaded).state.setup.seed).toBe(seed);
+    }
+  });
+
+  for (const failure of ['quota', 'pointer'] as const) {
+    test('autosave ' + failure + ' failure preserves bytes, reports failure and retries without orphan slots', async ({ page }) => {
+      const key = 'pokemon-civilization-autosave-v30';
+      const raw = 'unreadable protected bytes';
+      await page.goto('/?layout=phone&size=24x16&seed=2');
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      if (failure === 'pointer') {
+        await page.addInitScript(({ key, raw }) => {
+          if (!sessionStorage.getItem('seeded')) {
+            localStorage.setItem(key, raw);
+            sessionStorage.setItem('seeded', 'yes');
+          }
+        }, { key, raw });
+      }
+      await page.goto('/?layout=phone&size=24x16&seed=3');
+      await expect(page.locator('.resume-bar')).toBeVisible();
+      const read = (name: string) => page.evaluate(k => localStorage.getItem(k), name);
+      const old = await read(key);
+      if (failure === 'pointer') expect(old).toBe(raw);
+      else expect(JSON.parse(old!).state.setup.seed).toBe(2);
+      await page.evaluate(({ key, failure }) => {
+        const original = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (name, value) {
+          if (name === (failure === 'pointer' ? key + '-slot' : key)) throw new DOMException('full', 'QuotaExceededError');
+          original.call(this, name, value);
+        };
+        window.addEventListener('restore-storage', () => { Storage.prototype.setItem = original; }, { once: true });
+      }, { key, failure });
+      await page.locator('[data-resume="no"]').tap();
+      const error = page.locator('#autosave-error');
+      await expect(error).toContainText('自动保存失败');
+      const background = () => page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await background();
+      expect(await read(key)).toBe(old);
+      const names = () => page.evaluate(k => Object.keys(localStorage).filter(name => name.startsWith(k)), key);
+      expect(await names()).toEqual([key]);
+      await page.evaluate(() => window.dispatchEvent(new Event('restore-storage')));
+      await background();
+      await expect(error).toHaveCount(0);
+      const active = await read(key + '-slot') ?? key;
+      expect(JSON.parse((await read(active))!).state.setup.seed).toBe(3);
+      if (failure === 'pointer') expect(await read(key)).toBe(raw);
+      const before = (await names()).sort();
+      expect(before).toHaveLength(failure === 'pointer' ? 3 : 1);
+      await page.reload();
+      await page.locator('[data-resume="no"]').tap();
+      await expect(page.locator('.resume-bar')).toHaveCount(0);
+      expect((await names()).sort()).toEqual(before);
+      if (failure === 'pointer') expect(await read(key)).toBe(raw);
+    });
+  }
+
+  test('two pages rejecting the same autosave cannot steal the published pointer or keep writing an orphan', async ({ page, context }) => {
+    const key = 'pokemon-civilization-autosave-v30', pointer = key + '-slot';
+    const manual = 'pokemon-civilization-save-v30';
+    const other = await context.newPage();
+    await page.goto('/guide.html');
+    await page.evaluate(({ key, manual }) => {
+      localStorage.setItem(key, 'rejected bytes');
+      localStorage.setItem(manual, 'manual bytes');
+    }, { key, manual });
+    for (const [i, tab] of [page, other].entries()) {
+      await tab.goto('/?layout=phone&size=24x16&seed=' + (41 + i));
+      await tab.locator('[data-resume="yes"]').tap();
+      await expect(tab.locator('.resume-bar')).toContainText('原档已保留');
+    }
+    const read = (name: string) => page.evaluate(name => localStorage.getItem(name), name);
+    await page.locator('[data-resume="no"]').tap();
+    const first = (await read(pointer))!;
+    expect(first).toMatch(/^pokemon-civilization-autosave-v30-\d/);
+    const saved = await read(first);
+    expect(JSON.parse(saved!).state.setup.seed).toBe(41);
+    await other.locator('[data-resume="no"]').tap();
+    await expect(other.locator('#autosave-error')).toContainText('自动保存失败');
+    await other.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect(await read(pointer)).toBe(first);
+    expect(await read(first)).toBe(saved);
+    expect(await page.evaluate(k => Object.keys(localStorage).filter(x => x.startsWith(k)).sort(), key)).toEqual([key, pointer, first].sort());
+    const replacement = key + '-999';
+    await other.evaluate(({ pointer, replacement }) => {
+      localStorage.setItem(replacement, 'other page');
+      localStorage.setItem(pointer, replacement);
+    }, { pointer, replacement });
+    await page.locator('#end-turn').click({ modifiers: ['Shift'] });
+    await expect.poll(async () => (await shellState(page)).round, { timeout: 20_000 }).toBe(2);
+    await expect(page.locator('#autosave-error')).toContainText('自动保存失败');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect(await read(pointer)).toBe(replacement);
+    expect(await read(first)).toBe(saved);
+    expect(await read(replacement)).toBe('other page');
+    expect(await read(key)).toBe('rejected bytes');
+    expect(await read(manual)).toBe('manual bytes');
+  });
+
+  for (const action of ['replace', 'remove'] as const) {
+    test('autosave refuses a foreign same-slot ' + action + ' even after pagehide', async ({ page, context }) => {
+      const key = 'pokemon-civilization-autosave-v30';
+      const other = await context.newPage();
+      await other.goto('/guide.html');
+      await page.goto('/?layout=phone&size=24x16&seed=45');
+      const hide = () => page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await hide();
+      expect(await page.evaluate(key => localStorage.getItem(key)?.length, key)).toBeGreaterThan(1000);
+      await page.evaluate(key => window.addEventListener('storage', event => {
+        if (event.key === key) document.body.dataset.externalChange = 'yes';
+      }), key);
+      await other.evaluate(({ key, action }) => {
+        if (action === 'replace') localStorage.setItem(key, 'foreign bytes');
+        else localStorage.removeItem(key);
+      }, { key, action });
+      await expect(page.locator('body')).toHaveAttribute('data-external-change', 'yes');
+      await hide();
+      await expect(page.locator('#autosave-error')).toContainText('自动保存失败');
+      expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(action === 'replace' ? 'foreign bytes' : null);
+      expect(await page.evaluate(key => localStorage.getItem(key + '-slot'), key)).toBeNull();
+    });
+  }
+
+  test('autosave rechecks the pointer during publication and cleans up only its unpublished data', async ({ page }) => {
+    const key = 'pokemon-civilization-autosave-v30';
+    await page.addInitScript(key => localStorage.setItem(key, 'rejected'), key);
+    await page.goto('/?layout=phone&size=24x16&seed=40');
+    await page.evaluate(key => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        original.call(this, name, value);
+        if (name.startsWith(key + '-') && name !== key + '-slot') {
+          Storage.prototype.setItem = original;
+          original.call(this, key + '-999', 'foreign');
+          original.call(this, key + '-slot', key + '-999');
+        }
+      };
+    }, key);
+    await page.locator('[data-resume="no"]').tap();
+    await expect(page.locator('#autosave-error')).toContainText('自动保存失败');
+    const values = await page.evaluate(key => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith(key)).map(k => [k, localStorage.getItem(k)])), key);
+    expect(values).toEqual({ [key]: 'rejected', [key + '-999']: 'foreign', [key + '-slot']: key + '-999' });
+  });
+
+  for (const version of [27, 28, 29]) {
+    test('verified v' + version + ' resume keeps one autosave through repeated reloads and preserves the legacy bytes', async ({ page }) => {
+      test.setTimeout(120_000);
+      const legacy = 'pokemon-civilization-autosave', key = legacy + '-v30';
+      await page.goto('/?layout=phone&size=24x16&seed=52&gameplay=' + version);
+      const original = await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.save());
+      expect(JSON.parse(original).state.setup.gameplayVersion).toBe(version);
+      await page.goto('/guide.html');
+      await page.evaluate(({ legacy, key, original }) => {
+        localStorage.removeItem(key);
+        localStorage.setItem(legacy, original);
+      }, { legacy, key, original });
+      await page.goto('/?layout=phone&size=24x16&seed=81');
+      for (let i = 0; i < 3; i++) {
+        if (i) await page.reload();
+        await page.locator('[data-resume="yes"]').tap();
+        await expect(page.locator('.resume-bar')).toHaveCount(0);
+        await expect(page.locator('#current-gameplay')).toHaveText('本局 v' + version);
+        if (i === 0) await page.locator('#end-turn').click({ modifiers: ['Shift'] });
+        await expect.poll(async () => (await shellState(page)).round, { timeout: 20_000 }).toBe(2);
+        await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+        await expect(page.locator('#autosave-error')).toHaveCount(0);
+        expect(await page.evaluate(k => Object.keys(localStorage).filter(x => x.startsWith(k)), key)).toEqual([key]);
+        expect(await page.evaluate(k => localStorage.getItem(k), legacy)).toBe(original);
+        expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)!).state.setup, key)).toMatchObject({ seed: 52, gameplayVersion: version });
+      }
+    });
+  }
 
   test('the Android shell user agent / ?client=android marks the shell and shows its settings entry', async ({ page }) => {
     await page.goto('/?seed=12345&client=android');

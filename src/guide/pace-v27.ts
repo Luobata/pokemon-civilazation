@@ -7,7 +7,7 @@ const tip = (...lines: string[]) => `<div class="tip">${lines.map(line => `<p>${
 
 export const PACE_V27_SECTIONS: readonly GuideSection[] = [
   { id: 'opening-safety', group: '开局', title: '开局安全：职能单位受惊撤退、近处城址', badge: 'v27 预览', html: `
-    <p>gameplay v27 起（新局默认仍是 v26），野生宝可梦不再“一击带走”开拓队、工匠和商队。</p>
+    <p>gameplay v27 起，野生宝可梦不再“一击带走”开拓队、工匠和商队。</p>
     <ul>
       <li>${uiIcon('startled', { size: 16, label: '受惊撤退' })} <strong>受惊撤退</strong>：会出手的野生宝可梦在轮末本该打一个职能单位时，改为把它<strong>吓跑</strong>——职能单位退到身边一个离这只野生 2 格、能进入的空格（多个时取格号最小的），没有受伤；这只野生本轮不再打别人。周围没有这样的空格时照旧被打。只对野生宝可梦：劲敌、别的文明和极巨巢穴的首领不变。与己方宝可梦同格的职能单位本来就不会被打（v26 护送）。</li>
       <li><strong>近处城址</strong>：AI 认定的合法城址只要求周围 <strong>${O.aiSiteRadius} 圈</strong>都探索过（v26 要 3 圈），所以开局更早知道去哪建城。第 3 圈里如果藏着看不见的城市，建城会被拒绝（离城市要 ≥ 4 格），这时 AI 记住这个格子不再试——你的推荐城址图钉也会在悬停卡里用 ${uiIcon('cloud', { size: 14, label: '未探索' })} 提醒“周围还有未探索的格子，可能有看不见的城市”。</li>

@@ -123,3 +123,45 @@ for (const width of [390, 768, 1280]) test(`leader cards and skill descriptions 
   }
   await page.screenshot({ path: `test-results/screenshots/leaders-${width}.png`, fullPage: false });
 });
+
+test('a mismatched legacy save never replaces the session or gets overwritten by a new save', async ({ page }) => {
+  const key = 'pokemon-civilization-save';
+  await page.goto('/?seed=31&size=24x16');
+  const initial = await state(page);
+  const raw = await page.evaluate(async () => {
+    const saved = JSON.parse((await import('/src/browser/main.ts' as string)).developerAdapter.save());
+    saved.state.round += 1;
+    return JSON.stringify(saved);
+  });
+  await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key, raw });
+  await openScreen(page, 'menu');
+  await page.locator('#load-game').click();
+  await expect(page.locator('#action-notice')).toContainText('原档已保留');
+  expect(canonicalSerialize(await state(page))).toBe(canonicalSerialize(initial));
+  await openScreen(page, 'menu');
+  await page.locator('#save-game').click();
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(raw);
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key + '-v30')!), key);
+  expect(saved.state.setup.gameplayVersion).toBe(30);
+  expect(saved.log.setup.gameplayVersion).toBe(30);
+});
+
+test('an incompatible current manual slot survives a save even before a load attempt', async ({ page }) => {
+  const key = 'pokemon-civilization-save-v30';
+  await page.goto('/?seed=31&size=24x16');
+  const original = await page.evaluate(async key => {
+    const saved = JSON.parse((await import('/src/browser/main.ts' as string)).developerAdapter.save());
+    saved.state.round += 1;
+    const raw = JSON.stringify(saved);
+    localStorage.setItem(key, raw);
+    return raw;
+  }, key);
+  const initial = await state(page);
+  for (const action of ['save', 'load', 'save']) {
+    await openScreen(page, 'menu');
+    await page.locator('#' + action + '-game').click();
+    await expect(page.locator('#action-notice')).toContainText('原档已保留');
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original);
+    expect(canonicalSerialize(await state(page))).toBe(canonicalSerialize(initial));
+  }
+});

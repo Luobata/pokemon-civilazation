@@ -50,15 +50,16 @@ function threePlayerSetup(gameplayVersion: GameplayVersion): GameSetup {
 }
 
 describe('W2a: v30 skeleton', () => {
-  test('registers gameplayVersion 30 without changing LATEST_GAMEPLAY_VERSION or opening public room entry', () => {
+  test('registers gameplayVersion 30 as the public default and rejects future versions', () => {
     expect(GAMEPLAY_VERSIONS).toEqual([27, 28, 29, 30]);
-    expect(PUBLIC_GAMEPLAY_VERSIONS).toEqual([27, 28, 29]);
-    expect(LATEST_GAMEPLAY_VERSION).toBe(29);
+    expect(PUBLIC_GAMEPLAY_VERSIONS).toEqual([27, 28, 29, 30]);
+    expect(LATEST_GAMEPLAY_VERSION).toBe(30);
     expect(isGameplayVersion(30)).toBe(true);
     expect(isGameplayVersion(31)).toBe(false);
     expect(isPublicGameplayVersion(29)).toBe(true);
-    expect(isPublicGameplayVersion(30)).toBe(false);
-    expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 30 })).toBeNull();
+    expect(isPublicGameplayVersion(30)).toBe(true);
+    expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 30 })?.gameplayVersion).toBe(30);
+    expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 31 })).toBeNull();
   });
 
   test('isV30 detects v30 across GameState, GameSetup, PlayerView, bare version, and undefined', () => {
