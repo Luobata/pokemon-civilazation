@@ -109,9 +109,62 @@ test('v30 faith UI: comparison cards, >=50 pressure alert, city pressure bar + p
 
   // 7. Mobile landscape (844x390) overflow & layout sanity check.
   await page.setViewportSize({ width: 844, height: 390 });
-  await expect(enemyRow).toBeVisible();
-  await enemyRow.scrollIntoViewIfNeeded();
-  expect(await faithCard.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const faithCardSelector = '#expansion-panel details[data-system="s40-faith"]';
+  const enemyRowSelector = `${faithCardSelector} #faith-spread-targets [data-spread-target="${fixture.enemyCityId}"][data-owner="1"]`;
+  await page.waitForFunction(
+    (selector: string) => {
+      const map = document.querySelector<HTMLCanvasElement>('#map');
+      if (!map || window.innerWidth !== 844 || window.innerHeight !== 390) return false;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (map.clientWidth !== 844 || map.clientHeight !== 390) return false;
+      if (map.width !== Math.round(844 * dpr) || map.height !== Math.round(390 * dpr)) return false;
+      const row = document.querySelector<HTMLElement>(selector);
+      if (!row || !row.isConnected) return false;
+      const rect = row.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    },
+    enemyRowSelector,
+  );
+  await expect.poll(() =>
+    page.evaluate(
+      (selector: string) =>
+        new Promise<boolean>(resolve => {
+          requestAnimationFrame(() => {
+            const first = document.querySelector<HTMLElement>(selector);
+            const firstRect = first?.getBoundingClientRect();
+            requestAnimationFrame(() => {
+              const second = document.querySelector<HTMLElement>(selector);
+              const secondRect = second?.getBoundingClientRect();
+              resolve(
+                Boolean(first && second && first === second && second.isConnected && firstRect && secondRect) &&
+                  Math.abs(firstRect!.top - secondRect!.top) < 0.5 &&
+                  Math.abs(firstRect!.left - secondRect!.left) < 0.5 &&
+                  Math.abs(firstRect!.width - secondRect!.width) < 0.5 &&
+                  Math.abs(firstRect!.height - secondRect!.height) < 0.5,
+              );
+            });
+          });
+        }),
+      enemyRowSelector,
+    ),
+  ).toBe(true);
+  const mobileFaithCard = page.locator(faithCardSelector);
+  const mobileEnemyRow = page.locator(enemyRowSelector);
+  await expect(mobileEnemyRow).toBeVisible();
+  await expect(mobileEnemyRow).toContainText('压力 50/100');
+  await expect(mobileEnemyRow.locator('button')).toBeDisabled();
+  await expect(mobileEnemyRow).toContainText('本回合已对该城传教');
+  await mobileEnemyRow.scrollIntoViewIfNeeded();
+  await expect(mobileEnemyRow).toBeInViewport();
+  const mobileRowBox = await mobileEnemyRow.boundingBox();
+  const screenBodyBox = await page.locator('#screen-world .screen-body').boundingBox();
+  expect(mobileRowBox).not.toBeNull();
+  expect(screenBodyBox).not.toBeNull();
+  expect(mobileRowBox!.x).toBeGreaterThanOrEqual(0);
+  expect(mobileRowBox!.x + mobileRowBox!.width).toBeLessThanOrEqual(844 + 1);
+  expect(mobileRowBox!.y).toBeGreaterThanOrEqual(Math.max(0, screenBodyBox!.y - 1));
+  expect(mobileRowBox!.y + mobileRowBox!.height).toBeLessThanOrEqual(Math.min(390, screenBodyBox!.y + screenBodyBox!.height + 1));
+  expect(await mobileFaithCard.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: `${dir}/v30-faith-targets-mobile.png` });
 
   expect(errors).toEqual([]);

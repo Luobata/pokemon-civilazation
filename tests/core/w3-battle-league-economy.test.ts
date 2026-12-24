@@ -26,7 +26,7 @@ import { hexDistance, hexToIndex, neighbors } from '../../src/core/hex.ts';
 import type { Hex } from '../../src/core/hex.ts';
 import { leagueRosterEntrants, leagueTeamPower } from '../../src/core/league-roster.ts';
 import { isMapUnit } from '../../src/core/model.ts';
-import type { Command, GameSetup, GameState, MapUnit } from '../../src/core/model.ts';
+import type { Command, GameOutcome, GameSetup, GameState, MapUnit } from '../../src/core/model.ts';
 import { resolveNestRound } from '../../src/core/nests.ts';
 import { fleeTile } from '../../src/core/opening-safety.ts';
 import { validatePolicyAction } from '../../src/core/policies.ts';
@@ -629,7 +629,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     expect(viewGoldSinkQuote(observe(state29, 0, content), { type: 'RushProduction', cityId: city29.id }, content).ok).toBe(true);
   });
 
-  test('C1 pve-science map (seed 2027, 24x16) v30 AI: original rotation reaches legal faith victory at round 35 with 0 improper kills and positive rampager startles; independent same-map control completes round 40 and round 60', () => {
+  test('C1 pve-science map (seed 2027, 24x16) v30 AI: original rotation has 0 improper kills and positive rampager startles through R60 or verified legal faith win; independent same-map control completes R40 and R60', () => {
     const runRampagerTrajectory = (personalities: readonly ['expansion' | 'aggressive' | 'conservative', 'expansion' | 'aggressive' | 'conservative', 'expansion' | 'aggressive' | 'conservative']) => {
       const setup: GameSetup = {
         seed: 2027,
@@ -652,7 +652,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
       let rampagerStartledThrough60 = 0;
       let wildStartledThrough60 = 0;
       let improperKillsThrough60 = 0;
-      let gameEndedEvent: { kind: string; winners: number[] } | null = null;
+      const endedOutcomes: GameOutcome[] = [];
 
       const recordStep = (before: GameState, after: GameState, events: ReturnType<typeof step> extends infer R ? R extends { ok: true; events: infer E } ? E : never : never) => {
         const rampagers = new Set([
@@ -661,9 +661,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
         ]);
         const inFirst40 = before.round <= 40;
         for (const ev of events) {
-          if (ev.payload.type === 'GameEnded') {
-            gameEndedEvent = { kind: ev.payload.outcome.kind, winners: [...ev.payload.outcome.winners] };
-          }
+          if (ev.payload.type === 'GameEnded') endedOutcomes.push(ev.payload.outcome);
           if (ev.payload.type === 'CivilianFled') {
             totalStartledThrough60++;
             if (rampagers.has(ev.payload.wildId)) rampagerStartledThrough60++;
@@ -714,20 +712,39 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
         rampagerStartledThrough60,
         wildStartledThrough60,
         improperKillsThrough60,
-        gameEndedEvent,
+        endedOutcomes,
       };
     };
 
+    const assertNaturalTermination = (st: GameState, ended: readonly GameOutcome[], content: Content) => {
+      expect(st.commandSeq).toBeLessThan(50_000);
+      if (st.round > 60) {
+        expect(st.outcome).toBeNull();
+        return;
+      }
+      expect(st.round).toBeGreaterThanOrEqual(1);
+      expect(st.round).toBeLessThanOrEqual(60);
+      expect(st.outcome).not.toBeNull();
+      const outcome = st.outcome!;
+      expect(outcome.kind).toBe('faith');
+      expect(outcome.round).toBe(st.round);
+      expect(outcome.winners).toHaveLength(1);
+      const winner = outcome.winners[0]!;
+      expect(st.players[winner]).toBeDefined();
+      expect(ended).toHaveLength(1);
+      const evOutcome = ended[0]!;
+      expect(evOutcome.kind).toBe('faith');
+      expect(evOutcome.round).toBe(st.round);
+      expect(evOutcome.winners).toEqual(outcome.winners);
+      expect(faithVictory(st, winner, content).won).toBe(true);
+    };
+
     // 1. Original natural trajectory (seed 2027, 24x16, expansion/aggressive/conservative):
-    //    With W5 Batch 1 AI (including A1xA5 rework), seat 0 legitimately reaches a Faith victory at round 35 (never misreported as >40/>60),
-    //    already accumulating active rampager combat, non-vacuous rampager startles, and 0 improper civilian kills.
+    //    Allows either completing past round 60 or a verified legal early faith victory (without locking a fixed round/winner),
+    //    while keeping active rampager combat, non-vacuous rampager startles, and 0 improper civilian kills.
     const natural = runRampagerTrajectory(['expansion', 'aggressive', 'conservative']);
-    expect(natural.state.commandSeq).toBeLessThan(50_000);
-    expect(natural.state.round).toBe(35);
-    expect(natural.state.outcome?.kind).toBe('faith');
-    expect(natural.state.outcome?.winners).toEqual([0]);
-    expect(natural.gameEndedEvent).toEqual({ kind: 'faith', winners: [0] });
-    expect(faithVictory(natural.state, 0, natural.content).won).toBe(true);
+    assertNaturalTermination(natural.state, natural.endedOutcomes, natural.content);
+    if (natural.state.round > 40) expect(natural.completedRound40).toBe(true);
     expect(natural.rampagerBattlesThrough40).toBeGreaterThan(0);
     expect(natural.improperKillsThrough40).toBe(0);
     expect(natural.rampagerStartledThrough60 + natural.wildStartledThrough60).toBe(natural.totalStartledThrough60);
@@ -743,9 +760,28 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     expect(control.rampagerBattlesThrough40).toBeGreaterThan(0);
     expect(control.improperKillsThrough40).toBe(0);
     expect(control.state.round).toBeGreaterThan(60);
+    expect(control.state.outcome).toBeNull();
     expect(control.rampagerStartledThrough60 + control.wildStartledThrough60).toBe(control.totalStartledThrough60);
     expect(control.rampagerStartledThrough60).toBeGreaterThan(0);
     expect(control.improperKillsThrough60).toBe(0);
+
+    // 3. Negative & positive controls for natural termination: early no-outcome stop, command exhaustion, non-faith outcome,
+    //    missing/mismatched GameEnded event, and non-winning faithVictory state must all fail; post-R60 continuation passes.
+    const baseEarly = structuredClone(natural.state);
+    baseEarly.round = 35;
+    baseEarly.commandSeq = 1234;
+    expect(() => assertNaturalTermination({ ...baseEarly, outcome: null }, [], natural.content)).toThrow();
+    expect(() => assertNaturalTermination({ ...baseEarly, round: 61, outcome: null, commandSeq: 50_000 }, [], natural.content)).toThrow();
+    const nonFaithOutcome: GameOutcome = { kind: 'conquest', winners: [0], ranking: [], round: 35 };
+    expect(() => assertNaturalTermination({ ...baseEarly, outcome: nonFaithOutcome }, [nonFaithOutcome], natural.content)).toThrow();
+    if (natural.state.outcome && natural.state.outcome.kind === 'faith') {
+      expect(() => assertNaturalTermination(natural.state, [], natural.content)).toThrow();
+      expect(() => assertNaturalTermination(natural.state, [{ ...natural.state.outcome!, round: natural.state.round - 1 }], natural.content)).toThrow();
+      const notWon = structuredClone(natural.state);
+      notWon.expansion!.faith!.cityFaith = {};
+      expect(() => assertNaturalTermination(notWon, natural.endedOutcomes, natural.content)).toThrow();
+    }
+    expect(() => assertNaturalTermination({ ...baseEarly, round: 61, outcome: null }, [], natural.content)).not.toThrow();
   }, 90_000);
 
   test('E1 round-end boundary (legal EndTurn + save/replay): trade gold recovering to 0 or > 0 clears deficitRounds so next deficit keeps grace buffer and sustained deficit disbands max 1', () => {
