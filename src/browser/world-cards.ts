@@ -33,7 +33,9 @@ import { trainerChip, viewLeagueTrainer } from './trainer-card.ts';
 import { conditionLines, duelConditions, rivalTrail } from './rival-tracker.ts';
 import { cityName } from './city-names.ts';
 import { GREAT_PEOPLE_BY_ID, GREAT_PERSON_CATEGORIES } from '../content/great-people.ts';
+import { isV30 } from '../content/pace-v30.ts';
 import { NEST_TIER_NAMES, nestTier } from '../core/nest-growth.ts';
+import { previewWinRateTier } from './lineup-picker.ts';
 
 type Pokemon = Extract<MapUnit, { kind: 'pokemon' }>;
 export type WorldCardId = 'gym' | 'rival' | 'conference' | 'contest' | 'nest' | 'sanctuary' | 'legend' | 'capture' | 'evolution'
@@ -86,13 +88,15 @@ export function worldCards(view: PlayerView, content: Content = contentForView(v
     const open = nearest(view, circuit.gyms.filter(gym => !won.includes(gym.id)));
     if (open) {
       const gym = open.item, ready = (circuit.readyAt[gym.id] ?? 0) <= view.round;
+      const tier = previewWinRateTier(view, { kind: 'gym', key: String(gym.id) }, content);
       cards.push({ id: 'gym', title: `${GYM_LEADERS[gym.leader].name}的道馆`, art: { icon: `gym:${gym.typeId}` },
-        status: `${TYPE_NAMES[gym.typeId]} · 馆主 ${next.members} 只${STAGE_NAMES[next.stage]}${ready ? '' : ` · ${circuit.readyAt[gym.id] - view.round} 轮后可再挑战`}`,
-        tip: `下一座道馆：${GYM_LEADERS[gym.leader].name}（${TYPE_NAMES[gym.typeId]}属性）。\n你的下一位馆主：${next.members} 只${STAGE_NAMES[next.stage]}，战力 ${next.power}（随你已有的徽章数提高）。\n徽章 ${won.length}/${GYM_RULES_V24.gymCount}。${gymTeamRule(view)}。`,
+        status: `${TYPE_NAMES[gym.typeId]} · 馆主 ${next.members} 只${STAGE_NAMES[next.stage]}${tier ? ` · 预计${tier.label}` : ''}${ready ? '' : ` · ${circuit.readyAt[gym.id] - view.round} 轮后可再挑战`}`,
+        tip: `下一座道馆：${GYM_LEADERS[gym.leader].name}（${TYPE_NAMES[gym.typeId]}属性）。\n你的下一位馆主：${next.members} 只${STAGE_NAMES[next.stage]}，战力 ${next.power}（随你已有的徽章数提高）。\n徽章 ${won.length}/${GYM_RULES_V24.gymCount}。${gymTeamRule(view)}。${tier ? `\n按当前就近阵容估算：${tier.label}（${tier.percent}%，详见阵容选择器）。` : ''}`,
         urgency: 3, distance: finite(open.distance), tileIndex: gym.tileIndex });
     } else if (won.length >= GYM_RULES_V24.gymCount && !circuit.eliteFour[me]?.won) {
-      cards.push({ id: 'gym', title: '四天王', art: { icon: 'trophy' }, status: `徽章已集齐 · 派 ${GYM_RULES_V24.eliteFour.team} 只连战`,
-        tip: `集齐 ${GYM_RULES_V24.gymCount} 枚徽章，可以挑战四天王（${ELITE_FOUR.map(member => member.name).join('、')}）：赢了冠军赛头衔 +1（每局一次）。`, urgency: 1, distance: null });
+      const tier = previewWinRateTier(view, { kind: 'elite', key: '' }, content);
+      cards.push({ id: 'gym', title: '四天王', art: { icon: 'trophy' }, status: `徽章已集齐 · 派 ${GYM_RULES_V24.eliteFour.team} 只连战${tier ? ` · 预计${tier.label}` : ''}`,
+        tip: `集齐 ${GYM_RULES_V24.gymCount} 枚徽章，可以挑战四天王（${ELITE_FOUR.map(member => member.name).join('、')}）：赢了冠军赛头衔 +1（每局一次）。${tier ? `\n按当前阵容估算：${tier.label}（${tier.percent}%，详见阵容选择器）。` : ''}`, urgency: 1, distance: null });
     } else if (won.length < GYM_RULES_V24.gymCount) {
       cards.push({ id: 'gym', title: '寻找道馆', art: { icon: 'badge' }, status: `徽章 ${won.length}/${GYM_RULES_V24.gymCount} · 去探索`,
         tip: '还没有发现没挑战过的道馆。派宝可梦探索地图，道馆会出现在已探索的地块上。', urgency: 3, distance: null });
@@ -112,8 +116,9 @@ export function worldCards(view: PlayerView, content: Content = contentForView(v
     } else if (rivals.activeUnitIds.length) {
       // Playtest 2026-11b N2 / O2: in sight, else last seen, else the warned arrival tile (rival-tracker.ts); the duel's conditions in the tip.
       const seen = nearest(view, hunting), trail = rivalTrail(view), spot = seen ? null : trail?.target ?? null;
-      cards.push({ id: 'rival', title: `劲敌${rivals.name}`, art: { icon: 'rival' }, status: `已到达 · 还剩 ${rivals.activeUnitIds.length} 只${trail?.missing ? ` · ${trail.short}` : ''}`,
-        tip: `劲敌${rivals.name}已到达你的领土附近（第 ${rivals.encounter} 次登场）${trail ? `：${trail.where}` : ''}。只打你的宝可梦和城市，不能捕捉；全部击倒有奖励。\n对决条件：\n${conditionLines(duelConditions(view, trail))}`,
+      const tier = previewWinRateTier(view, { kind: 'rival', key: '' }, content);
+      cards.push({ id: 'rival', title: `劲敌${rivals.name}`, art: { icon: 'rival' }, status: `已到达 · 还剩 ${rivals.activeUnitIds.length} 只${tier ? ` · 对决预计${tier.label}` : ''}${trail?.missing ? ` · ${trail.short}` : ''}`,
+        tip: `劲敌${rivals.name}已到达你的领土附近（第 ${rivals.encounter} 次登场）${trail ? `：${trail.where}` : ''}。只打你的宝可梦和城市，不能捕捉；全部击倒有奖励。${tier ? `\n按当前就近阵容估算对决：${tier.label}（${tier.percent}%，详见阵容选择器）。` : ''}\n对决条件：\n${conditionLines(duelConditions(view, trail))}`,
         urgency: 0, distance: seen ? finite(seen.distance) : spot ? ownDistance(view, indexToHex(spot.tileIndex, view.map)) : null,
         ...(seen ? { tileIndex: tileOf(view, seen.item.position) } : spot ? { tileIndex: spot.tileIndex } : {}) });
     } else if (rivals.nextArrival !== null) {
@@ -129,9 +134,10 @@ export function worldCards(view: PlayerView, content: Content = contentForView(v
     const left = championship.nextRound - view.round, titles = championship.titlesByPlayer[me] ?? 0;
     const need = (view.gameplayVersion ?? 0) >= 21 ? victoryTargets(view).championshipTitles : CIVILIZATION_CONTENT.championship.titlesNeededForVictory;
     const peaceful = viewAtPeaceWithAll(view);
+    const tier = previewWinRateTier(view, { kind: 'championship', key: '' }, content);
     cards.push({ id: 'conference', title: `联盟大会 第 ${championship.nextSeason} 届`, art: { icon: 'trophy' },
-      status: `${left <= 0 ? '本轮' : `${left} 轮后`} · ${championship.registration ? '已报名' : '未报名'} · 冠军 ${titles}/${need}`,
-      tip: `第 ${championship.nextRound} 轮举办，六队淘汰赛（前两名轮空）。和平时报名六只宝可梦。\n冠军头衔 ${titles}/${need}：本局（${view.roundLimit} 轮）要 ${need} 个头衔；${circuit ? '四天王最多算 1 个，其余' : '头衔都'}来自联盟大会冠军。`,
+      status: `${left <= 0 ? '本轮' : `${left} 轮后`} · ${championship.registration ? '已报名' : '未报名'} · 冠军 ${titles}/${need}${tier ? ` · 预计${tier.label}` : ''}`,
+      tip: `第 ${championship.nextRound} 轮举办，六队淘汰赛（前两名轮空）。和平时报名六只宝可梦。\n冠军头衔 ${titles}/${need}：本局（${view.roundLimit} 轮）要 ${need} 个头衔；${circuit ? '四天王最多算 1 个，其余' : '头衔都'}来自联盟大会冠军。${tier ? `\n按当前阵容估算：${tier.label}（${tier.percent}%，详见阵容选择器）。` : ''}`,
       urgency: left <= 2 && !championship.registration ? 0 : left <= 2 ? 1 : 3, distance: null,
       lineup: { label: championship.registration ? '调整顺序' : '报名', target: 'championship:', available: peaceful && own.length >= 6 } });
   }
@@ -191,14 +197,41 @@ export function worldCards(view: PlayerView, content: Content = contentForView(v
       urgency: tier >= 2 ? 1 : 2, distance: finite(nest.distance), tileIndex: nest.item.tileIndex });
   }
 
-  // The nearest sanctuary in sight that still has something to do.
-  const sanctuary = nearest(view, exp.civilization.sanctuaries.filter(site => !(site.ownerId === me && site.guardianDefeated)));
+  // The nearest sanctuary that still has something to do (v30: prioritize visible actionable sanctuaries; fogged shows unknown status without leaking live owner/guardian/tablet).
+  const v30 = isV30(view);
+  const visibleTileSet = v30 ? new Set(view.visibleTileIds) : null;
+  const unfinishedSanctuaries = exp.civilization.sanctuaries.filter(site => {
+    const idx = tileOf(view, site.position);
+    const visible = !visibleTileSet || (idx !== undefined && visibleTileSet.has(idx));
+    return !visible || !(site.ownerId === me && site.guardianDefeated);
+  });
+  const visibleSanctuaries = visibleTileSet
+    ? unfinishedSanctuaries.filter(site => {
+      const idx = tileOf(view, site.position);
+      return idx !== undefined && visibleTileSet.has(idx);
+    })
+    : unfinishedSanctuaries;
+  const sanctuary = nearest(view, visibleSanctuaries.length ? visibleSanctuaries : unfinishedSanctuaries);
   if (sanctuary) {
     const site = sanctuary.item;
-    cards.push({ id: 'sanctuary', title: site.name, art: { sprite: pokemonSpritePath(site.guardianSpeciesId) },
-      status: site.ownerId === null ? '未控制 · 建立 80 金' : site.ownerId === me ? `挑战守卫${site.guardianName}` : `${civName(view, site.ownerId)}控制`,
-      tip: `${site.name}：守卫${site.guardianName}，石板「${site.tabletName}」。\n派单位抵达并支付 80 金建立圣所，再派最多三只宝可梦在两格内挑战守卫；集齐四块石板获得起源胜利。`,
-      urgency: 3, distance: finite(sanctuary.distance), tileIndex: tileOf(view, site.position) });
+    const idx = tileOf(view, site.position);
+    const inFog = Boolean(visibleTileSet && (idx === undefined || !visibleTileSet.has(idx)));
+    if (inFog) {
+      cards.push({ id: 'sanctuary', title: site.name, art: { icon: 'wonder' },
+        status: '迷雾中 · 状态未知',
+        tip: `${site.name}：目前位于战争迷雾中，无法查看归属、守卫或石板状态。\n派单位前往侦察；建立未控制圣所需 80 金，集齐四块石板获得起源胜利。`,
+        urgency: 3, distance: finite(sanctuary.distance), tileIndex: idx });
+    } else {
+      const tier = site.ownerId === me && !site.guardianDefeated
+        ? previewWinRateTier(view, { kind: 'guardian', key: site.id }, content)
+        : null;
+      cards.push({ id: 'sanctuary', title: site.name, art: { sprite: pokemonSpritePath(site.guardianSpeciesId) },
+        status: site.ownerId === null ? '未控制 · 建立 80 金'
+          : site.ownerId === me ? `挑战守卫${site.guardianName}${tier ? ` · 预计${tier.label}` : ''}`
+          : `${civName(view, site.ownerId)}控制`,
+        tip: `${site.name}：守卫${site.guardianName}，石板「${site.tabletName}」。\n派单位抵达并支付 80 金建立圣所，再派最多三只宝可梦在两格内挑战守卫；集齐四块石板获得起源胜利。${tier ? `\n按当前就近阵容估算：${tier.label}（${tier.percent}%，详见阵容选择器）。` : ''}`,
+        urgency: 3, distance: finite(sanctuary.distance), tileIndex: idx });
+    }
   }
 
   // The nearest legend trace not yet built.

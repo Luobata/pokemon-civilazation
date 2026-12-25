@@ -4,6 +4,7 @@ import { isPublicGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../content/era
 import type { EraProgression, GameplayVersion } from '../content/eras.ts';
 import { audio, audioSettingsMarkup, bindAudioSettings } from './audio/index.ts';
 import type { SoundId } from './audio/index.ts';
+import { viewProjectedNextGold } from '../core/economy.ts';
 import { usesMovementPoints, reachablePaths } from '../core/movement.ts';
 import { callToArmsToasts, leagueCountdownToast } from './notifications.ts';
 import { renderLeagueResult } from './league-card.ts';
@@ -360,12 +361,30 @@ function controls() {
   const { player } = view.economy;
   const yields = view.economy.cities.reduce((sum, city) => ({ gold: sum.gold + city.yields.gold, research: sum.research + city.yields.research }), { gold: 0, research: 0 });
   const upkeep = [...view.units, ...view.recoveringUnits].filter(unit => unit.ownerId === view.playerId).reduce((sum, unit) => sum + unitDefinition(unit, CONTENT).upkeep, 0);
-  const netGold = yields.gold - upkeep;
+  const projectedNextGold = viewProjectedNextGold(view, CONTENT);
+  const netGold = projectedNextGold - player.gold;
+  const goldDeficit = projectedNextGold < 0 || Boolean(player.bankrupt);
   info.textContent = `种子 ${view.seed} · 第 ${view.round} 轮 · 当前文明 ${view.activePlayerId + 1} · 命令 ${view.commandSeq}`;
   const sizeName = view.map.width === 24 ? '小地图' : view.map.width === 30 ? '标准地图' : '大地图';
   document.querySelector('#map-size-label')!.textContent = `${sizeName} · ${view.map.width} × ${view.map.height}`;
   document.querySelector('#round-display')!.innerHTML = `${view.round} <span>/ ${view.roundLimit}</span>`;
-  document.querySelector('#hud-gold')!.innerHTML = `${player.gold} <span class="delta">${netGold >= 0 ? '+' : ''}${netGold}</span>`;
+  const hudGold = document.querySelector<HTMLElement>('#hud-gold')!;
+  const deficitBadge = player.bankrupt
+    ? ' <span class="deficit-badge" aria-label="破产：无法新训宝可梦">破产</span>'
+    : projectedNextGold < 0
+      ? ' <span class="deficit-badge" aria-label="预计轮末赤字">赤字</span>'
+      : '';
+  hudGold.innerHTML = `${player.gold} <span class="delta${netGold < 0 ? ' negative' : ''}">${netGold >= 0 ? '+' : ''}${netGold}</span>${deficitBadge}`;
+  hudGold.classList.toggle('is-deficit', goldDeficit);
+  const goldResource = hudGold.closest<HTMLElement>('.resource');
+  goldResource?.classList.toggle('is-deficit', goldDeficit);
+  if (goldResource) {
+    goldResource.title = player.bankrupt
+      ? `国库赤字破产（当前 ${player.gold} 金，预计轮末 ${projectedNextGold} 金，已连续赤字 ${player.deficitRounds ?? 1} 轮）：破产期间无法新训宝可梦，持续赤字会按低阶优先遣散维护费单位`
+      : projectedNextGold < 0
+        ? `赤字预警：预计本轮结束国库将降至 ${projectedNextGold} 金（每轮净变化 ${netGold} 金），连续赤字会触发破产并遣散单位`
+        : '';
+  }
   document.querySelector('#hud-research')!.innerHTML = `${yields.research} <span class="delta">/ 轮</span>`;
   document.querySelector('#hud-upkeep')!.innerHTML = `−${upkeep} <span class="delta negative">金币</span>`;
   const essences = view.expansion?.essences;

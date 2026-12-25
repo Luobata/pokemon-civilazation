@@ -12,6 +12,9 @@ test('the game links to the handbook and every leader and species is listed from
 
   await page.goto('/guide.html');
   await expect(page.locator('#guide-version')).toContainText('玩法 v30（新局默认）');
+  await expect(page.locator('#victory')).toContainText('× 1.08');
+  await expect(page.locator('#victory')).toContainText('v29 及更早为 × 1.2');
+  await expect(page.locator('#world')).toContainText('v30 起');
   await expect(page.locator('#startup-notice')).toBeHidden();
   await expect(page.locator('.leader-card')).toHaveCount(LEADER_IDS.length);
   for (const id of LEADER_IDS) await expect(page.locator('.leader-card h3', { hasText: LEADERS[id].name })).toHaveCount(1);

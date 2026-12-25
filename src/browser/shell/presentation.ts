@@ -48,7 +48,7 @@ import { leagueActivityText, showLatestLeagueSeason } from '../league-card.ts';
 import { legendTitle } from '../legend-panel.ts';
 import { WarIntensity, musicMood } from '../music-director.ts';
 import type { NotificationRail } from '../notification-rail.ts';
-import { toastFor } from '../notifications.ts';
+import { overlordTierReached, toastFor } from '../notifications.ts';
 import { battleTrack, captureTrack, evolutionTrack, evolveTrack, moveTrack, tapTrack, wonderRevealTrack } from '../render/animation.ts';
 import type { AnimationFrame, BattleSpec } from '../render/animation.ts';
 import { Timeline } from '../render/index.ts';
@@ -347,6 +347,14 @@ export class PresentationController {
       case 'GreatPersonActivated': return `文明 ${payload.playerId + 1} 发动伟人「${GREAT_PEOPLE_BY_ID[payload.personId]?.name ?? payload.personId}」：${payload.summary}`;
       case 'WorldNestGrew': return `暴走巢穴成长为 ${payload.tier} 级「${NEST_TIER_NAMES[payload.tier]}」`;
       case 'WorldNestSpread': return '暴走巢穴向周围荒野分出了一座新巢';
+      case 'WorldOverlordOffered': {
+        const tier = overlordTierReached(payload.bondBefore, payload.bondAfter);
+        return `文明 ${payload.playerId + 1} 向霸主供奉${payload.currency === 'food' ? '食物' : '金币'}（羁绊 ${payload.bondBefore} → ${payload.bondAfter}${tier ? `，解锁第 ${tier} 档` : ''}）`;
+      }
+      case 'GoldDeficit': return `文明 ${payload.playerId + 1} 国库赤字（${payload.gold} 金，第 ${payload.deficitRounds} 轮）`;
+      case 'UnitRemoved': return payload.reason === 'deficitDisbanded'
+        ? `${this.knownUnitLabels.get(payload.unitId) ?? `文明 ${payload.playerId + 1} 的单位 #${payload.unitId}`} 因国库赤字被遣散`
+        : '';
       case 'DisasterWarned': return `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`;
       case 'DisasterStruck': return `${DISASTER_NAMES[payload.kind]}：改良受损 ${payload.damagedImprovements} 处，单位受伤 ${payload.hurtUnitIds.length} 只`;
       case 'RoadPillaged': return `文明 ${payload.playerId + 1} 拆毁了文明 ${payload.ownerId + 1} 的道路（金币 +${payload.gold}）`;
@@ -417,6 +425,8 @@ export class PresentationController {
       case 'EraAbilityUsed': case 'RaidDynamaxed': return own(payload.playerId, 'formChange');
       case 'WildSpawned': case 'WorldNestSpawned': return ['alarm'];
       case 'WorldRampageStruckCity': return this.knownOwnCityIds.has(payload.cityId) ? ['alarm'] : [];
+      case 'GoldDeficit': case 'UnitRemoved': return own(payload.playerId, 'alarm');
+      case 'WorldOverlordOffered': return payload.playerId === me && overlordTierReached(payload.bondBefore, payload.bondAfter) ? ['notify'] : [];
       case 'GameEnded': return payload.outcome.winners.includes(me) ? ['victory'] : ['defeat'];
       case 'DiplomacyChanged': return payload.relation.a !== me && payload.relation.b !== me ? [] : payload.relation.status === 'war' && payload.relation.changedAtRound >= view.round - 1 ? ['war'] : payload.relation.status === 'peace' && payload.relation.changedAtRound >= view.round - 1 ? ['peace'] : [];
       case 'TurnChanged': return payload.activePlayerId === me ? ['turn'] : [];

@@ -242,8 +242,62 @@ export function cityGoldSinkMarkup(view: PlayerView, cityId: number, disabled: b
       return sinkButton(action, `${name} 立即归队 · ${item.ok ? `${item.gold} 金` : '—'}`, 'medicine', item.ok, item.ok ? `宝可梦中心：还要休养 ${unit.roundsLeft} 轮，花 ${item.gold} 金立即以 25% HP 归队` : quoteText(item));
     }).join('') + '</div>';
 }
-export function bindGoldSinkButtons(root: HTMLElement, issue: (action: Command['action']) => void): void {
-  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-gold-sink]')) button.addEventListener('click', () => issue(JSON.parse(button.dataset.goldSink!) as Command['action']));
+function ensureTmConfirmDialog(): HTMLDialogElement {
+  let dialog = document.querySelector<HTMLDialogElement>('#tm-replace-confirm');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'tm-replace-confirm';
+    dialog.className = 'tm-replace-dialog';
+    dialog.setAttribute('aria-labelledby', 'tm-replace-title');
+    dialog.innerHTML = `<h2 id="tm-replace-title">覆盖已学会的招式学习器？</h2>
+      <p id="tm-replace-body"></p>
+      <p class="unit-note" id="tm-replace-warn">原招式学习器将被覆盖，无法恢复。</p>
+      <div class="dialog-actions">
+        <button type="button" id="tm-replace-cancel">取消</button>
+        <button type="button" class="primary" id="tm-replace-ok">确认覆盖</button>
+      </div>`;
+    document.body.append(dialog);
+  }
+  return dialog;
+}
+
+/**
+ * W5 (U4 / C5): requires a second confirmation dialog when TeachMove overwrites an existing taught move on the unit.
+ * Units without an existing TM execute immediately without extra clicks.
+ */
+export function confirmTeachMove(
+  view: PlayerView | undefined,
+  action: Command['action'],
+  issue: (action: Command['action']) => void,
+): void {
+  if (action.type !== 'TeachMove' || !view) { issue(action); return; }
+  const existing = view.expansion?.goldSinks?.moves[action.unitId];
+  if (!existing || existing === action.typeId) { issue(action); return; }
+  if (typeof document === 'undefined') { issue(action); return; }
+  const content = contentForView(view);
+  const unit = view.units.find(item => item.id === action.unitId);
+  const name = unit ? unitDefinition(unit, content).name : `宝可梦 #${action.unitId}`;
+  const quote = viewGoldSinkQuote(view, action, content);
+  const costText = quote.ok ? (quote.free ? '免费（徽章学习器）' : `${quote.gold} 金`) : '';
+  const dialog = ensureTmConfirmDialog();
+  dialog.querySelector('#tm-replace-body')!.textContent =
+    `${name}（#${action.unitId}）已学会「${TYPE_NAMES[existing]}属性」招式，是否改为学习「${TYPE_NAMES[action.typeId]}属性」招式${costText ? `（${costText}）` : ''}？`;
+  dialog.querySelector('#tm-replace-warn')!.textContent =
+    `确认后，原有的「${TYPE_NAMES[existing]}属性」招式将被永久覆盖，不会退还之前的费用。`;
+  const cancelBtn = dialog.querySelector<HTMLButtonElement>('#tm-replace-cancel')!;
+  const okBtn = dialog.querySelector<HTMLButtonElement>('#tm-replace-ok')!;
+  cancelBtn.onclick = () => { if (dialog.open) dialog.close(); };
+  okBtn.onclick = () => { if (dialog.open) dialog.close(); issue(action); };
+  if (dialog.open) dialog.close();
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.setAttribute('open', '');
+  cancelBtn.focus();
+}
+
+export function bindGoldSinkButtons(root: HTMLElement, issue: (action: Command['action']) => void, view?: PlayerView): void {
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-gold-sink]')) {
+    button.addEventListener('click', () => confirmTeachMove(view, JSON.parse(button.dataset.goldSink!) as Command['action'], issue));
+  }
 }
 
 // ---------- legend page: the race bar (§5.3) ----------

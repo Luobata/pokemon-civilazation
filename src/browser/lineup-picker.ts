@@ -33,7 +33,43 @@ import type { LeagueTrainer } from '../core/league-roster.ts';
 export type PickerKind = 'gym' | 'guardian' | 'elite' | 'championship' | 'rival';
 /** `key`: the gym id or the sanctuary id (unused for the Elite Four and the conference). */
 export type PickerTarget = { kind: PickerKind; key: string };
+export type WinRateTier = { label: '占优' | '均势' | '劣势'; tone: 'favored' | 'even' | 'unfavored'; percent: number };
 const esc = (value: unknown) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** W5 (U3): maps estimated win percent into three readable tiers (≥65% 占优, 35–65% 均势, <35% 劣势). */
+export function winRateTier(percent: number): WinRateTier {
+  if (percent >= 65) return { label: '占优', tone: 'favored', percent };
+  if (percent >= 35) return { label: '均势', tone: 'even', percent };
+  return { label: '劣势', tone: 'unfavored', percent };
+}
+
+const previewTierCache = new WeakMap<PlayerView, Map<string, WinRateTier | null>>();
+
+/**
+ * W5 (U3): same-source win-rate tier for pre-picker summary cards.
+ * Uses the exact `pickerSpec` + `initialOrder` + `lineupFighters` + `estimateLineup` pipeline; returns null when
+ * no public opponent lineup or minimum valid team is available (never infers hidden opponents).
+ */
+export function previewWinRateTier(
+  view: PlayerView,
+  target: PickerTarget,
+  content: Content = contentForView(view),
+  explicitOrder?: readonly number[],
+): WinRateTier | null {
+  const cacheKey = `${target.kind}:${target.key}:${explicitOrder ? explicitOrder.join(',') : ''}`;
+  let byView = previewTierCache.get(view);
+  if (!byView) { byView = new Map(); previewTierCache.set(view, byView); }
+  if (byView.has(cacheKey)) return byView.get(cacheKey)!;
+  const spec = pickerSpec(view, target, content);
+  if (!spec || !spec.opponents.length) { byView.set(cacheKey, null); return null; }
+  const ids = explicitOrder ? [...explicitOrder] : initialOrder(view, target, spec);
+  if (ids.length < spec.size.min) { byView.set(cacheKey, null); return null; }
+  const lineup = lineupFighters(view, ids, content);
+  if (lineup.length < spec.size.min) { byView.set(cacheKey, null); return null; }
+  const tier = winRateTier(estimateLineup(spec, lineup));
+  byView.set(cacheKey, tier);
+  return tier;
+}
 
 export function pickerSpec(view: PlayerView, target: PickerTarget, content: Content = contentForView(view)): LineupSpec | null {
   return target.kind === 'gym' ? viewGymSpec(view, Number(target.key), content) : target.kind === 'guardian' ? viewGuardianSpec(view, target.key, content)
@@ -169,7 +205,7 @@ export function lineupPickerMarkup(view: PlayerView, target: PickerTarget, order
     <section class="lp-lineup"><h3>出场顺序</h3><ol id="lineup-order">${rows || '<li class="lp-empty">点左边的宝可梦加入队伍</li>'}</ol></section>
     <section class="lp-foes"><h3>对手${leader ? ` · ${esc(leader)}` : ''}</h3>${tabs}${trainerHead}<ul>${foes.map((foe, index) => index === ace ? `<li class="ace" data-ace="1">${fighterChip(foe, content, uiIcon('star', { size: 14, label: '招牌宝可梦' }))}</li>` : `<li>${fighterChip(foe, content)}</li>`).join('') || '<li class="lp-empty">对手名单赛前 5 轮公布</li>'}</ul></section></div>
     ${matchupGridMarkup(lineup, foes, '属性克制：你的出场顺序对这支对手', 'lineup-grid', true)}
-    <div class="lp-estimate"><b id="lineup-estimate">${estimate === null ? '—' : `${estimate}%`}</b>${estimate === null ? '' : bar(estimate)}<small>估计胜率（16 次固定估算，取整到 5%；真实对战的随机在结算时才抽）</small></div>
+    <div class="lp-estimate"><b id="lineup-estimate">${estimate === null ? '—' : `${estimate}%`}</b>${estimate === null ? '' : `<span class="lp-tier tier-${winRateTier(estimate).tone}" id="lineup-tier">${winRateTier(estimate).label}</span>${bar(estimate)}`}<small>估计胜率（16 次固定估算，取整到 5%；真实对战的随机在结算时才抽）</small></div>
     ${estimate === null ? '' : `<p class="lp-why" id="lineup-why">${uiIcon('clipboard', { size: 14, label: '胜率原因' })}${esc(estimateReason(lineup, foes))}${spec.opponents.length > 1 ? `<small>（对 ${esc(spec.names[Math.min(opponent, spec.opponents.length - 1)] ?? '这一队')}）</small>` : ''}</p>`}
     ${suggestion ? `<p class="lp-why" id="lineup-suggest-why">${uiIcon('check', { size: 14, label: '建议顺序' })}${esc(suggestion)}</p>` : ''}
     ${target.kind === 'rival' ? stakeMarkup(view, stake, estimate) : ''}

@@ -1,5 +1,6 @@
 import type { StoneId } from '../content/world-systems.ts';
-import { leaderUnitFor, stoneEvolutionsFor } from '../content/roster.ts';
+import { ERA_DEFINITIONS } from '../content/eras.ts';
+import { leaderUnitFor, speciesGeneration, stoneEvolutionsFor } from '../content/roster.ts';
 import { FAITH_RULES, LEGENDS, LEGEND_IDS, TENETS, TENET_IDS } from '../content/faith-legends.ts';
 import type { LegendId, TenetId } from '../content/faith-legends.ts';
 import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
@@ -9,11 +10,12 @@ import { viewCanOfferUnderCap, viewOfferingCap, viewSpreadTargetStatus } from '.
 import { CONTEST_RULES, contestMinimum } from '../core/contests.ts';
 import { victoryTargets } from '../content/opening.ts';
 import { RARE_BERRIES, RARE_BERRY_IDS, RARE_BERRY_RULES } from '../content/rare-berries.ts';
-import type { Command, PlayerView } from '../core/model.ts';
+import type { Command, MapUnit, PlayerView } from '../core/model.ts';
 import { LEADER_KITS } from '../core/leader-systems.ts';
 import { activeViewCallToArms } from '../core/alliances.ts';
 import { viewAtPeaceWithAll } from '../core/civilization-model.ts';
 import { hexDistance, hexToIndex } from '../core/hex.ts';
+import { generationAllows, maxGeneration } from '../core/roster.ts';
 import { unitDefinition, contentForView, techOf } from '../content/units.ts';
 import { TREE_GATES } from '../content/tech-tree.ts';
 import { treeGateOpen } from '../core/tech-tree.ts';
@@ -33,11 +35,11 @@ import type { UiIconName } from './ui-icons.ts';
 import { MAP_ICON_NAMES } from './map-icons.ts';
 import { pokemonSpritePath } from './sprites.ts';
 import { v24PanelCards } from './gym-panel.ts';
-import { depthPanelCards } from './late-game-ui.ts';
+import { confirmTeachMove, depthPanelCards } from './late-game-ui.ts';
 import { maxRaidPanelMarkup } from './max-raid-ui.ts';
 import { dexCaptureCounts, isStarterRecord } from './dex-owned.ts';
 import { regionalDexMarkup } from './regional-dex-panel.ts';
-import { bracketMarkup, worldCards, worldCardsMarkup } from './world-cards.ts';
+import { bracketMarkup, locateButton, worldCards, worldCardsMarkup } from './world-cards.ts';
 import { installDataTips } from './ui-tip.ts';
 import { cityName } from './city-names.ts';
 import { greatPeopleCardMarkup } from './great-people-panel.ts';
@@ -60,15 +62,47 @@ function spreadReasonLabel(reason: string | null, cost: number, hostile: boolean
     default: return reason ?? undefined;
   }
 }
+type ExpansionContext = {
+  view: PlayerView;
+  issue: (action: Command['action']) => void;
+  actions: Command['action'][];
+};
+
+let lastRoot: HTMLElement | null = null;
+let lastHtml = '';
+let lastDisabled: boolean | null = null;
+let currentCtx: ExpansionContext | null = null;
+
+/** W5 (U3 / C4): deterministic ClearNest damage and counter-damage preview matching `src/core/nests.ts`. */
+export function nestClearPreview(
+  unit: Extract<MapUnit, { kind: 'pokemon' }>,
+  nest: { hp: number; maxHp: number },
+  content: ReturnType<typeof contentForView>,
+): { damage: number; nestHpAfter: number; counter: number; unitHpAfter: number; clears: boolean } {
+  const damage = Math.max(3, Math.floor(content.species[unit.speciesId].attack / 3));
+  const nestHpAfter = Math.max(0, nest.hp - damage);
+  const counter = unit.hp > WORLD_DEFINITIONS.nests.damage ? WORLD_DEFINITIONS.nests.damage : unit.hp - 1;
+  const unitHpAfter = Math.max(1, unit.hp - counter);
+  return { damage, nestHpAfter, counter, unitHpAfter, clears: nestHpAfter === 0 };
+}
+
+const eraLabel = (view: PlayerView, generation: number) =>
+  ERA_DEFINITIONS[view.eraProgression ?? 'simple-v1']?.[generation - 1]?.name ?? `第 ${generation} 世代`;
+
 export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | null, selectedCityId: number | null,
   issue: (action: Command['action']) => void, disabled: boolean): void {
   const CONTENT = contentForView(view);
   const root = document.querySelector<HTMLElement>('#expansion-panel')!;
   installDataTips();
-  if (!view.expansion) { root.innerHTML = '<p>此存档使用经典规则。新建对局可启用扩展系统。</p>'; return; }
-  const opened = new Set([...root.querySelectorAll<HTMLDetailsElement>('details[open]')].map(element => element.dataset.system));
+  if (!view.expansion) {
+    const emptyHtml = '<p>此存档使用经典规则。新建对局可启用扩展系统。</p>';
+    if (root === lastRoot && lastHtml === emptyHtml && root.childElementCount > 0) return;
+    lastRoot = root; lastHtml = emptyHtml; lastDisabled = disabled; currentCtx = null;
+    root.innerHTML = emptyHtml;
+    return;
+  }
   const exp = view.expansion, player = view.economy.player;
-  const own = view.units.filter(unit => unit.ownerId === player.id && unit.kind === 'pokemon');
+  const own = view.units.filter((unit): unit is Extract<MapUnit, { kind: 'pokemon' }> => unit.ownerId === player.id && unit.kind === 'pokemon');
   const unit = own.find(unit => unit.id === selectedUnitId) ?? own.find(unit => unit.actionLeft);
   const city = view.economy.cities.find(city => city.id === selectedCityId) ?? view.economy.cities[0];
   const actions: Command['action'][] = [];
@@ -76,6 +110,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
     const id = actions.push(action) - 1;
     return `<button type="button" data-expansion-action="${id}"${disabled || !available ? ' disabled' : ''}${reason ? ` title="${escape(reason)}"` : ''}>${escape(label)}</button>`;
   };
+  const v30 = isV30(view);
   const card = (id: string, title: string, body: string) => `<details data-system="${id}"><summary>${title}</summary>${body}<p><a href="/audit.html?system=${id}" target="_blank" rel="noopener">规则与独立调试 ↗</a></p></details>`;
   // depth-v26 §6: the page opens on the next-action cards and the conference bracket; the system sections follow as 规则与详情.
   const championship = exp.civilization.championship;
@@ -96,19 +131,59 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   if (CONTENT.regionalDex) html += card('s22-pokedex', '地区图鉴与探索胜利', `${regionalDexMarkup(view, CONTENT)}${researchBookMarkup(view, CONTENT)}`);
   else html += card('s22-pokedex', '图鉴与探索胜利', `<p class="world-stats">${statChip('pokedex', `${records.filter(record => record.observed && (record.battled || record.captured)).length}/${world.victory?.targetDocumentedSpecies ?? 18}`, '完整记录')}${statChip('class:scout', records.filter(record => record.observed).length, '观察')}${statChip('swords', records.filter(record => record.battled).length, '对战')}${statChip('pokeBall', dexCaptureCounts(view, records).caught, '捕捉')}${dexCaptureCounts(view, records).owned ? statChip('star', dexCaptureCounts(view, records).owned, '拥有（初始伙伴，非捕捉）') : ''}</p><p class="unit-note">已观察且战斗或捕捉的物种计入完整记录。</p><div class="dex-strip">${records.filter(record => record.observed).map(record => `<span class="dex-entry${record.battled || record.captured ? ' documented' : ''}">${artImage(pokemonSpritePath(record.speciesId), { size: 40, label: `${CONTENT.species[record.speciesId].name}${isStarterRecord(view, record) ? ' · 拥有（初始伙伴）' : record.captured ? ' · 已捕捉' : record.battled ? ' · 已对战' : ' · 已观察'}` })}${isStarterRecord(view, record) ? uiIcon('star', { size: 12, className: 'dex-mark' }) : record.captured ? uiIcon('pokeBall', { size: 12, className: 'dex-mark' }) : record.battled ? uiIcon('swords', { size: 12, className: 'dex-mark' }) : ''}</span>`).join('') || '<p>尚未观察</p>'}</div>${researchBookMarkup(view, CONTENT)}`);
   html += card('s18-nests', `暴走巢穴 ${civHint('nest')}`, '<p>靠近巢穴后派宝可梦清剿，消耗行动点；巢穴会周期性派出敌对野生单位。v28 巢穴会随回合升级（1→3 级）、派出侦察并分巢，清剿高阶巢穴奖励更高。</p>'
-    + world.nests.map(nest => `<p class="world-row">${uiIcon('nest', { size: 28 })}<span class="world-row-name">${nest.tier !== undefined ? `${NEST_TIER_NAMES[nestTier(nest)]}（${nest.tier} 级）` : `巢穴 #${nest.id}`} <small>(${nest.position.q},${nest.position.r})</small></span><span class="hp-bar" role="img" aria-label="HP ${nest.hp}/${nest.maxHp}" title="HP ${nest.hp}/${nest.maxHp}"><span style="width:${Math.round(nest.hp * 100 / Math.max(1, nest.maxHp))}%"></span></span>${statChip('heart', `${nest.hp}/${nest.maxHp}`, 'HP')}${statChip('turns', nest.nextSpawnRound, '下次刷新（轮）')}</p>`
-      + (unit ? button(`以 #${unit.id} 清剿`, { type: 'ClearNest', unitId: unit.id, nestId: nest.id }, Boolean(unit.actionLeft) && hexDistance(unit.position, nest.position, view.map) <= (unit.kind === 'pokemon' ? CONTENT.species[unit.speciesId].range : 1)) : '')).join(''));
+    + world.nests.map(nest => {
+      const row = `<p class="world-row">${uiIcon('nest', { size: 28 })}<span class="world-row-name">${nest.tier !== undefined ? `${NEST_TIER_NAMES[nestTier(nest)]}（${nest.tier} 级）` : `巢穴 #${nest.id}`} <small>(${nest.position.q},${nest.position.r})</small></span><span class="hp-bar" role="img" aria-label="HP ${nest.hp}/${nest.maxHp}" title="HP ${nest.hp}/${nest.maxHp}"><span style="width:${Math.round(nest.hp * 100 / Math.max(1, nest.maxHp))}%"></span></span>${statChip('heart', `${nest.hp}/${nest.maxHp}`, 'HP')}${statChip('turns', nest.nextSpawnRound, '下次刷新（轮）')}</p>`;
+      if (!unit) return row;
+      const preview = nestClearPreview(unit, nest, CONTENT);
+      const species = CONTENT.species[unit.speciesId];
+      const inRange = hexDistance(unit.position, nest.position, view.map) <= species.range;
+      const canClear = Boolean(unit.actionLeft) && inRange;
+      const blocker = !unit.actionLeft ? '本回合已行动' : !inRange ? `需进入射程 ${species.range} 格内` : undefined;
+      const previewText = `预计造成 ${preview.damage} 伤害（${preview.clears ? '本次可清除' : `巢穴余 ${preview.nestHpAfter}/${nest.maxHp}`}），受反击 ${preview.counter}（#${unit.id} 余 ${preview.unitHpAfter}/${species.maxHp} HP）`;
+      return row + `<div class="nest-action-row">${button(`以 #${unit.id} 清剿`, { type: 'ClearNest', unitId: unit.id, nestId: nest.id }, canClear, blocker ? `${blocker} · ${previewText}` : previewText)}<small class="nest-clear-preview">${escape(previewText)}${blocker ? ` · ${escape(blocker)}` : ''}</small></div>`;
+    }).join(''));
   html += card('s19-overlords', `霸主与羁绊 ${civHint('overlord')}`, '<p>附近城市可用 10 食物或 20 金币供奉，每轮一次。羁绊 15/40/75 解锁视野与本地产出。</p>'
-    + world.overlords.map(site => `<p class="world-row">${artImage(pokemonSpritePath(site.speciesId), { size: 40 })}<span class="world-row-name">${escape(CONTENT.species[site.speciesId].name)} <small>#${site.id}</small></span><span class="bond-track" role="img" aria-label="羁绊 ${site.bond}（15/40/75 解锁）" title="羁绊 ${site.bond}（15/40/75 解锁）"><span style="width:${Math.min(100, site.bond)}%"></span>${[15, 40, 75].map(mark => `<i class="${site.bond >= mark ? 'met' : ''}" style="left:${mark}%"></i>`).join('')}</span>${statChip('heart', site.bond, '羁绊')}</p>`
-      + (city ? button('供奉食物', { type: 'OfferToOverlord', overlordId: site.id, cityId: city.id, currency: 'food' }, site.lastOfferRound !== view.round && city.food >= 10 && hexDistance(city.position, site.position, view.map) <= WORLD_DEFINITIONS.overlords.reach)
-        + button('供奉金币', { type: 'OfferToOverlord', overlordId: site.id, cityId: city.id, currency: 'gold' }, site.lastOfferRound !== view.round && player.gold >= 20 && hexDistance(city.position, site.position, view.map) <= WORLD_DEFINITIONS.overlords.reach) : '')).join(''));
+    + world.overlords.map(site => {
+      const maxed = v30 && site.bond >= WORLD_DEFINITIONS.overlords.tier3Bond;
+      const inReach = city ? hexDistance(city.position, site.position, view.map) <= WORLD_DEFINITIONS.overlords.reach : false;
+      const offered = site.lastOfferRound === view.round;
+      const baseReason = maxed
+        ? `羁绊已达最高档（${WORLD_DEFINITIONS.overlords.tier3Bond}），无需继续供奉`
+        : offered
+          ? '本轮已供奉过该霸主'
+          : !inReach
+            ? `需在霸主 ${WORLD_DEFINITIONS.overlords.reach} 格内有己方城市`
+            : undefined;
+      const foodReason = baseReason ?? (city && city.food < WORLD_DEFINITIONS.overlords.foodCost ? `城市食物不足（需 ${WORLD_DEFINITIONS.overlords.foodCost}）` : undefined);
+      const goldReason = baseReason ?? (player.gold < WORLD_DEFINITIONS.overlords.goldCost ? `金币不足（需 ${WORLD_DEFINITIONS.overlords.goldCost}）` : undefined);
+      return `<p class="world-row">${artImage(pokemonSpritePath(site.speciesId), { size: 40 })}<span class="world-row-name">${escape(CONTENT.species[site.speciesId].name)} <small>#${site.id}</small></span><span class="bond-track" role="img" aria-label="羁绊 ${site.bond}（15/40/75 解锁）" title="羁绊 ${site.bond}（15/40/75 解锁）"><span style="width:${Math.min(100, site.bond)}%"></span>${[15, 40, 75].map(mark => `<i class="${site.bond >= mark ? 'met' : ''}" style="left:${mark}%"></i>`).join('')}</span>${statChip('heart', site.bond, '羁绊')}</p>`
+        + (city ? `<div class="overlord-actions">${button('供奉食物', { type: 'OfferToOverlord', overlordId: site.id, cityId: city.id, currency: 'food' }, !foodReason, foodReason)}`
+          + `${button('供奉金币', { type: 'OfferToOverlord', overlordId: site.id, cityId: city.id, currency: 'gold' }, !goldReason, goldReason)}`
+          + `${maxed ? `<small class="overlord-max-note">已达最高档（羁绊 ${WORLD_DEFINITIONS.overlords.tier3Bond}）</small>` : ''}</div>` : '');
+    }).join(''));
   html += card('s20-berries', `树果、进化石与满意度 ${civHint('satisfaction')}`, `<p class="world-stats">${statChip('satisfaction', `${world.player?.satisfaction ?? 0}/100`, '满意度')}</p><p class="unit-note">移动到资源地块后采集；树果提供食物与满意度，石头存入库存。</p>`
     + world.resources.map(site => `<p class="world-row">${resourceIcon(site.definitionId, 24)}<span class="world-row-name">${escape(resourceName(site.definitionId))} <small>(${site.position.q},${site.position.r})</small></span>${statChip('check', site.remaining, '剩余')}</p>`
       + (unit ? button('采集', { type: 'HarvestResource', unitId: unit.id, tileIndex: site.tileIndex }, Boolean(unit.actionLeft) && site.remaining > 0 && hexDistance(unit.position, site.position, view.map) === 0) : '')).join('')
     + `<p class="world-stats">进化石：${Object.entries(world.player?.stoneInventory ?? {}).map(([id, count]) => `<span class="icon-stat" role="img" aria-label="${escape(resourceName(id))} ${count}" title="${escape(resourceName(id))} ${count}">${resourceIcon(id, 18)}<b aria-hidden="true">${count}</b></span>`).join('') || '无'}</p>`
-    + (unit?.kind === 'pokemon' ? [
-      ...stoneEvolutionsFor(CONTENT).filter(path => path.fromSpeciesId === unit.speciesId).map(path => button(`进化成${CONTENT.species[path.intoSpeciesId].name} · ${resourceName(path.stoneId)}`, { type: 'UseEvolutionStone', unitId: unit.id, intoSpeciesId: path.intoSpeciesId, stoneId: path.stoneId }, Boolean(unit.actionLeft) && (world.player?.stoneInventory[path.stoneId] ?? 0) > 0 && unit.xp >= path.requiredXp)),
-      ...stoneAlternativeEvaluations(view, unit, CONTENT).filter(alt => !alt.naturalConditionMet).map(alt => button(`进化成${CONTENT.species[alt.speciesId].name} · ${alt.stoneName}`, { type: 'Evolve', unitId: unit.id, intoSpeciesId: alt.speciesId, stoneId: alt.stoneId as StoneId }, alt.ready, alt.ready ? alt.note : alt.missing.join('；'))),
+    + (unit ? [
+      ...stoneEvolutionsFor(CONTENT)
+        .filter(path => path.fromSpeciesId === unit.speciesId && (!CONTENT.roster || speciesGeneration(CONTENT, path.intoSpeciesId) <= maxGeneration(view.eraProgression)))
+        .map(path => {
+          const have = world.player?.stoneInventory[path.stoneId] ?? 0;
+          const allowed = generationAllows(CONTENT, player, view.eraProgression, path.intoSpeciesId);
+          const missing: string[] = [];
+          if (have < 1) missing.push(`${resourceName(path.stoneId)}库存不足（需 1 颗）`);
+          if (!allowed) missing.push(`需要进入${eraLabel(view, speciesGeneration(CONTENT, path.intoSpeciesId))}`);
+          if (unit.xp < path.requiredXp) missing.push(`经验 ${unit.xp}/${path.requiredXp}`);
+          if (!unit.actionLeft) missing.push('本回合已行动');
+          const ready = missing.length === 0;
+          const note = ready ? `消耗 1 颗${resourceName(path.stoneId)}进化` : `还差：${missing.join('；')}`;
+          return `<div class="stone-evo-item">${button(`进化成${CONTENT.species[path.intoSpeciesId].name} · ${resourceName(path.stoneId)}`, { type: 'UseEvolutionStone', unitId: unit.id, intoSpeciesId: path.intoSpeciesId, stoneId: path.stoneId }, ready, note)}<small class="stone-evo-reason">${escape(note)}</small></div>`;
+        }),
+      ...stoneAlternativeEvaluations(view, unit, CONTENT).filter(alt => !alt.naturalConditionMet).map(alt => {
+        const note = alt.ready ? alt.note : `还差：${alt.missing.join('；')}`;
+        return `<div class="stone-evo-item">${button(`进化成${CONTENT.species[alt.speciesId].name} · ${alt.stoneName}`, { type: 'Evolve', unitId: unit.id, intoSpeciesId: alt.speciesId, stoneId: alt.stoneId as StoneId }, alt.ready, note)}<small class="stone-evo-reason">${escape(note)}</small></div>`;
+      }),
     ].join('') : ''));
   const rare = exp.rareBerries;
   if (rare) {
@@ -136,7 +211,6 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
       + `<p>建造期间该城每轮一半生产投入大赛馆，共需 ${CONTEST_RULES.hallCost}；举办大赛冷却 ${CONTEST_RULES.showCooldown} 轮。</p>`);
   }
   const legendFaith = exp.faith;
-  const v30 = isV30(view);
   const offeringCap = viewOfferingCap(view);
   const underCap = viewCanOfferUnderCap(view);
   const ownSanctuaries = exp.civilization.sanctuaries.filter(site => site.ownerId === player.id).length;
@@ -259,10 +333,12 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   html += card('s24-sanctuaries', v30 ? '圣所挑战与起源胜利 · 80 金建立' : '圣所挑战与起源胜利', '<p>派单位抵达圣所，支付 80 金币建立。部署最多三只宝可梦在两格内挑战守卫，队伍消耗行动并承受战损；集齐四块石板获得起源胜利。</p>'
     + civ.sanctuaries.map(site => {
       const onSite = own.find(unit => hexDistance(unit.position, site.position, view.map) === 0);
-      if (v30 && !view.visibleTileIds.includes(hexToIndex(site.position, view.map)!)) {
-        return `<p>${escape(site.name)} · (${site.position.q},${site.position.r}) · 迷雾中，归属未知</p>`;
+      const tileIdx = hexToIndex(site.position, view.map);
+      const locate = tileIdx !== null ? locateButton(tileIdx, site.name) : '';
+      if (v30 && (tileIdx === null || !view.visibleTileIds.includes(tileIdx))) {
+        return `<div class="world-row sanctuary-row is-fogged"><span class="world-row-name">${escape(site.name)} · (${site.position.q},${site.position.r}) · 迷雾中，归属未知 · 状态未知</span>${locate}</div>`;
       }
-      return `<p>${escape(site.name)} · (${site.position.q},${site.position.r}) · ${site.ownerId === null ? '未控制' : civName(view, site.ownerId)} · ${site.guardianDefeated ? '石板已获得' : escape(site.guardianName)}</p>`
+      return `<div class="world-row sanctuary-row"><span class="world-row-name">${escape(site.name)} · (${site.position.q},${site.position.r}) · ${site.ownerId === null ? '未控制' : civName(view, site.ownerId)} · ${site.guardianDefeated ? '石板已获得' : escape(site.guardianName)}</span>${locate}</div>`
         + (site.ownerId === null && onSite ? button('建立圣所 · 80 金', { type: 'EstablishSanctuary', siteId: site.id, unitId: onSite.id }, player.gold >= 80 && Boolean(onSite.actionLeft)) : '')
         + (site.ownerId === player.id && !site.guardianDefeated ? `<button type="button" data-lineup="guardian:${escape(site.id)}"${disabled || !onSite?.actionLeft ? ' disabled' : ''}>挑战守卫 · 选择阵容</button>` : '');
     }).join('') + `<p>已知石板：${Object.entries(civ.tabletOwners).map(([tablet, owner]) => `${escape(tablet)} → ${civName(view, owner)}`).join('、') || '无'}</p>`);
@@ -297,17 +373,33 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
       else if (relation.tradeSinceRound === null) controls += button('提议贸易', { type: 'ProposeTrade', targetPlayerId }, relation.tradeProposal === null && canPropose(relation.tradeLastProposalRound, relation.tradeLastRejectedRound));
       return controls;
     }).join(''));
+  currentCtx = { view, issue, actions };
+  // W5: skip DOM rebuild when markup & disabled state are unchanged (preserves focus, scroll and checked controls across resize).
+  if (root === lastRoot && html === lastHtml && disabled === lastDisabled && root.childElementCount > 0) return;
+  const opened = new Set([...root.querySelectorAll<HTMLDetailsElement>('details[open]')].map(element => element.dataset.system));
+  const prevLegend = root.querySelector<HTMLSelectElement>('#faith-legend')?.value ?? null;
+  const prevTenets = new Set([...root.querySelectorAll<HTMLInputElement>('[data-tenet]:checked')].map(box => box.dataset.tenet));
+  lastRoot = root; lastHtml = html; lastDisabled = disabled;
   root.innerHTML = html;
   root.querySelectorAll<HTMLDetailsElement>('details').forEach(element => { element.open = opened.has(element.dataset.system); });
-  root.querySelectorAll<HTMLButtonElement>('[data-expansion-action]').forEach(element => element.addEventListener('click', () => issue(parseAuditAction(actions[Number(element.dataset.expansionAction)]))));
+  root.querySelectorAll<HTMLButtonElement>('[data-expansion-action]').forEach(element => element.addEventListener('click', () => {
+    const ctx = currentCtx;
+    if (!ctx) return;
+    const action = ctx.actions[Number(element.dataset.expansionAction)];
+    if (!action) return;
+    confirmTeachMove(ctx.view, parseAuditAction(action), ctx.issue);
+  }));
   // v26: relay battles open the lineup picker (src/browser/lineup-picker.ts).
   root.querySelectorAll<HTMLButtonElement>('[data-lineup]').forEach(element => element.addEventListener('click', () => {
+    const ctx = currentCtx;
+    if (!ctx) return;
     const [kind, key] = element.dataset.lineup!.split(':') as [PickerKind, string];
-    openLineupPicker(view, { kind, key }, action => issue(parseAuditAction(action)));
+    openLineupPicker(ctx.view, { kind, key }, action => ctx.issue(parseAuditAction(action)));
   }));
   const found = root.querySelector<HTMLButtonElement>('#found-faith');
   if (found) {
     const legendSelect = root.querySelector<HTMLSelectElement>('#faith-legend');
+    if (legendSelect && prevLegend && [...legendSelect.options].some(option => option.value === prevLegend)) legendSelect.value = prevLegend;
     const legendCards = [...root.querySelectorAll<HTMLButtonElement>('[data-pick-legend]')];
     const syncLegendCards = () => {
       if (!legendSelect) return;
@@ -321,6 +413,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
     });
     syncLegendCards();
     const boxes = [...root.querySelectorAll<HTMLInputElement>('[data-tenet]')];
+    for (const box of boxes) if (prevTenets.has(box.dataset.tenet)) box.checked = true;
     const affordable = !found.disabled;
     const sync = () => {
       const checked = boxes.filter(box => box.checked);
@@ -331,9 +424,11 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
     };
     boxes.forEach(box => box.addEventListener('change', sync)); sync();
     found.addEventListener('click', () => {
+      const ctx = currentCtx;
+      if (!ctx) return;
       const tenets = boxes.filter(box => box.checked).map(box => box.dataset.tenet as TenetId);
       if (tenets.length !== 2) return;
-      issue({ type: 'FoundFaith', legend: root.querySelector<HTMLSelectElement>('#faith-legend')!.value as LegendId, tenets });
+      ctx.issue({ type: 'FoundFaith', legend: root.querySelector<HTMLSelectElement>('#faith-legend')!.value as LegendId, tenets });
     });
   }
 }

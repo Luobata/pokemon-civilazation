@@ -173,6 +173,13 @@ small { font-size: max(.85em, var(--text-xs)); }
 .resource strong { display: block; color: #F5EEDF; font-size: var(--text-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .resource .delta { margin-left: 3px; color: var(--success); font-size: var(--text-xs); }
 .resource .delta.negative { color: var(--danger); }
+.resource.is-deficit .resource-icon { color: #F08572; }
+.resource.is-deficit strong, #hud-gold.is-deficit { color: #FFD0C6; }
+.deficit-badge {
+  display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px;
+  border: 1px solid #E57966; background: #7D231A; color: #FFF1EC;
+  font-size: var(--text-tag); font-weight: 700; line-height: 1.35; vertical-align: 1px;
+}
 #end-turn { min-width: 122px; min-height: 44px; border-color: #C8A34F; background: linear-gradient(#C69A43, #96712E); box-shadow: inset 0 1px rgb(255 255 255 / 18%), 0 2px 0 #493717; color: #17231F; letter-spacing: .05em; }
 #end-turn:hover:not(:disabled) { border-color: #F1CE78; background: linear-gradient(#D7AE56, #A37C32); color: #101B18; }
 #map-info { margin: 3px 0 0; color: var(--ink-muted); font-size: var(--text-tag); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
@@ -1379,5 +1386,30 @@ img[src*="/sprites/gen6/"], img[src*="/sprites/gen7/"], img[src*="/sprites/gen8/
 .gp-actions button { flex: 1; }
 .gp-hall { margin-top: 10px; font-size: var(--text-xs); }
 .gp-hall ul { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 3px; }
+
+/* W5 UI hints & feedback (U3, U4, U5, U6, U8, U9) */
+.win-tier {
+  display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 999px;
+  font-size: var(--text-xs); font-weight: 700; line-height: 1.4;
+}
+.win-tier.tier-favored { background: rgb(62 146 102 / 28%); border: 1px solid #6FD09C; color: #C2F6D8; }
+.win-tier.tier-even { background: rgb(198 154 67 / 24%); border: 1px solid #DFB660; color: #F9E5B2; }
+.win-tier.tier-unfavored { background: rgb(186 68 54 / 28%); border: 1px solid #E48576; color: #FFD2C8; }
+
+.contest-hall-note {
+  display: flex; align-items: center; gap: 5px; margin: 4px 0 6px; padding: 5px 8px;
+  border: 1px solid rgb(224 184 96 / 45%); border-left: 3px solid #E0B860; border-radius: 5px;
+  background: rgb(224 184 96 / 10%); color: #F6E5BD; font-size: var(--text-xs);
+}
+.nest-action-row, .overlord-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 8px;
+}
+.nest-clear-preview, .overlord-max-note { color: var(--ink-secondary); font-size: var(--text-xs); }
+.overlord-max-note { color: #F3D999; font-weight: 600; }
+.stone-evo-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0; }
+.stone-evo-item button { min-height: 40px; }
+.stone-evo-reason { color: #E8C59B; font-size: var(--text-xs); }
+.sanctuary-row.is-fogged .world-row-name { color: var(--ink-muted); }
+#tm-replace-confirm .dialog-actions button { min-height: 44px; min-width: 84px; }
 
 

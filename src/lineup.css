@@ -18,8 +18,12 @@
 .lineup-picker .lp-empty { opacity: 0.7; font-size: 12px; padding: 4px; }
 .lineup-picker .lp-tabs { display: flex; flex-wrap: wrap; gap: 3px; margin: 0 0 4px; }
 .lineup-picker .lp-tabs button[aria-selected='true'] { background: #f6c945; color: #222; }
-.lineup-picker .lp-estimate { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 6px 0; }
+.lineup-picker .lp-estimate { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 6px 0; flex-wrap: wrap; }
 .lineup-picker .lp-estimate b { font-size: 28px; }
+.lineup-picker .lp-tier { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.4; }
+.lineup-picker .lp-tier.tier-favored { background: rgb(62 146 102 / 28%); border: 1px solid #6FD09C; color: #C2F6D8; }
+.lineup-picker .lp-tier.tier-even { background: rgb(198 154 67 / 24%); border: 1px solid #DFB660; color: #F9E5B2; }
+.lineup-picker .lp-tier.tier-unfavored { background: rgb(186 68 54 / 28%); border: 1px solid #E48576; color: #FFD2C8; }
 .lineup-picker .lp-bar { display: inline-flex; gap: 2px; }
 .lineup-picker .lp-bar i { width: 8px; height: 14px; background: rgba(255, 255, 255, 0.15); }
 .lineup-picker .lp-bar i.on { background: #6fdc6f; }

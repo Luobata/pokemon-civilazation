@@ -8,7 +8,8 @@ export type ChronicleKind =
   | 'disaster'
   | 'eraAdvance'
   | 'cityLost'
-  | 'cityRecaptured';
+  | 'cityRecaptured'
+  | 'deficit';
 
 const cache = new Map<string, string>();
 const W = 288, H = 180;
@@ -16,7 +17,7 @@ const W = 288, H = 180;
 function fallbackSvg(kind: ChronicleKind, accent: string): string {
   const symbol: Record<ChronicleKind, string> = {
     cityFounded: '⚑', firstContact: '◈', firstBattle: '⚔', wonder: '♛',
-    disaster: '⚠', eraAdvance: '☀', cityLost: '✕', cityRecaptured: '★',
+    disaster: '⚠', eraAdvance: '☀', cityLost: '✕', cityRecaptured: '★', deficit: '⚠',
   };
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 90"><rect width="144" height="90" rx="6" fill="#efe3c6" stroke="#b99e70" stroke-width="2"/><circle cx="72" cy="45" r="26" fill="${accent}" fill-opacity="0.22"/><text x="72" y="53" text-anchor="middle" font-size="24" fill="#3d2f22">${symbol[kind]}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -288,6 +289,22 @@ function paintVignette(ctx: CanvasRenderingContext2D, kind: ChronicleKind, varia
       drawHouse(ctx, 118, 108, 52, 30, '#3a6c82');
       drawBanner(ctx, 144, 80, 46, accent);
       drawScrollFrame(ctx, '复', '#2f6d5c');
+      break;
+    }
+    case 'deficit': {
+      drawParchmentBase(ctx, '#7e564a', '#cfa98a', '#7c6954');
+      // Empty treasury chest and tilted scale silhouette
+      ctx.fillStyle = '#5e4532';
+      ctx.strokeStyle = '#36261a';
+      ctx.lineWidth = 2;
+      ctx.fillRect(102, 106, 84, 38); ctx.strokeRect(102, 106, 84, 38);
+      ctx.fillStyle = '#2d2017';
+      ctx.fillRect(108, 112, 72, 12);
+      ctx.strokeStyle = '#b44834';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(116, 88); ctx.lineTo(172, 72); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(144, 62); ctx.lineTo(144, 102); ctx.stroke();
+      drawScrollFrame(ctx, '赤', '#9b3c2d');
       break;
     }
   }

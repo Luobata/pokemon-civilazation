@@ -20,6 +20,7 @@ import { artImage, typeBadge, uiIcon } from './ui-icons.ts';
 import type { TileEntity } from './tile-info.ts';
 import { civFlag, civLeaderName, civName, civOrYou } from './civ-names.ts';
 import { cityName } from './city-names.ts';
+import { previewWinRateTier } from './lineup-picker.ts';
 
 /** Primary and secondary type of a species (the battle's order: the primary type attacks). */
 export const speciesTypes = (content: Content, id: SpeciesId): TypeId[] => {
@@ -183,9 +184,10 @@ export function gymCardMarkup(view: PlayerView, unitId: number): string | null {
   const leaderSprites = leader.map(item => artImage(pokemonSpritePath(item.speciesId), { size: 32, label: `${content.species[item.speciesId].name}（${item.typeIds.map(type => TYPE_NAMES[type]).join(' / ')}）` })).join('');
   const grid = matchupGridMarkup(members.map(item => ({ speciesId: item.speciesId, typeIds: speciesTypes(content, item.speciesId) })), leader,
     `属性克制：你的队伍对${GYM_LEADERS[gym.leader].name}的宝可梦`, 'gym-matchup');
+  const tier = previewWinRateTier(view, { kind: 'gym', key: String(gym.id) }, content, team);
   return `<header><p class="eyebrow">道馆挑战 · ${esc(gymTitle(gym))}</p><button type="button" class="cp-close" id="gym-card-close" aria-label="取消（Esc）" title="取消（Esc）">×</button></header>
     <div class="cp-columns"><div class="cp-side cp-attack" data-side="team">${side || '<p>没有可出战的宝可梦</p>'}<p class="cp-total">队伍战力<b id="gym-card-team">${power}</b></p></div>
-    <div class="cp-centre"><b class="cp-gap ${ratio >= 125 ? 'pos' : ratio < 100 ? 'neg' : ''}" id="gym-card-ratio">${ratio}%</b><small>战力比<br>自动对战</small></div>
+    <div class="cp-centre"><b class="cp-gap ${ratio >= 125 ? 'pos' : ratio < 100 ? 'neg' : ''}" id="gym-card-ratio">${ratio}%</b>${tier ? `<span class="win-tier tier-${tier.tone}" id="gym-card-tier" title="与阵容选择器同源估算：${tier.percent}%">预计${tier.label}</span>` : ''}<small>战力比<br>自动对战</small></div>
     <div class="cp-side cp-defense" data-side="leader"><div class="cp-who"><p><strong>${esc(GYM_LEADERS[gym.leader].name)}</strong><small>${TYPE_NAMES[gym.typeId]}属性 · ${row.members} 只${STAGE_NAMES[row.stage]}</small></p></div><p class="cp-team-sprites" id="gym-card-leader-team">${leaderSprites}</p><p class="cp-total">馆主战力<b id="gym-card-leader">${row.power}</b></p></div></div>
     ${grid}
     <div class="cp-result"><p>参战宝可梦花掉本回合行动，以当前 HP 出战，战后至少保留 1 HP。胜利：${ESSENCES[gym.essence].name}徽章（第 ${badgesOf(view).length + 1} 枚）、金币 ${GYM_RULES_V24.reward.goldPerBadge * (badgesOf(view).length + 1)}、${ESSENCES[gym.essence].name}精华 +${GYM_RULES_V24.reward.essence}、经验 +${GYM_RULES_V24.reward.xp}。</p>${reason ? `<p class="cp-reason">${esc(reason)}</p>` : ''}</div>

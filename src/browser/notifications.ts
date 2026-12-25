@@ -41,8 +41,10 @@ import { GREAT_PEOPLE_BY_ID } from '../content/great-people.ts';
 import { NEST_TIER_NAMES } from '../core/nest-growth.ts';
 import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
+import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
 import { activeViewCallToArms } from '../core/alliances.ts';
-import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { viewProjectedNextGold } from '../core/economy.ts';
+import { FAITH_V30_TUNING, isV30, pace30Tuning } from '../content/pace-v30.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
 export type ToastTarget = { kind: 'screen'; screen: 'research' | 'legends' | 'era' | 'diplomacy' | 'world' | 'log' } | { kind: 'city'; cityId: number } | { kind: 'unit'; unitId: number }
@@ -51,7 +53,7 @@ export type ToastTone = 'research' | 'production' | 'growth' | 'wonder' | 'war' 
 /** When a persistent notification has been handled without clicking it (the player made the choice elsewhere). */
 export type ToastResolve = { kind: 'research' } | { kind: 'city-queued'; cityId: number } | { kind: 'peace-answered'; otherId: number }
   | { kind: 'unit-recovered'; unitId: number } | { kind: 'dedication' } | { kind: 'faith-pressure'; cityId: number }
-  | { kind: 'call-to-arms-answered'; defenderId: number; aggressorId: number };
+  | { kind: 'call-to-arms-answered'; defenderId: number; aggressorId: number } | { kind: 'gold-deficit' };
 export type Toast = { id: number; tone: ToastTone; icon: string; title: string; detail: string; action?: string; target: ToastTarget;
   persistent: boolean; resolve?: ToastResolve; /** A newer notification with the same key replaces the older one. */ key?: string;
   /** Playtest 2026-11 U8: a strategic event (war, a city lost or taken, a legend clue, the rival, the league, a wonder lost) is drawn apart from routine pings. */
@@ -79,6 +81,20 @@ export function relayResultText(battle: BattleTrace | BattleTraceV26, victory: b
   const left = (side: 'home' | 'away') => `${trace.lineups[side].filter(id => !fainted.has(id)).length}/${trace.lineups[side].length}`;
   const estimate = storedReplay(key)?.estimate;
   return `${victory ? '你的队伍获胜' : `${foe}获胜`}（你剩 ${left('home')} 只，${foe}剩 ${left('away')} 只，${traceTurns(trace)} 回合）。${estimate === undefined ? '' : `赛前估计胜率 ${estimate}%。`}`;
+}
+
+/** Returns the highest overlord bond tier newly crossed (1/2/3 at 15/40/75), or null when no tier was crossed. */
+export function overlordTierReached(bondBefore: number, bondAfter: number): 1 | 2 | 3 | null {
+  const { tier1Bond, tier2Bond, tier3Bond } = WORLD_DEFINITIONS.overlords;
+  if (bondBefore < tier3Bond && bondAfter >= tier3Bond) return 3;
+  if (bondBefore < tier2Bond && bondAfter >= tier2Bond) return 2;
+  if (bondBefore < tier1Bond && bondAfter >= tier1Bond) return 1;
+  return null;
+}
+
+function yieldSummary(yields: Partial<{ food: number; production: number; gold: number; research: number }>): string {
+  const labels: [keyof typeof yields, string][] = [['food', '食物'], ['production', '生产'], ['gold', '金币'], ['research', '科研']];
+  return labels.filter(([key]) => yields[key]).map(([key, label]) => `${label} +${yields[key]}`).join('、');
 }
 
 /** The toast for one presented event, or null when it is not a personal milestone. */
@@ -254,6 +270,47 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       if (payload.playerId !== me) return null;
       return toast('growth', '✔', `清剿了${payload.tier ? `${payload.tier} 级${NEST_TIER_NAMES[payload.tier]}` : '暴走巢穴'}`,
         `获得金币 +${payload.goldReward}、满意度 +${payload.satisfactionReward}${payload.xpReward ? `、参战宝可梦经验 +${payload.xpReward}` : ''}。`, null);
+    case 'WorldOverlordOffered': {
+      if (payload.playerId !== me) return null;
+      const tier = overlordTierReached(payload.bondBefore, payload.bondAfter);
+      if (!tier) return null;
+      const site = view.expansion?.world.overlords.find(item => item.id === payload.overlordId);
+      const name = site ? (content.species[site.speciesId]?.name ?? `霸主 #${payload.overlordId}`) : `霸主 #${payload.overlordId}`;
+      const defs = WORLD_DEFINITIONS.overlords;
+      const effect = tier === 1
+        ? `解锁霸主周围 ${defs.tier1VisionRadius} 格永久视野`
+        : tier === 2
+          ? `3 格内己方城市获得产出加成（${yieldSummary(defs.tier2Yield)}）`
+          : `羁绊已达最高档，3 格内己方城市获得最高加成（${yieldSummary(defs.tier3Yield)}）`;
+      return toast('growth', '★', `霸主羁绊升至第 ${tier} 档：${name}`, `羁绊达到 ${payload.bondAfter}，${effect}。`, { kind: 'screen', screen: 'world' }, '查看霸主');
+    }
+    case 'GoldDeficit': {
+      if (payload.playerId !== me) return null;
+      const grace = pace30Tuning(content).world.deficitGraceRounds;
+      const hq = view.economy.cities.find(city => city.id === view.economy.player.headquartersCityId) ?? view.economy.cities[0];
+      return strategic(toast(
+        'war', '⚠',
+        `国库赤字（第 ${payload.deficitRounds} 轮 · ${payload.gold} 金）`,
+        payload.deficitRounds <= grace
+          ? '已进入破产状态，无法新训宝可梦；下轮若仍为负将按低阶优先遣散维护费单位。'
+          : '国库持续赤字破产，无法新训宝可梦，将继续按低阶优先遣散维护费单位。',
+        hq ? { kind: 'city', cityId: hq.id } : null,
+        hq ? '查看城市' : undefined,
+        decision({ kind: 'gold-deficit' }, 'gold-deficit'),
+      ));
+    }
+    case 'UnitRemoved': {
+      if (payload.playerId !== me || payload.reason !== 'deficitDisbanded') return null;
+      const name = memory.unitName?.(payload.unitId) ?? `单位 #${payload.unitId}`;
+      return strategic(toast(
+        'war', '✕',
+        `赤字遣散：${name}`,
+        '因国库持续赤字无法支付维护费，该单位已被遣散并退回本轮维护费。',
+        null,
+        undefined,
+        decision(undefined, `deficit-disband:${payload.unitId}`),
+      ));
+    }
     // v28 §1-C: disasters that reach the viewer (projectEvents filters by sight and own land).
     case 'DisasterWarned':
       return strategic(toast('war', '⚠', `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`, disasterEffectText(payload.kind), { kind: 'tile', tileIndex: payload.tiles.includes(hexToIndex(payload.center, view.map) ?? -1) ? hexToIndex(payload.center, view.map)! : payload.tiles[0] }, '定位',
@@ -412,6 +469,33 @@ export function leagueCountdownToast(view: PlayerView): Toast | null {
   return note && toast('info', '♚', note.title, note.detail, { kind: 'screen', screen: 'world' }, note.registered ? '查看' : '去报名', { key: 'league-countdown' });
 }
 
+/** W5 (U1): persistent warning when the viewer is projected to enter gold deficit or is currently bankrupt. */
+export function deficitWarningToast(view: PlayerView): Toast | null {
+  const projected = viewProjectedNextGold(view);
+  const bankrupt = Boolean(view.economy.player.bankrupt);
+  if (projected >= 0 && !bankrupt) return null;
+  const hq = view.economy.cities.find(city => city.id === view.economy.player.headquartersCityId) ?? view.economy.cities[0];
+  const net = projected - view.economy.player.gold;
+  if (bankrupt) {
+    return strategic(toast(
+      'war', '⚠',
+      `国库破产预警（预计轮末 ${projected} 金）`,
+      `当前 ${view.economy.player.gold} 金（每轮 ${net >= 0 ? '+' : ''}${net} 金），已连续赤字 ${view.economy.player.deficitRounds ?? 1} 轮：破产期间无法新训宝可梦，持续赤字会遣散维护费单位。`,
+      hq ? { kind: 'city', cityId: hq.id } : null,
+      hq ? '查看城市' : undefined,
+      decision({ kind: 'gold-deficit' }, 'gold-deficit'),
+    ));
+  }
+  return strategic(toast(
+    'war', '⚠',
+    `赤字预警：预计轮末 ${projected} 金`,
+    `当前 ${view.economy.player.gold} 金（每轮净变化 ${net} 金）。请调整工作地块、增加金币收入或缩减维护费，避免破产遣散单位。`,
+    hq ? { kind: 'city', cityId: hq.id } : null,
+    hq ? '查看城市' : undefined,
+    decision({ kind: 'gold-deficit' }, 'gold-deficit'),
+  ));
+}
+
 /** v30 (F6): notifications when an own city has foreign faith pressure >= 50 or any faith reaches >= 75% victory progress. */
 export function faithWarningToasts(view: PlayerView): Toast[] {
   if (!isV30(view)) return [];
@@ -501,6 +585,9 @@ export function toastResolved(item: Toast, view: PlayerView): boolean {
     if (!city) return true;
     const foreign = view.expansion?.faith?.ownCityForeignPressure?.[resolve.cityId] ?? [];
     return !foreign.some(entry => entry.pressure >= FAITH_V30_TUNING.pressureWarnThreshold);
+  }
+  if (resolve?.kind === 'gold-deficit') {
+    return viewProjectedNextGold(view) >= 0 && !view.economy.player.bankrupt;
   }
   const target = item.target;
   return target?.kind === 'unit' && !view.units.some(unit => unit.id === target.unitId);
