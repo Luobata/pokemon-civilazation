@@ -1,3 +1,4 @@
+import { lateTuning } from '../content/depth-v26.ts';
 import { CITY_PROJECT_INFO } from '../content/pace-v27.ts';
 import { cityProjectResultText } from './city-projects-ui.ts';
 import { IMPROVEMENTS } from '../content/improvements.ts';
@@ -433,9 +434,10 @@ export function faithWarningToasts(view: PlayerView): Toast[] {
       decision({ kind: 'faith-pressure', cityId: city.id }, `faith-pressure:${city.id}`),
     ))!);
   }
+  const { watchPercent } = lateTuning(contentForView(view));
   for (const item of faith.faiths) {
     const percent = faith.faithProgress?.[item.founderId] ?? 0;
-    if (percent < 75) continue;
+    if (percent < watchPercent) continue;
     if (item.founderId === view.playerId) {
       out.push(toast(
         'growth', '☀',

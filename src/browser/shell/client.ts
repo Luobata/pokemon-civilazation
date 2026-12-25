@@ -10,12 +10,22 @@
 //  - `window.PokemonCivShell.onBack()` lets the shell App's back key / edge swipe close the topmost layer instead of
 //    leaving the game; it returns false when nothing is left to close and the shell then asks 「退出游戏？」;
 //  - the running game is autosaved when the App goes to the background and after every turn, and offered back on start.
+import { deserializeSave } from '../../app/save.ts';
 import { closeScreen, currentScreen, openScreen } from '../screens.ts';
 
 export type ClientMode = { phone: boolean; shell: boolean; forced: boolean };
 
 const SHELL_UA = /PokemonCivShell\/([\w.-]+)/;
-export const AUTOSAVE_KEY = 'pokemon-civilization-autosave';
+const LEGACY_AUTOSAVE_KEY = 'pokemon-civilization-autosave';
+export const AUTOSAVE_KEY = LEGACY_AUTOSAVE_KEY + '-v30';
+const AUTOSAVE_SLOT = AUTOSAVE_KEY + '-slot';
+let activeAutosave = AUTOSAVE_KEY;
+let expectedAutosave: string | null = null;
+let expectedSlot: string | null = null;
+let ownsAutosave = false;
+let storageConflict = false;
+let preserveAutosave = false;
+let resumeRejected = false;
 const DEV_UNLOCK_KEY = 'pokemon-civ-client-dev';
 const DRAWER_KEY = 'pokemon-civ-client-drawer';
 
@@ -451,8 +461,60 @@ export function installClient(hooks: ClientHooks): void {
 
   // ---- Autosave (phone / shell): the App can be killed in the background at any time.
   if (mode.phone || mode.shell) {
+    // Only other documents receive storage events. A foreign deletion (including
+    // clear()) must not be mistaken for this page losing its own saved bytes.
+    window.addEventListener('storage', event => {
+      if (event.storageArea === localStorage && (event.key === null || event.key === AUTOSAVE_SLOT || event.key === activeAutosave)) {
+        storageConflict = true;
+      }
+    });
+    const checkSlot = () => {
+      const pointer = localStorage.getItem(AUTOSAVE_SLOT);
+      const actual = localStorage.getItem(activeAutosave);
+      const recoverEmpty = ownsAutosave && !preserveAutosave && actual === null;
+      if (storageConflict || pointer !== expectedSlot || (pointer ?? AUTOSAVE_KEY) !== activeAutosave
+        || (actual !== expectedAutosave && !recoverEmpty)) throw new Error('Autosave changed in another tab');
+    };
     const autosave = () => {
-      try { const text = hooks.save(); if (text) localStorage.setItem(AUTOSAVE_KEY, text); } catch { /* quota / private mode */ }
+      // A background event must not replace a pending or rejected resume with the startup game.
+      if (document.querySelector('.resume-bar')) return;
+      try {
+        const text = hooks.save();
+        if (!text) return;
+        checkSlot();
+        if (preserveAutosave) {
+          // Publish only after writing the data. On quota failure remove only our unpublished slot.
+          const next = AUTOSAVE_KEY + '-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
+          if (localStorage.getItem(next) !== null) throw new Error('Autosave slot already in use');
+          localStorage.setItem(next, text);
+          try {
+            checkSlot();
+            if (localStorage.getItem(next) !== text) throw new Error('New slot changed');
+            localStorage.setItem(AUTOSAVE_SLOT, next);
+            if (localStorage.getItem(AUTOSAVE_SLOT) !== next) throw new Error('Slot not published');
+          } catch (error) {
+            if (localStorage.getItem(AUTOSAVE_SLOT) !== next && localStorage.getItem(next) === text) localStorage.removeItem(next);
+            throw error;
+          }
+          activeAutosave = next;
+          expectedSlot = next;
+          preserveAutosave = false;
+        } else localStorage.setItem(activeAutosave, text);
+        if (localStorage.getItem(AUTOSAVE_SLOT) !== expectedSlot || localStorage.getItem(activeAutosave) !== text) {
+          throw new Error('Autosave not confirmed');
+        }
+        expectedAutosave = text;
+        ownsAutosave = true;
+        document.querySelector('#autosave-error')?.remove();
+      } catch {
+        if (document.querySelector('#autosave-error')) return;
+        const warning = document.createElement('aside');
+        warning.id = 'autosave-error';
+        warning.className = 'autosave-error';
+        warning.setAttribute('role', 'alert');
+        warning.textContent = '自动保存失败，原档已保留。请导出本局，检查存储空间或其他标签页。';
+        document.body.append(warning);
+      }
     };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave(); });
     window.addEventListener('pagehide', autosave);
@@ -489,10 +551,35 @@ export function syncClient(): void { syncSelection(); }
 /** main.ts calls this after every accepted EndTurn. */
 export function clientTurnEnded(): void { autosaveNow(); }
 
+// Called only after a game transition succeeds. The startup game must never consume the prompt.
+export function clientGameStarted(loaded?: string): void {
+  const bar = document.querySelector('.resume-bar');
+  if (!bar) return;
+  // Only an explicit, successful switch can release a compatible current slot.
+  // A matching load was already verified by GameSession.load. A different game
+  // must never authorize overwriting an unrelated, unverified save.
+  if (expectedAutosave !== null) {
+    try {
+      // Resuming the exact verified game keeps its current slot, even on older
+      // supported rules. The legacy key itself is never a write destination.
+      preserveAutosave = resumeRejected || (loaded !== expectedAutosave && deserializeSave(expectedAutosave).state.setup.gameplayVersion !== 30);
+      ownsAutosave = !preserveAutosave && loaded === expectedAutosave;
+    } catch { preserveAutosave = true; }
+  }
+  bar.remove();
+  if (loaded === undefined) autosaveNow();
+}
+
 function offerResume(hooks: ClientHooks): void {
   let text: string | null = null;
-  try { text = localStorage.getItem(AUTOSAVE_KEY); } catch { return; }
-  if (!text) return;
+  try {
+    const slot = localStorage.getItem(AUTOSAVE_SLOT);
+    expectedSlot = slot;
+    if (slot?.startsWith(AUTOSAVE_KEY + '-') && slot !== AUTOSAVE_SLOT && localStorage.getItem(slot) !== null) activeAutosave = slot;
+    expectedAutosave = localStorage.getItem(activeAutosave);
+    text = expectedAutosave ?? localStorage.getItem(LEGACY_AUTOSAVE_KEY);
+  } catch { storageConflict = true; return; }
+  if (text === null) return;
   let round = 0;
   try { round = Number((JSON.parse(text) as { round?: number; state?: { round?: number } }).state?.round ?? 0); } catch { /* shown without round */ }
   const bar = document.createElement('aside');
@@ -502,11 +589,14 @@ function offerResume(hooks: ClientHooks): void {
   bar.addEventListener('click', event => {
     const choice = (event.target as HTMLElement).closest<HTMLElement>('[data-resume]')?.dataset.resume;
     if (!choice) return;
-    bar.remove();
     if (choice === 'yes') {
-      try { hooks.load(text); } catch { /* load reports its own errors */ }
+      hooks.load(text); // A successful load removes the bar in main.ts.
+      if (bar.isConnected) {
+        resumeRejected = true;
+        bar.querySelector('span')!.textContent = '未能继续，原档已保留。请用原版本打开。';
+      }
     } else {
-      try { localStorage.removeItem(AUTOSAVE_KEY); } catch { /* private mode */ }
+      hooks.newGame();
     }
   });
   document.body.append(bar);

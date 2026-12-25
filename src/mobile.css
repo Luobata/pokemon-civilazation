@@ -236,3 +236,10 @@ html.layout-phone .resume-bar, html.client-shell .resume-bar {
   color: var(--ink); font-size: 14px;
 }
 html.layout-phone .resume-bar button { min-height: 40px; padding: 4px 14px; border-radius: 999px; }
+
+.autosave-error {
+  position: fixed; z-index: 31; left: 50%; bottom: 12px; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box;
+  padding: 8px 12px; background: #fff2db; color: #782c18; border: 1px solid currentColor;
+  border-radius: 8px; font-size: 14px; pointer-events: none;
+}

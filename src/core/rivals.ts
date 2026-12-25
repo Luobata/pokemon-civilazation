@@ -1,6 +1,7 @@
 // Gameplay v24 C (docs/design/world-v24.md §4): one rival trainer per civilization — warning, arrival, round-end actions, rewards, departure.
 // Rival Pokémon are ownerless map units listed in `unitTargets`; they hunt only their civilization's Pokémon, never logistics units,
 // never take a city below 1 HP and cannot be captured. Placement uses stableSeed; only the city strike's damage roll uses state.rng.
+import { isV30 } from '../content/eras.ts';
 import { RIVAL_COUNTERS, RIVAL_COUNTER_TYPES_V25, RIVAL_LINES, RIVAL_NAMES, RIVAL_RULES_V24, RIVAL_TEAMS } from '../content/rivals.ts';
 import { regionalSpeciesIds } from '../content/roster.ts';
 import type { StarterId } from '../content/units.ts';
@@ -11,7 +12,8 @@ import { stableSeed } from '../content/stable-seed.ts';
 import { resolveAttack } from './combat.ts';
 import { isRivalUnit, rivalSpirit } from './state-queries.ts';
 export { isRivalUnit, rivalSpirit };
-import { dualEffectiveness } from './combat-math.ts';
+import { bestAttackType, dualEffectiveness, speciesAttackTypes } from './combat-math.ts';
+import { combatContext, teraTypes } from './era-abilities.ts';
 import { canEnter } from './movement.ts';
 import { cityStrengthBreakdown, strengthDamage } from './strength.ts';
 import { wallBonus } from './opening.ts';
@@ -197,14 +199,21 @@ function nearestOwnCity(state: GameState, playerId: number, from: Hex) {
   return Object.values(state.cities).filter(city => city.ownerId === playerId)
     .sort((a, b) => hexDistance(from, a.position, state.map) - hexDistance(from, b.position, state.map) || a.id - b.id)[0];
 }
-/** One rival Pokémon's turn: strike the hunted civilization's Pokémon in range (the one it hits hardest), else its city (never below 1 HP),
+/** One rival Pokémon's turn: strike the hunted civilization's Pokémon in range (highest type effectiveness, then lowest HP, then lowest ID;
+ *  v30 evaluates both attack types without research and respects active Tera defense), else its city (never below 1 HP),
  *  else walk toward the target city. Logistics units are ignored. */
 function actRival(state: GameState, unit: MapUnit & { kind: 'pokemon' }, playerId: number, canStand: StandRule, content: Content): EventPayload[] {
   const ledger = ledgerOf(state, playerId), map = state.map, species = content.species[unit.speciesId];
   const types = (target: MapUnit) => target.kind === 'pokemon' ? [content.species[target.speciesId].typeId, ...(content.species[target.speciesId].secondaryTypeId ? [content.species[target.speciesId].secondaryTypeId!] : [])] : [];
+  const v30 = isV30(state);
+  const era = v30 ? combatContext(state) : null;
+  const attackTypes = v30 ? speciesAttackTypes(species, true) : null;
+  const effectivenessOf = (target: MapUnit) => v30
+    ? bestAttackType(attackTypes!, teraTypes(era!, target.id) ?? types(target), false).effectiveness
+    : dualEffectiveness(species.typeId, types(target), true);
   const prey = Object.values(state.units).filter(isMapUnit).filter(target => target.ownerId === playerId && target.kind === 'pokemon'
     && hexDistance(unit.position, target.position, map) <= species.range)
-    .sort((a, b) => dualEffectiveness(species.typeId, types(b), true) - dualEffectiveness(species.typeId, types(a), true) || a.hp - b.hp || a.id - b.id)[0];
+    .sort((a, b) => effectivenessOf(b) - effectivenessOf(a) || a.hp - b.hp || a.id - b.id)[0];
   if (prey) return resolveAttack(state, unit.id, { kind: 'unit', id: prey.id }, content, true);
   let city = ledger.targetCityId === undefined ? undefined : state.cities[ledger.targetCityId];
   if (!city || city.ownerId !== playerId) {

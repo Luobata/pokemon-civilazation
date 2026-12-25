@@ -48,7 +48,7 @@ import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
 import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
 import { viewPurifyStatus } from '../core/faith-legends.ts';
 import { canRenameCities, cityName, cityNameHtml, escapeHtml, formatCityIdsInText } from './city-names.ts';
-import { civName } from './civ-names.ts';
+import { civLeaderName } from './civ-names.ts';
 
 let rendered = '';
 let renamingCityId: number | null = null;
@@ -244,8 +244,8 @@ function cityFaithSection(view: PlayerView, cityId: number, disabled: boolean): 
     const legend = LEGENDS[entry.legend];
     const high = entry.pressure >= FAITH_V30_TUNING.pressureWarnThreshold;
     return `<div class="faith-pressure-row${high ? ' is-high' : ''}" data-foreign-faith="${entry.founderId}">
-      <span class="faith-pressure-label" style="--legend:${legend.color}"><b>${legend.mark}</b>${escapeHtml(legend.name)} · ${escapeHtml(civName(view, entry.founderId))}</span>
-      <span class="faith-pressure-bar" role="progressbar" aria-label="${escapeHtml(`${legend.name}压力 ${entry.pressure}/${FAITH_RULES.convertAt}`)}" aria-valuemin="0" aria-valuemax="${FAITH_RULES.convertAt}" aria-valuenow="${entry.pressure}">
+      <span class="faith-pressure-label" style="--legend:${legend.color}"><b>${legend.mark}</b>${escapeHtml(legend.name)} · ${escapeHtml(civLeaderName(view, entry.founderId))}</span>
+      <span class="faith-pressure-bar" role="progressbar" aria-label="${escapeHtml(`${legend.name}压力 ${entry.pressure}/${FAITH_RULES.convertAt}`)}" aria-valuemin="0" aria-valuemax="${FAITH_RULES.convertAt}" aria-valuenow="${Math.min(entry.pressure, FAITH_RULES.convertAt)}" aria-valuetext="${entry.pressure}/${FAITH_RULES.convertAt}">
         <span style="width:${Math.min(100, entry.pressure)}%;background:${legend.color}"></span>
         <i class="threshold" style="left:${FAITH_V30_TUNING.purifyDetachBelow}%" aria-hidden="true"></i>
       </span>

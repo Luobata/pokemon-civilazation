@@ -91,23 +91,24 @@ test('Oak research is settled, benefits laboratories and respects captured/neutr
   expect(cityYield(state, city).research).toBe(0);
 });
 
-test('Lance damage preview and resolution agree, while counter damage and XP stay unchanged', () => {
-  const base = combatFixture();
+test.each([[29, 5], [undefined, 8]] as const)('Lance on %s: preview matches resolution without boosting counters or XP', (version, counter) => {
+  const base = combatFixture(version);
   pokemon(base, 10, 'charmeleon'); pokemon(base, 11, 'ivysaur', null, 4);
   refreshKnowledge(base);
   const boosted = structuredClone(base); boosted.players[0].leaderId = 'lance';
   const preview = previewAttack(observe(boosted, 0), 10, { kind: 'unit', id: 11 });
-  expect(preview).toMatchObject({ ok: true, damage: { min: 24, max: 28 }, counter: { damage: 5 } });
+  expect(preview).toMatchObject({ ok: true, damage: { min: 24, max: 28 }, counter: { damage: counter } });
   const normal = resolveAttack(base, 10, { kind: 'unit', id: 11 })[0];
   const battle = resolveAttack(boosted, 10, { kind: 'unit', id: 11 })[0];
   if (battle.type !== 'BattleResolved' || normal.type !== 'BattleResolved' || !preview.ok) throw new Error('Missing battle');
   expect(battle.damage).toBeGreaterThan(normal.damage);
   expect(battle.damage).toBeGreaterThanOrEqual(preview.damage.min);
   expect(battle.damage).toBeLessThanOrEqual(preview.damage.max);
+  expect(battle.counterDamage).toBe(counter);
   expect(battle.counterDamage).toBe(normal.counterDamage);
   expect(boosted.units[10].xp).toBe(base.units[10].xp);
   expect(boosted.rng).toEqual(base.rng);
-  const normalCounter = combatFixture();
+  const normalCounter = combatFixture(version);
   pokemon(normalCounter, 10, 'ivysaur'); pokemon(normalCounter, 11, 'charmeleon', 1, 4);
   const lanceCounter = structuredClone(normalCounter); lanceCounter.players[1].leaderId = 'lance';
   expect(resolveAttack(lanceCounter, 10, { kind: 'unit', id: 11 })[0])

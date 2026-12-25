@@ -13,23 +13,40 @@ const setup = { seed: 31, width: 24, height: 16, roundLimit: 100 as const, expan
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const }, { id: 1, controller: 'human' as const, starterId: 'bulbasaur' as const },
   ] };
 
-test('v29 is the default baseline across setup, room and CLI; v28 is the experimental opt-in', () => {
-  expect(LATEST_GAMEPLAY_VERSION).toBe(29);
+test('v30 is the default baseline across setup, room and CLI; v28 is the experimental opt-in', () => {
+  expect(LATEST_GAMEPLAY_VERSION).toBe(30);
   expect(isGameplayVersion(27)).toBe(true);
   expect(isGameplayVersion(26)).toBe(false);
   expect(isGameplayVersion(28)).toBe(true);
   expect(isGameplayVersion(29)).toBe(true);
   expect(isGameplayVersion(30)).toBe(true);
   expect(isGameplayVersion(31)).toBe(false);
-  expect(PUBLIC_GAMEPLAY_VERSIONS).toEqual([27, 28, 29]);
+  expect(PUBLIC_GAMEPLAY_VERSIONS).toEqual([27, 28, 29, 30]);
   expect(isPublicGameplayVersion(29)).toBe(true);
-  expect(isPublicGameplayVersion(30)).toBe(false);
-  expect(validateRoomCreateRequest({ seed: 31 })?.gameplayVersion).toBe(29);
+  expect(isPublicGameplayVersion(30)).toBe(true);
+  expect(validateRoomCreateRequest({ seed: 31 })?.gameplayVersion).toBe(30);
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 27 })?.gameplayVersion).toBe(27);
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 28 })?.gameplayVersion).toBe(28);
-  expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 30 })).toBeNull();
+  expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 30 })?.gameplayVersion).toBe(30);
+  expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 31 })).toBeNull();
   expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 10 })).toBeNull();
-  expect(parseLeaderBalanceArgs(['--expansion', 'true', '--eras', 'simple']).config.gameplayVersion).toBe(29);
+  expect(parseLeaderBalanceArgs(['--expansion', 'true', '--eras', 'simple']).config.gameplayVersion).toBe(30);
+});
+
+test('only new games infer v30, and rejected loads leave the active game intact', () => {
+  const session = new GameSession(setup);
+  expect(session.getView().gameplayVersion).toBe(30);
+  const initial = session.save();
+  const old = new GameSession({ ...setup, gameplayVersion: 29 });
+  const legacy = JSON.parse(old.save());
+  delete legacy.state.setup.gameplayVersion;
+  delete legacy.log.setup.gameplayVersion;
+  expect(() => replay(legacy.log)).toThrow(/玩法版本/);
+  expect(() => session.load(JSON.stringify(legacy))).toThrow(/玩法版本/);
+  expect(session.save()).toBe(initial);
+  session.load(old.save());
+  expect(session.getView().gameplayVersion).toBe(29);
+  expect(session.save()).toBe(old.save());
 });
 
 test('v27 save and replay preserve state, envelope and event determinism', () => {

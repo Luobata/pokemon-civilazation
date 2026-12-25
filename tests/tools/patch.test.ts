@@ -48,12 +48,13 @@ test('patches are isolated, aliased species stay consistent, hashes ignore key o
   expect(JSON.stringify(GAME_CONTENT)).toBe(before);
   expect(parsePatch({}).content).toEqual(GAME_CONTENT);
 });
-test('city HP, damage, observation, scoring and telemetry use injected rules', () => {
+// The v30 league multiplier comes from pace30.world even with a legacy balance override.
+test.each([[29, 1500], [undefined, 1080]] as const)('city HP, damage, observation, scoring and telemetry with a patch on %s', (version, permille) => {
   const { content } = parsePatch({ balance: { city: { baseHp: 60, buildingHp: 7, counterAttack: 90, squirtleCounterAttack: 95, defense: 25 },
     effects: { siegeMultiplier: 2000, leagueScoreMultiplier: 1500, meteorologyResearch: 3 }, score: { cities: 200 } }, species: { charmander: { upkeep: 9 } } });
   const game = createGame(matchSetup(explorationMatches(3)[0]), content);
   expect(Object.values(game.cities).every(city => city.hp === 60)).toBe(true);
-  const state = combatFixture(), unit = pokemon(state, 10, 'onix', 0, 9, 2);
+  const state = combatFixture(version), unit = pokemon(state, 10, 'onix', 0, 9, 2);
   const city = createCity(3, 0, { q: 5, r: 5 }, false, content); city.buildingIds.push('pasture');
   expect(maxCityHp(city, content)).toBe(67);
   expect(cityDamage(unit, 'grassland', 'grassland', true, 100, content)).toBeGreaterThan(cityDamage(unit, 'grassland', 'grassland', true, 100));
@@ -63,7 +64,7 @@ test('city HP, damage, observation, scoring and telemetry use injected rules', (
   const player = state.players[0]; player.research.unlockedIds.push('leagueRules', 'meteorology');
   expect(tileYield('snow', player, content).research).toBe(4);
   const score = scorePlayer(state, 0, content);
-  expect(score.total).toBe(Math.floor((score.cities * 200 + score.population * 10 + score.species * 5 + score.techs * 20 + score.knockdowns * 2) * 1.5));
+  expect(score.total).toBe(Math.floor((score.cities * 200 + score.population * 10 + score.species * 5 + score.techs * 20 + score.knockdowns * 2) * permille / 1000));
   pokemon(state, 11, 'charmander');
   expect(roundSnapshot(state, 1, content).players[0]).toMatchObject({ score: scorePlayer(state, 0, content), upkeep: content.species.onix.upkeep + 9 });
   finishGame(state, 'score', undefined, content);

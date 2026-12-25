@@ -1,6 +1,6 @@
 import { OBJECTIVES, OBJECTIVE_IDS } from '../content/opening.ts';
 import type { ObjectiveId } from '../content/opening.ts';
-import { isGameplayVersion, isPublicGameplayVersion, isV30, LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
+import { isPublicGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
 import type { EraProgression, GameplayVersion } from '../content/eras.ts';
 import { audio, audioSettingsMarkup, bindAudioSettings } from './audio/index.ts';
 import type { SoundId } from './audio/index.ts';
@@ -33,7 +33,7 @@ import { renderResearchPanel } from './research-panel.ts';
 import { renderLeaderPanel, renderLeaderSetup, selectedLeaderId } from './leader-panel.ts';
 import { loadPokemonSprites } from './sprites.ts';
 import { closeScreen, installScreens, onScreenChange, openScreen, revealPanel } from './screens.ts';
-import { clientTurnEnded, initialClientMode, installClient, saveFileViaShell, syncClient } from './shell/client.ts';
+import { clientGameStarted, clientTurnEnded, initialClientMode, installClient, saveFileViaShell, syncClient } from './shell/client.ts';
 import { renderDiplomacyPanel, hasPendingPeace, pendingCallToArms, reopenCallToArmsDialog } from './diplomacy-panel.ts';
 import { DiplomacySceneController, diplomacyScenesEnabled, setDiplomacyScenesEnabled } from './diplomacy-scene.ts';
 import { ChronicleLog } from './chronicle.ts';
@@ -42,6 +42,7 @@ import { renderOutcome } from './outcome-panel.ts';
 import { renderNeutralPanel } from './neutral-panel.ts';
 import type { AiPersonality, Command, DisasterFrequency, GameSetup, PlayerView, VisibleEvent } from '../core/model.ts';
 import { GameSession } from '../app/session.ts';
+import { deserializeSave } from '../app/save.ts';
 import type { PlayerSession } from '../app/session.ts';
 import { unitDefinition, contentForView, techOf, regionalDexDraw, GAME_CONTENT } from '../content/units.ts';
 import type { StarterId } from '../content/units.ts';
@@ -646,11 +647,12 @@ function confirmDistrictPlacement() {
   issue(result.action, `设施区已加入${cityName(currentView(), result.cityId)}队列；格子已预订。`);
 }
 
-/** `?gameplay=` accepts 27–29 publicly and 30 only with `?dev=1` (v30 is under construction; saves may break before finalization). */
+// An explicit link sets the initial selection. Later menu changes apply to the next game.
+const gameplayMenu = document.querySelector<HTMLSelectElement>('#gameplay-version')!;
+const linkedVersion = Number(new URLSearchParams(location.search).get('gameplay'));
+gameplayMenu.value = String(isPublicGameplayVersion(linkedVersion) ? linkedVersion : LATEST_GAMEPLAY_VERSION);
 function requestedGameplayVersion(): GameplayVersion {
-  const value = Number(new URLSearchParams(location.search).get('gameplay'));
-  if (isPublicGameplayVersion(value) || (devMode && isGameplayVersion(value))) return value;
-  const chosen = Number(document.querySelector<HTMLSelectElement>('#gameplay-version')?.value);
+  const chosen = Number(gameplayMenu.value);
   return isPublicGameplayVersion(chosen) ? chosen : LATEST_GAMEPLAY_VERSION;
 }
 /** v28 §1-C: the 自然灾害 menu only applies to v28 games. */
@@ -870,6 +872,7 @@ function renderDexSummary() {
 }
 function newGame() {
   if (session && transitionBlocked()) return;
+  const replacingGame = Boolean(session);
   try {
     driver = new GameSession(pendingSetup());
     session = driver.asPlayerSession();
@@ -887,12 +890,10 @@ function newGame() {
     fitKnown();
     selectCity(ui.selectedCity);
     ui.keyboardIndex = null;
-    if (isV30(freshView)) {
-      ui.notice = 'v30 为开发版骨架（仅 ?dev=1 开发测试用），定稿前存档不保证兼容。';
-      controls();
-    }
+    document.querySelector('#current-gameplay')!.textContent = `本局 v${freshView.gameplayVersion}`;
     info.hidden = !devMode;
     closeScreen();
+    if (replacingGame) clientGameStarted();
   } catch (error) {
     canvas.hidden = true;
     info.hidden = false;
@@ -1120,18 +1121,27 @@ document.querySelector('#resume')!.addEventListener('click', () => {
   controls(); requestFrame();
 });
 
-const saveKey = 'pokemon-civilization-save';
-function load(text: string) {
+// Leave the pre-release slot intact, including v30 development saves from a different rules build.
+const legacySaveKey = 'pokemon-civilization-save';
+const saveKey = legacySaveKey + '-v30';
+let verifiedManualSave: string | null = null;
+function load(text: string, manual = false) {
   if (transitionBlocked()) return;
   const staged = new ChronicleLog();
-  driver.load(text, staged.createReplayObserver()); closeScreen();
-  document.querySelector('.resume-bar')?.remove();
+  try { driver.load(text, staged.createReplayObserver()); }
+  catch (error) {
+    throw new Error(`读档失败，原档已保留，请用原版本打开。${error instanceof Error ? error.message : ''}`, { cause: error });
+  }
+  closeScreen();
+  if (manual) verifiedManualSave = text;
+  clientGameStarted(text);
   clearSelectionState(ui);
   ui.selectedCity = currentView().economy.cities[0]?.id ?? null;
   ui.deferredFocus = null; ui.frameDurations.length = 0; ui.notice = '读档完成';
   rail.clear(); countdownRound = -1; announcedCallToArms.clear(); reviewedUnits.clear();
   presentation.reset(true); resetGoTo();
   const loadedView = currentView();
+  document.querySelector('#current-gameplay')!.textContent = `本局 v${loadedView.gameplayVersion}`;
   rememberCityNames(loadedView);
   chronicle.adopt(staged);
   diplomacyScene.reset(loadedView, { metCivs: staged.metCivIds(), includeDiplomacyKnown: true });
@@ -1146,14 +1156,30 @@ function load(text: string) {
   skip();
 }
 function storageAction(action: () => void) {
-  try { action(); } catch (error) { ui.notice = error instanceof Error ? error.message : String(error); }
+  try { action(); } catch (error) {
+    ui.notice = error instanceof Error ? error.message : String(error);
+    closeScreen();
+  }
   controls();
 }
 document.querySelector('#save-game')!.addEventListener('click', () => storageAction(() => {
-  localStorage.setItem(saveKey, driver.save()); ui.notice = '已保存到此浏览器'; closeScreen();
+  const previous = localStorage.getItem(saveKey);
+  if (previous !== null && previous !== verifiedManualSave) {
+    try { deserializeSave(previous); }
+    catch {
+      throw new Error('未覆盖不兼容的存档，原档已保留。请导出本局，并用原版本打开旧档。');
+    }
+  }
+  const text = driver.save();
+  localStorage.setItem(saveKey, text);
+  verifiedManualSave = text;
+  ui.notice = '已保存到此浏览器'; closeScreen();
 }));
 document.querySelector('#load-game')!.addEventListener('click', () => storageAction(() => {
-  const text = localStorage.getItem(saveKey); if (!text) throw new Error('此浏览器暂无存档'); load(text);
+  const current = localStorage.getItem(saveKey);
+  const text = current ?? localStorage.getItem(legacySaveKey);
+  if (text === null) throw new Error('此浏览器暂无存档');
+  load(text, current !== null);
 }));
 document.querySelector('#export-save')!.addEventListener('click', () => {
   if (saveFileViaShell('pokemon-save.json', driver.save())) return;

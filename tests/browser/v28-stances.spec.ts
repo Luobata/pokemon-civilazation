@@ -47,13 +47,15 @@ test('v28 stances: fortify from the bar (H) leaves the waiting queue, shows on t
   expect(errors).toEqual([]);
 });
 
-test('v28 stances: the buttons only exist in v28; the new-game menu offers v28 (default v29)', async ({ page }) => {
+test('v28 stances: the buttons only exist in v28; the new-game menu offers v28 (default v30)', async ({ page }) => {
   await page.goto('/?seed=31&size=24x16');
   const [id] = await ownPokemon(page);
   await page.locator('#unit-select').selectOption(String(id));
   await expect(page.locator('#stance-fortify')).toHaveCount(0);
   await openScreen(page, 'menu');
-  await expect(page.locator('#gameplay-version')).toHaveValue('29');
+  await expect(page.locator('#gameplay-version')).toHaveValue('30');
+  await expect(page.locator('#current-gameplay')).toHaveText('本局 v30');
+  expect(await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.getState().setup.gameplayVersion)).toBe(30);
   await page.locator('#gameplay-version').selectOption('28');
   await startNewGame(page);
   expect(await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.getState().setup.gameplayVersion)).toBe(28);

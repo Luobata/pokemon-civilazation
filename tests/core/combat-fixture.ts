@@ -7,8 +7,8 @@ import type { GameState, MapUnit, Command } from '../../src/core/model.ts';
 import { emptyKnowledge, refreshKnowledge } from '../../src/core/vision.ts';
 import { step } from '../../src/core/step.ts';
 
-export function combatFixture(): GameState {
-  const state = createGame({ seed: 12345, width: 24, height: 16, players: [
+export function combatFixture(gameplayVersion?: GameState['setup']['gameplayVersion']): GameState {
+  const state = createGame({ gameplayVersion, seed: 12345, width: 24, height: 16, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur' }, { id: 1, controller: 'ai' },
   ] });
   state.map = { width: 16, height: 8, tiles: Array(128).fill('grassland') };

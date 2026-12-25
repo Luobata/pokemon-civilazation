@@ -138,7 +138,7 @@
             </fieldset>
             <label>御三家 <select id="starter"><option value="bulbasaur">妙蛙种子</option><option value="charmander">小火龙</option><option value="squirtle">杰尼龟</option></select></label>
             <label>地图尺寸 <select id="map-size"><option value="24x16">小 · 24 × 16（快速局）</option><option value="30x20">标准 · 30 × 20</option><option value="40x26" selected>大 · 40 × 26</option><option value="56x36">超大 · 56 × 36</option></select></label>
-            <label title="v28 是实验规则：驻守 / 警戒 / 休眠、道路、自然灾害、馆主、不满值与厌战（只对新游戏生效）">玩法版本 <select id="gameplay-version"><option value="29" selected>v29 · 旧都皈依（默认）</option><option value="27">v27 · 经典</option><option value="28">v28 · 实验规则</option></select></label>
+            <label title="v28 是实验规则：驻守 / 警戒 / 休眠、道路、自然灾害、馆主、不满值与厌战（只对新游戏生效）">新局玩法 <select id="gameplay-version"><option value="30" selected>v30 · 最新（默认）</option><option value="29">v29 · 旧都皈依</option><option value="27">v27 · 经典</option><option value="28">v28 · 实验规则</option></select></label>
             <label>世代进程 <select id="era-progression"><option value="simple-v1" selected>精简 · 初代 → 金银 → 宝石</option><option value="full-v1">完整 · 初代 → 朱紫</option></select></label>
             <label>轮上限 <select id="round-limit"><option value="100">100</option><option value="200" selected>200</option><option value="300">300</option></select></label>
             <label>AI 数量 <select id="ai-count"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option></select></label>
@@ -147,7 +147,7 @@
             <label>AI 性格 <select id="ai-personality"><option value="expansion">扩张型</option><option value="aggressive">好战型</option><option value="conservative">保守型</option></select></label>
             <div id="regional-dex-summary" class="dex-summary" aria-live="polite" hidden></div>
             <button id="new-game">新游戏</button>
-            <button id="save-game">保存</button><button id="load-game">读档</button><button id="export-save">导出存档 JSON</button>
+            <span id="current-gameplay"></span><button id="save-game">保存</button><button id="load-game">读档</button><button id="export-save">导出存档 JSON</button>
             <label>导入存档 <input id="import-save" type="file" accept="application/json,.json"></label>
           </section>
           <details id="keyboard-help"><summary>键盘操作</summary><p>Tab 切换控件；地图方向键移动光标；Shift + 方向键 平移地图（按住连续平移；全屏时鼠标停在屏幕边缘也会平移）；Enter 选择/移动；Esc 取消；+ / − 缩放；F 看全图；Home 回到已探索的区域；Y 地块产出；C 城市；R / T 研究；选中单位后：M 移动、W 前往（多回合路标，也可右键远处的格子；Backspace 取消路标）、A 攻击、Q 捕捉、E 进化、B 建城、I 改良、空格 跳过（按钮悬停可看不可用原因）；? 打开本帮助；Esc 关闭页面；, / . 上一个 / 下一个待命单位；结束回合按钮会先带你去待办事项，Shift+点击或 Ctrl/⌘+Enter 直接结束回合；通知图标右键忽略。完整规则与攻略见 <a href="/guide.html" target="_blank">训练家手册 ↗</a></p></details>
