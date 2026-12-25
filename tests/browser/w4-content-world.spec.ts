@@ -275,3 +275,78 @@ test('W4 v30: world panel lists daytime stone alternative, nighttime Umbreon omi
   await leagueNode.click();
   await expect(page.locator('#research-panel')).toContainText('计分 ×1.08');
 });
+
+test('W5: simple-v1 hides unreachable Leafeon stone-alt, 844x390 ?dev=1 lens has zero overlap, and resize preserves world panel focus/checks', async ({ page }) => {
+  test.setTimeout(120_000);
+
+  // 1. 844x390 landscape ?dev=1 (non-touch desktop/dev viewport): #map-info & .hud-stats must NOT overlap .lens-picker / .lens-title
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('/?seed=1&gameplay=30&dev=1');
+  await expect(page.locator('#map-info')).toBeVisible();
+  await expect(page.locator('.lens-picker')).toBeVisible();
+  const overlap = await page.evaluate(() => {
+    const rect = (sel: string) => document.querySelector<HTMLElement>(sel)?.getBoundingClientRect() ?? null;
+    const hit = (a: DOMRect | null, b: DOMRect | null) =>
+      Boolean(a && b && Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top));
+    const mapInfo = rect('#map-info');
+    const hudStats = rect('.hud-stats');
+    const lens = rect('.lens-picker');
+    const lensTitle = rect('.lens-picker .lens-title');
+    const toolbar = rect('.map-toolbar');
+    return {
+      mapInfoVsLens: hit(mapInfo, lens),
+      mapInfoVsTitle: hit(mapInfo, lensTitle),
+      hudStatsVsLens: hit(hudStats, lens),
+      toolbarVsLens: hit(toolbar, lens),
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(overlap).toEqual({
+    mapInfoVsLens: false,
+    mapInfoVsTitle: false,
+    hudStatsVsLens: false,
+    toolbarVsLens: false,
+    overflowX: 0,
+  });
+
+  // 2. Desktop -> 844x390 resize preserves #expansion-panel DOM identity, focus and checked faith tenet boxes
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openScreen(page, 'world');
+  const faithDetails = page.locator('#expansion-panel details[data-system="s40-faith"]');
+  await faithDetails.locator('summary').click();
+  const firstTenet = faithDetails.locator('input[data-tenet]').first();
+  await expect(firstTenet).toBeVisible();
+  await firstTenet.check();
+  await firstTenet.focus();
+  await page.evaluate(() => {
+    const el = document.querySelector<HTMLInputElement>('#expansion-panel input[data-tenet]');
+    (window as unknown as Record<string, unknown>).__w5TenetRef = el;
+  });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(250);
+  const continuity = await page.evaluate(() => {
+    const oldEl = (window as unknown as Record<string, unknown>).__w5TenetRef as HTMLInputElement | null;
+    const curEl = document.querySelector<HTMLInputElement>('#expansion-panel input[data-tenet]');
+    return {
+      sameNode: oldEl !== null && oldEl === curEl,
+      focusPreserved: document.activeElement === curEl,
+      checkedPreserved: Boolean(curEl?.checked),
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(continuity).toEqual({ sameNode: true, focusPreserved: true, checkedPreserved: true, overflowX: 0 });
+
+  // 3. simple-v1 daytime Eevee: unit panel omits fake leafStone skip on Leafeon; world panel omits unreachable Leafeon stone-alt button
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { daySave, unitId } = buildRealV30EeveeSaves();
+  await importSave(page, daySave);
+  await page.locator('#unit-select').selectOption(String(unitId));
+  const leafeonCard = page.locator('#evolution-panel .evo-card[data-species="leafeon"]');
+  await expect(leafeonCard).toBeVisible();
+  await expect(leafeonCard).not.toContainText('消耗 1 颗叶之石');
+  await openScreen(page, 'world');
+  const stoneDetails = page.locator('#expansion-panel details[data-system="s20-berries"]');
+  await stoneDetails.locator('summary').click();
+  await expect(stoneDetails.getByRole('button', { name: /叶伊布/ })).toHaveCount(0);
+  await expect(stoneDetails.getByRole('button', { name: '进化成月亮伊布 · 月之石' })).toBeVisible();
+});

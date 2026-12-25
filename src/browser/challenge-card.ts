@@ -12,6 +12,8 @@ import type { Command, MapUnit, PlayerView } from '../core/model.ts';
 import type { BattleCombatant } from '../core/civilization-systems.ts';
 import { matchupGridMarkup } from './matchup-grid.ts';
 import { speciesTypes } from './gym-panel.ts';
+import { previewWinRateTier } from './lineup-picker.ts';
+import type { PickerTarget } from './lineup-picker.ts';
 import { pokemonPortrait, pokemonSpritePath } from './sprites.ts';
 import { artImage, escapeAttr, uiIcon } from './ui-icons.ts';
 
@@ -43,13 +45,17 @@ function markup(view: PlayerView, state: Opened): string | null {
   const theirs = foe.team.map(item => artImage(pokemonSpritePath(item.speciesId), { size: 32, label: `${content.species[item.speciesId].name}（${item.typeIds.map(type => TYPE_NAMES[type]).join(' / ')}）` })).join('');
   const stages = state.action.type === 'ChallengeEliteFour' ? `<nav class="cc-stages" aria-label="五场对手">${ELITE_FOUR.map((member, index) => `<button type="button" data-cc-stage="${index}" aria-pressed="${index === state.stage}" title="第 ${index + 1} 场：${member.title}${member.name}">${uiIcon(index === ELITE_FOUR.length - 1 ? 'crown' : 'trainer', { size: 14 })}${escapeAttr(member.name)}</button>`).join('')}</nav>` : '';
   const grid = matchupGridMarkup(team.map(unit => ({ speciesId: unit.speciesId, typeIds: speciesTypes(content, unit.speciesId) })), foe.team, `属性克制：你的队伍对${foe.name}`, 'challenge-matchup');
+  const tierTarget: PickerTarget = state.action.type === 'ChallengeGuardian'
+    ? { kind: 'guardian', key: state.action.siteId }
+    : { kind: 'elite', key: '' };
+  const tier = previewWinRateTier(view, tierTarget, content, state.action.unitIds);
   const result = state.result ? `<p class="cc-outcome ${state.result.victory ? 'won' : 'lost'}" id="challenge-card-outcome">${uiIcon(state.result.victory ? 'trophy' : 'damaged', { size: 18 })}${escapeAttr(state.result.text)}</p>` : '';
   const footer = state.result
     ? `<button type="button" class="primary replay-button" id="challenge-card-watch">${uiIcon('play', { size: 12 })}观看对战</button>`
     : `<button type="button" class="primary" id="challenge-card-confirm" ${state.issued ? 'disabled' : ''}>挑战</button>`;
   return `<header><p class="eyebrow">${title} · ${escapeAttr(foe.name)}</p><button type="button" class="cp-close" id="challenge-card-close" aria-label="关闭（Esc）" title="关闭（Esc）">×</button></header>${stages}
     <div class="cp-columns"><div class="cp-side cp-attack">${mine || '<p>没有可出战的宝可梦</p>'}<p class="cp-total">队伍战力<b id="challenge-card-team">${power}</b></p></div>
-    <div class="cp-centre"><b class="cp-gap ${ratio >= 125 ? 'pos' : ratio < 100 ? 'neg' : ''}" id="challenge-card-ratio">${ratio}%</b><small>战力比<br>自动对战</small></div>
+    <div class="cp-centre"><b class="cp-gap ${ratio >= 125 ? 'pos' : ratio < 100 ? 'neg' : ''}" id="challenge-card-ratio">${ratio}%</b>${tier ? `<span class="win-tier tier-${tier.tone}" id="challenge-card-tier" title="与阵容选择器同源估算：${tier.percent}%">预计${tier.label}</span>` : ''}<small>战力比<br>自动对战</small></div>
     <div class="cp-side cp-defense"><div class="cp-who"><p><strong>${escapeAttr(foe.name)}</strong><small>${escapeAttr(foe.note)}</small></p></div><p class="cp-team-sprites">${theirs}</p><p class="cp-total">对手战力<b id="challenge-card-foe">${foe.power}</b></p></div></div>
     ${grid}${result}<footer><small>Esc 关闭</small>${footer}</footer>`;
 }

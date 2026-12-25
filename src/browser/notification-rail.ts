@@ -2,7 +2,7 @@
 // Hover or focus opens an item's card; clicking the icon or its button does the action; × or right-click dismisses.
 // Persistent notifications stay until handled (clicked, their target visited, or resolved elsewhere) or dismissed;
 // informational ones fade INFO_MS after the player has control again, so nothing vanishes during AI turns.
-import { faithWarningToasts, toastResolved } from './notifications.ts';
+import { deficitWarningToast, faithWarningToasts, toastResolved } from './notifications.ts';
 import type { Toast, ToastTarget } from './notifications.ts';
 import type { PlayerView } from '../core/model.ts';
 import { uiIcon } from './ui-icons.ts';
@@ -13,7 +13,7 @@ const GLYPH_ICONS: Record<string, UiIconName> = {
   '⚗': 'research', '✦': 'pokedex', '◎': 'clipboard', '🏛': 'building', '▣': 'district', '★': 'star', '⏸': 'turns', '⇄': 'handshake',
   '⚑': 'building', '↑': 'citizen', '↓': 'damaged', '✚': 'medicine', '✔': 'check', '◓': 'pokeBall', '◆': 'badge', '◇': 'gym', '♚': 'trophy',
   '⚔': 'swords', '✕': 'damaged', '✖': 'heart', '☠': 'damaged', '!': 'swords', '…': 'move', '⌃': 'eraScore', '✉': 'handshake', '◷': 'eraScore',
-  '✧': 'wonder', '♛': 'wonder', '☀': 'faith',
+  '✧': 'wonder', '♛': 'wonder', '☀': 'faith', '⚠': 'alarm',
   // v27 ① ②: a startled civilian, an exhausted wild Pokémon.
   '‼': 'startled', '≋': 'exhausted',
 };
@@ -54,6 +54,7 @@ export function railMarkup(entries: readonly Toast[], peekId: number | null): st
 export function createNotificationRail(host: HTMLElement, activate: (target: NonNullable<ToastTarget>) => void, now: () => number = () => Date.now()): NotificationRail {
   const entries: Entry[] = [];
   const faithWarned = new Set<string>();
+  let deficitWarnedKey: string | null = null;
   let peekId: number | null = null, peekTimer = 0, fadeTimer = 0, markup = '', lastFocus: RailFocus = { unitId: null, cityId: null }, lastView: PlayerView | null = null;
 
   function render() {
@@ -148,6 +149,16 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
           faithWarned.add(warning.key);
           if (!entries.some(entry => entry.toast.key === warning.key)) push(warning);
         }
+        const deficit = deficitWarningToast(view);
+        if (!deficit) {
+          deficitWarnedKey = null;
+        } else {
+          const stateKey = `${view.round}:${view.economy.player.bankrupt ? 'bankrupt' : 'projected'}`;
+          if (deficitWarnedKey !== stateKey) {
+            deficitWarnedKey = stateKey;
+            if (!entries.some(entry => entry.toast.key === deficit.key)) push(deficit);
+          }
+        }
       }
       if (busy) return;
       // The player has control again: informational items start to fade, the newest arrival opens briefly.
@@ -160,6 +171,6 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
       if (screen === null) return;
       remove(entry => !entry.fresh && !entry.toast.resolve && entry.toast.target?.kind === 'screen' && entry.toast.target.screen === screen);
     },
-    clear() { entries.length = 0; faithWarned.clear(); peekId = null; window.clearTimeout(peekTimer); window.clearTimeout(fadeTimer); render(); },
+    clear() { entries.length = 0; faithWarned.clear(); deficitWarnedKey = null; peekId = null; window.clearTimeout(peekTimer); window.clearTimeout(fadeTimer); render(); },
   };
 }

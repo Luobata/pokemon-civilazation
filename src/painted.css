@@ -61,6 +61,14 @@ html.theme-painted .lens-picker button[hidden] { display: none; }
 html.theme-painted .lens-picker button:hover { color: var(--ink); border-color: var(--brass); }
 html.theme-painted .lens-picker button[aria-pressed="true"] { color: #241708; border-color: var(--brass-hi); background: linear-gradient(180deg, var(--brass-hi), var(--brass)); }
 html.theme-painted .lens-picker button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+@media (max-height: 520px) {
+  html:not(.layout-phone).theme-painted .lens-picker:not([hidden]) {
+    flex-direction: row; align-items: center; gap: 3px; padding: 3px 5px;
+    max-width: 100%; overflow-x: auto; scrollbar-width: none;
+  }
+  html:not(.layout-phone).theme-painted .lens-picker .lens-title { padding: 0 4px 0 2px; white-space: nowrap; }
+  html:not(.layout-phone).theme-painted .lens-picker button { flex: none; min-width: 40px; min-height: 26px; padding: 2px 6px; white-space: nowrap; }
+}
 html.theme-painted .lens-legend:not([hidden]) { order: 2; display: block; max-width: 230px; padding: 8px 10px; border: 1px solid #120C07; border-radius: 6px;
   background: rgb(244 232 204 / 95%); color: #2A1C0E; box-shadow: 0 0 0 1px var(--brass-lo), 0 6px 16px rgb(0 0 0 / 40%); font-size: 12px; line-height: 1.45; }
 html.theme-painted .lens-legend strong { display: block; margin-bottom: 4px; font: 700 13px var(--font-display); letter-spacing: .04em; color: #3A2410; }

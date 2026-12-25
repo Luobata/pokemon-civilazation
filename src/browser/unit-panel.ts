@@ -220,7 +220,7 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
   root.querySelector('#attack-unit')?.addEventListener('click', () => callbacks.mode(mode === 'attack' ? null : 'attack'));
   root.querySelector('#capture-unit')?.addEventListener('click', () => callbacks.mode(mode === 'capture' ? null : 'capture'));
   root.querySelector('#evolve-unit')?.addEventListener('click', () => callbacks.evolve(CONTENT.roster && evolution ? evolution.speciesId : undefined, evolutionState(view, unit, CONTENT).stoneAlternativeId));
-  if (callbacks.issue) bindGoldSinkButtons(root, callbacks.issue);
+  if (callbacks.issue) bindGoldSinkButtons(root, callbacks.issue, view);
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-evolve]')) button.addEventListener('click', () => callbacks.evolve(button.dataset.evolve as SpeciesId, (button.dataset.stone || undefined) as StoneId | undefined));
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-evolve-stone]')) button.addEventListener('click', () => {
     const [intoSpeciesId, stoneId] = button.dataset.evolveStone!.split(':');

@@ -113,6 +113,16 @@ html .play-shell .screen-close { min-width: 44px; min-height: 44px; }
   html .play-shell .expedition button { min-width: 48px; padding-inline: 4px; }
   .expedition svg { width: 30px; height: 28px; }
 }
+/* Short landscape viewports without coarse touch (e.g. 844x390 desktop/dev): keep lens strip above toolbar and clear of topbar / #map-info. */
+@media (max-height: 520px) {
+  html:not(.layout-phone) .play-shell .stage .map-corner {
+    bottom: 124px;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 4px;
+    max-width: calc(100% - var(--drawer-w, 0px) - 24px);
+  }
+}
 html.layout-phone .play-shell .drawer-tab { width: 44px; min-width: 44px; }
 html.layout-phone .play-shell .stage .opening-goals { top: calc(var(--north) + 64px); left: var(--west); }
 html.layout-phone .play-shell .stage .hud-notices { top: calc(var(--north) + 65px); left: 150px; max-width: calc(100% - var(--drawer-w) - 208px); }

@@ -3,12 +3,22 @@
 import type { GuideSection } from './sections.ts';
 import * as T from './tables.ts';
 import { civ6Terms } from './civ6.ts';
+import { BALANCE } from '../content/balance.ts';
+import { LATEST_GAMEPLAY_VERSION, isV30 } from '../content/eras.ts';
 import { victoryTargets } from '../content/opening.ts';
+import { pace30Tuning } from '../content/pace-v30.ts';
 
 const tip = (...lines: string[]) => `<div class="tip">${lines.map(line => `<p>${line}</p>`).join('')}</div>`;
 const link = (id: string, label: string) => `<a href="#${id}">${label}</a>`;
 const civ = T.civilization;
 const world = T.world;
+const defaultLeagueMultiplier = (isV30(LATEST_GAMEPLAY_VERSION)
+  ? pace30Tuning().world.leagueScoreMultiplier
+  : BALANCE.effects.leagueScoreMultiplier) / 1000;
+const legacyLeagueMultiplier = BALANCE.effects.leagueScoreMultiplier / 1000;
+const leagueMultiplierFormula = defaultLeagueMultiplier === legacyLeagueMultiplier
+  ? `× ${defaultLeagueMultiplier}（已研究联盟规章，否则 × 1）`
+  : `× ${defaultLeagueMultiplier}（已研究联盟规章，否则 × 1；v29 及更早为 × ${legacyLeagueMultiplier}）`;
 
 /** Chapters that belong near the top (after Quick start). */
 export const OVERVIEW_SECTIONS: readonly GuideSection[] = [
@@ -58,7 +68,7 @@ export const OVERVIEW_SECTIONS: readonly GuideSection[] = [
   { id: 'victory', group: '入门', title: '胜利条件', badge: '8 种结局', html: `
     ${T.table(['胜利', '条件', '准备什么'], [
       ['征服', '占领对手的<strong>首都</strong>就会消灭该文明（其余城市变为中立、单位全部移除）。只剩你一个文明时获胜。', '攻城型 + 投石改装；见 ' + link('combat', '攻城')],
-      ['图鉴', `图鉴记录物种数达到 ${world.pokedex.targetDocumentedSpecies + 3} 种（物种被你<strong>看到过</strong>，并且你<strong>看到它参与过战斗</strong>或<strong>捕捉过它</strong>）。先达到者立即获胜。`, '满图侦察、捕捉、清巢穴'],
+      ['图鉴', `图鉴记录物种数达到 ${world.pokedex.targetDocumentedSpecies + 3} 种（v30 起，物种被你<strong>看到过</strong>且<strong>参与过战斗</strong>或<strong>捕捉过</strong>，以及己方<strong>训练或进化</strong>得到的新物种均计入完整记录；v29 及更早需看到过且参与过战斗或捕捉过）。先达到者立即获胜。`, '满图侦察、捕捉、训练与进化、清巢穴'],
       ['起源', `拥有全部 ${civ.sanctuaries.definitions.length} 块圣所石板。只有圣所主人能挑战守卫，所以 4 个圣所都要由你建立；任一圣所被对手抢先建立，这条路线就断了。`, '早期派单位占圣所，每个 80 金'],
       ['冠军赛', `冠军头衔达到目标：${[100, 200, 300].map(roundLimit => `${roundLimit} 轮对局 ${victoryTargets({ roundLimit }).championshipTitles} 次`).join('、')}（v24 起四天王也计 1 次）。第 ${civ.championship.firstSeasonRound} 轮开第一届，之后每 ${civ.championship.intervalRounds} 轮一届。`, '6 只高等级宝可梦，报名时与所有文明和平'],
       ['华丽大赛', '魅力 ≥ 500，并且至少是每个存活对手的 1.5 倍。', '多建华丽馆、多登记物种和稀有树果'],
@@ -67,7 +77,7 @@ export const OVERVIEW_SECTIONS: readonly GuideSection[] = [
       ['失败', '单人模式下你的首都被占，游戏立刻结束，没有赢家。', '首都留守'],
     ])}
     <h3>计分公式</h3>
-    <p><strong>分数 = (城市 × 80 + 人口 × 10 + 已登记物种 × 5 + 科技 × 20 + 击倒数 × 2) × 1.2（已研究联盟规章，否则 × 1）</strong>，向下取整。被消灭的文明分数冻结。同分时依次比较城市、人口、科技、击倒数，仍相同则共享胜利。</p>
+    <p><strong>分数 = (城市 × 80 + 人口 × 10 + 已登记物种 × 5 + 科技 × 20 + 击倒数 × 2) ${leagueMultiplierFormula}</strong>，向下取整。被消灭的文明分数冻结。同分时依次比较城市、人口、科技、击倒数，仍相同则共享胜利。</p>
     <p class="note">v21 起，华丽大赛、信仰、冠军赛与图鉴的门槛随轮上限提高，见 ${link('opening', '开局目标与道具球')}；上表是 100 轮的数值。</p>
     ${tip('计分里城市权重最高：一座城 = 8 个人口 = 16 个物种。默认 200 轮的大地图上，前 40 轮多开城几乎总是对的。')}` },
 ];
@@ -123,7 +133,7 @@ export const SYSTEM_SECTIONS: readonly GuideSection[] = [
 
   { id: 'world', group: '世界', title: '世界系统', html: `
     <h3>图鉴记录</h3>
-    <p>一个物种计入图鉴，需要<strong>看到过</strong>它，并且<strong>看到它参与战斗</strong>或<strong>捕捉过它</strong>。用进化石进化会直接记录新物种；普通经验进化的新形态还要参加一次战斗才计入。图鉴胜利目标 21 种。</p>
+    <p>v30 起，一个物种计入图鉴完整记录，除了<strong>看到过</strong>并<strong>看到它参与战斗</strong>或<strong>捕捉过它</strong>外，己方<strong>训练或普通经验进化</strong>得到的新形态也会直接计入（v29 及更早时，普通经验进化的新形态还要参加一次战斗才计入）。用进化石进化同样直接记录新物种。图鉴胜利目标 21 种。</p>
     <h3>巢穴</h3>
     <p>开局在离城市 4 格以外放置 ${world.nests.count} 个巢穴（${world.nests.hp} HP）。每 ${world.nests.spawnIntervalRounds} 轮在附近刷出一只<strong>暴走宝可梦</strong>（80% HP，每巢最多 ${world.nests.maxActivePerNest} 只），它们会攻击<strong>所有文明</strong>最近的单位或城市，但不会把城市打到 1 HP 以下。</p>
     <p>清除巢穴：让射程内的宝可梦攻击它，每次造成 max(3, ⌊攻击/3⌋) 伤害，巢穴反击 ${world.nests.damage}（不会击倒你的单位）。清除奖励 ${world.nests.clearGoldReward} 金 + ${world.nests.clearSatisfactionReward} 满意度。</p>

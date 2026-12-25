@@ -15,7 +15,7 @@ import type { StoneId } from '../content/world-systems.ts';
 import { techOf } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { evolutionGold } from '../core/leader-systems.ts';
-import { activeStoneAlternative, evolutionBlocker, evolutionOptions, generationAllows, playerGeneration, tileBiome } from '../core/roster.ts';
+import { activeStoneAlternative, evolutionBlocker, evolutionOptions, generationAllows, maxGeneration, playerGeneration, tileBiome } from '../core/roster.ts';
 import { candyGold, classTrainingBlocker, usesUnitClasses, viewBadges } from '../core/unit-classes.ts';
 import type { MapUnit, PlayerView } from '../core/model.ts';
 import { isNight } from '../content/era-abilities.ts';
@@ -58,6 +58,9 @@ export function stoneAlternativeEvaluations(view: PlayerView, unit: Pokemon, con
     if (stones.some(path => path.intoSpeciesId === option.speciesId)) continue;
     const stoneId = activeStoneAlternative(option, view.gameplayVersion);
     if (!stoneId) continue;
+    const required = content.roster ? Math.max(option.minGeneration ?? 1, speciesGeneration(content, option.speciesId)) : 1;
+    // W5 (U6 / P2): omit forms whose required generation exceeds this era mode's ceiling (e.g. Gen 4 Leafeon in simple-v1).
+    if (content.roster && required > maxGeneration(mode)) continue;
     const stoneName = WORLD_DEFINITIONS.stones[stoneId]?.name ?? stoneId;
     const timeMet = !option.time || !evolutionBlocker(content, { ...option, biome: undefined } as EvolutionOption, { ...context, generation: Infinity });
     const biomeMet = !option.biome || !evolutionBlocker(content, { ...option, time: undefined } as EvolutionOption, { ...context, generation: Infinity });
@@ -69,7 +72,6 @@ export function stoneAlternativeEvaluations(view: PlayerView, unit: Pokemon, con
     const skippedLabel = skippedParts.join('与') || '特殊条件';
     const note = `消耗 1 颗${stoneName}，跳过${skippedLabel}`;
     const have = stock?.[stoneId] ?? 0;
-    const required = content.roster ? Math.max(option.minGeneration ?? 1, speciesGeneration(content, option.speciesId)) : 1;
     const eraMet = evolutionBlocker(content, { ...option, time: undefined, biome: undefined } as EvolutionOption, context) !== 'generation';
     const cost = evolutionGold(player, option.gold);
     const candy = unit.xp < option.xp ? candyGold(view, player, mode, species.stage, cost) : null;
@@ -196,7 +198,7 @@ const chip = (check: EvolutionCheck) => `<li class="evo-check ${check.met ? 'met
 function cardMarkup(view: PlayerView, unit: Pokemon, content: Content, card: EvolutionCard, busy: boolean): string {
   const target = content.species[card.speciesId], name = target.name;
   const button = card.kind === 'stone'
-    ? `<button type="button" data-evolve-stone="${card.speciesId}:${card.stoneId}" ${busy || !card.ready ? 'disabled' : ''} title="${escapeAttr(`用${WORLD_DEFINITIONS.stones[card.stoneId as keyof typeof WORLD_DEFINITIONS.stones]?.name ?? ''}进化成${name}`)}">进化→${escapeAttr(name)}</button>`
+    ? `<button type="button" data-evolve-stone="${card.speciesId}:${card.stoneId}" ${busy || !card.ready ? 'disabled' : ''} title="${escapeAttr(card.ready ? `用${WORLD_DEFINITIONS.stones[card.stoneId as keyof typeof WORLD_DEFINITIONS.stones]?.name ?? ''}进化成${name}` : `还差：${card.checks.filter(check => !check.met).map(check => check.text).join('；')}`)}">进化→${escapeAttr(name)}</button>`
     : `<button type="button" data-evolve="${card.speciesId}"${card.stoneId ? ` data-stone="${card.stoneId}"` : ''} ${busy || !card.ready ? 'disabled' : ''} title="${escapeAttr(card.ready ? (card.stoneAltNote ?? `进化成${name}`) : `还差：${card.checks.filter(check => !check.met).map(check => check.text).join('；')}`)}">进化→${escapeAttr(name)}</button>`;
   return `<article class="evo-card${card.ready ? ' ready' : ''}${card.main ? ' main' : ''}" data-species="${card.speciesId}" aria-label="${escapeAttr(`进化成${name}：${card.ready ? '条件已满足' : '条件未满足'}`)}">
     <header>${artImage(pokemonSpritePath(card.speciesId), { size: 36, label: name })}<span><strong>${escapeAttr(name)}</strong><span class="evo-types">${typeBadge(target.typeId, 12)}${target.secondaryTypeId ? typeBadge(target.secondaryTypeId, 12) : ''}${card.stoneId ? uiIcon(iconOr(card.stoneId, 'essence'), { size: 12, label: card.stoneAltNote ?? '进化石进化' }) : ''}</span></span></header>

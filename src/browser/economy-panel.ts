@@ -46,6 +46,7 @@ import type { UiIconName } from './ui-icons.ts';
 import { CITY_NAME_MAX_LENGTH } from '../content/city-names.ts';
 import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
 import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { CONTEST_RULES } from '../core/contests.ts';
 import { viewPurifyStatus } from '../core/faith-legends.ts';
 import { canRenameCities, cityName, cityNameHtml, escapeHtml, formatCityIdsInText } from './city-names.ts';
 import { civLeaderName } from './civ-names.ts';
@@ -274,7 +275,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   const CONTENT = contentForView(view);
   if (selectedCity !== previousCity) { productionKind = 'building'; kindChosen = false; citySection = 'production'; selectedBuilding = null; renamingCityId = null; previousCity = selectedCity; }
   const currentCityName = selectedCity !== null ? cityName(view, selectedCity) : '';
-  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, renamingCityId, disabled, productionKind, selectedBuilding, citySection, view.expansion?.governors, view.expansion?.cityNames, view.expansion?.faith]);
+  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, renamingCityId, disabled, productionKind, selectedBuilding, citySection, view.expansion?.governors, view.expansion?.cityNames, view.expansion?.faith, view.expansion?.contests?.own.building]);
   if (signature === rendered) return;
   rendered = signature;
   const root = document.querySelector<HTMLElement>('#economy')!;
@@ -289,7 +290,8 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   // v27: projects at the civilization's current count, legends at the favoured cost (both the stock cost before v27).
   const costOf = (item: ProductionItem) => item.kind === 'legend' ? viewLegendCost(view, item.defId, CONTENT)
     : productionCost(item, CONTENT, policy.trainingDiscountPercent, leaderEffects(player.leaderId).settlerDiscountPercent, viewProjectsDone(view));
-  const hallShare = view.expansion?.contests?.own.building[city.id] !== undefined ? Math.max(1, Math.floor(city.yields.production / 2)) : 0;
+  const hallProgress = view.expansion?.contests?.own.building[city.id];
+  const hallShare = hallProgress !== undefined ? Math.max(1, Math.floor(city.yields.production / 2)) : 0;
   const rate = city.yields.production - hallShare;
   const allOptions: LegacyProductionItem[] = [
     ...(Object.keys(CONTENT.buildings) as BuildingId[]).filter(id => {
@@ -385,6 +387,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
       }).join('')}</tbody></table></div></section>
       <section class="production-section" ${citySection !== 'production' ? 'hidden' : ''}>
       <div class="production-current" aria-label="当前生产与队列"><p class="section-label queue-heading"><span>生产队列 ${city.queue.length}/5</span><span>每轮 ${rate} 生产${hallShare ? `（另 ${hallShare} 投入华丽大赛馆）` : ''}</span></p>
+      ${hallProgress !== undefined ? `<p class="unit-note contest-hall-note" id="contest-hall-production-note">${uiIcon('ribbon', { size: 14 })}华丽大赛馆建造中（进度 ${hallProgress}/${CONTEST_RULES.hallCost}），占用 50% 产能（每轮 ${hallShare} 生产投入大赛馆，生产队列每轮获得 ${rate} 生产）。</p>` : ''}
       <ol id="production-queue">${queueMarkup}</ol>${cityGoldSinkMarkup(view, city.id, disabled)}
       ${city.queue.length ? '' : `<p class="empty-note">队列为空。点击下方项目开始生产${quickFill.length ? '，或一键用建议填上' : ''}。</p>${quickFillMarkup(quickFill, disabled || queueFull)}`}
       ${city.pendingDeployments.length ? `<p id="pending-deployments">待出场 ${city.pendingDeployments.length}：${city.pendingDeployments.map(p => itemName(p.item)).join('、')}</p>` : ''}</div>
@@ -495,7 +498,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     } else lockedTileIds = input.checked ? [...lockedTileIds, id] : lockedTileIds.filter(tile => tile !== id);
     issue({ type: 'AssignWork', cityId: city.id, workedTileIds, lockedTileIds });
   });
-  bindGoldSinkButtons(root, issue);
+  bindGoldSinkButtons(root, issue, view);
   root.querySelector('#buy-ball')!.addEventListener('click', () => issue({ type: 'BuyBall', cityId: city.id,
     ballId: root.querySelector<HTMLSelectElement>('#ball-kind')!.value as BallId,
     quantity: Number(root.querySelector<HTMLInputElement>('#ball-quantity')!.value) }));

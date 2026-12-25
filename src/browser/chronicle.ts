@@ -5,7 +5,7 @@ import { eraDefinitions, eraState } from '../content/eras.ts';
 import { ERA_AGES } from '../content/era-honors.ts';
 import { LEADERS } from '../content/leaders.ts';
 import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
-import { contentFor } from '../content/units.ts';
+import { contentFor, contentForView, unitDefinition } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { DISASTER_NAMES } from '../core/disasters.ts';
 import { createGame } from '../core/game.ts';
@@ -42,6 +42,7 @@ const KIND_BADGE: Record<ChronicleKind, string> = {
   eraAdvance: '世代',
   cityLost: '失城',
   cityRecaptured: '光复',
+  deficit: '赤字',
 };
 
 function isChronicleRelevantEvent(event: GameEvent, humanId: number, hadFirstBattle: boolean): boolean {
@@ -51,6 +52,7 @@ function isChronicleRelevantEvent(event: GameEvent, humanId: number, hadFirstBat
   if (p.type === 'DisasterStruck') return true;
   if (p.type === 'EraAgeBegan') return p.playerId === humanId;
   if (p.type === 'CityDefected') return p.playerId === humanId;
+  if (p.type === 'GoldDeficit' || p.type === 'UnitRemoved') return p.playerId === humanId;
   if (p.type === 'BattleResolved') return !hadFirstBattle || p.capturedCity;
   return false;
 }
@@ -166,6 +168,12 @@ export class ChronicleLog {
       } else if (p.type === 'CityDefected' && p.playerId === me) {
         this.lostCityIds.add(p.cityId);
         record('cityLost', `${cityName(before, p.cityId, me)}脱离`, '城市羁绊耗尽，脱离版图成为中立营地。');
+      } else if (p.type === 'GoldDeficit' && p.playerId === me) {
+        record('deficit', `国库赤字（第 ${p.deficitRounds} 轮）`, `国库降至 ${p.gold} 金，进入破产状态，无法新训宝可梦。`);
+      } else if (p.type === 'UnitRemoved' && p.playerId === me && p.reason === 'deficitDisbanded') {
+        const gone = before.units.find(u => u.id === p.unitId) ?? before.recoveringUnits.find(u => u.id === p.unitId);
+        const label = gone ? unitDefinition(gone, contentForView(before)).name : `单位 #${p.unitId}`;
+        record('deficit', `赤字遣散：${label}`, `因国库持续赤字无法支付维护费，${label}被遣散。`);
       } else if (p.type === 'BattleResolved') {
         const attacker = before.units.find(u => u.id === p.attackerId) ?? after.units.find(u => u.id === p.attackerId);
         const defenderUnit = p.target.kind === 'unit' ? (before.units.find(u => u.id === p.target.id) ?? after.units.find(u => u.id === p.target.id)) : null;
