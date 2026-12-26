@@ -1,5 +1,4 @@
 // Sacred sanctuaries: continent-proportional placement, establishment, guardian challenge, and origin victory.
-import { isV30 } from '../content/eras.ts';
 import type { CivilizationContent } from '../content/civilization-systems.ts';
 import { battleRosterFromState, civilization, guardianFighter, isPokemon, relayFighters, tabletClaimed, teamPower } from './civilization-model.ts';
 import type { CivilizationAction, CivilizationHost, CivilizationView, SanctuarySite } from './civilization-model.ts';
@@ -48,7 +47,7 @@ export function selectSanctuarySites(state: CivilizationHost, content: Civilizat
     .map(city => hexToIndex(city.position, state.map))
     .filter((index): index is number => index !== null));
   const blockedIndexes = new Set(cityIndexes);
-  if (isV30(state) && state.expansion?.world) {
+  if (state.expansion?.world) {
     for (const nest of Object.values(state.expansion.world.nests)) blockedIndexes.add(nest.tileIndex);
     for (const overlord of Object.values(state.expansion.world.overlords)) blockedIndexes.add(overlord.tileIndex);
     for (const resource of Object.values(state.expansion.world.resources)) blockedIndexes.add(resource.tileIndex);
@@ -73,7 +72,7 @@ export function selectSanctuarySites(state: CivilizationHost, content: Civilizat
         || edgeDistance(second, state.map) - edgeDistance(first, state.map) || a - b;
     });
     const candidates = rankCandidates(blockedIndexes);
-    const index = candidates[0] ?? (isV30(state) ? rankCandidates(cityIndexes)[0] : undefined);
+    const index = candidates[0] ?? (rankCandidates(cityIndexes)[0]);
     if (index === undefined) throw new Error(`Map has fewer than four valid sanctuary tiles for ${definition.id}.`);
     chosen.push(index);
   }

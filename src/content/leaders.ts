@@ -52,7 +52,7 @@ export const CLASSIC_LEADER_IDS = ['oak', 'lance', 'jenny', 'joy'] as const;
 export function isLeaderId(value: unknown): value is LeaderId {
   return typeof value === 'string' && Object.hasOwn(LEADERS, value);
 }
-// Omitted in legacy saves/logs: retain their exact original rules and serialized state.
+// Leader selection is optional.
 export function leaderEffects(id: LeaderId | undefined): Readonly<LeaderEffects> {
   return id === undefined ? NO_EFFECTS : LEADERS[id].effects;
 }

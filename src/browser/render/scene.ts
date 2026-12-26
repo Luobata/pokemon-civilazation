@@ -1,11 +1,8 @@
 // Scene building: decides WHAT the map shows, from the PlayerView and UI state only.
 // Pure (no DOM, no canvas), so fog and selection rules can be unit-tested in Node.
 // Positions are tile indices plus world coordinates; the camera is applied by the renderer.
-import { eraState, isV30 } from '../../content/eras.ts';
+import { eraState } from '../../content/eras.ts';
 import type { DoctrinePhase } from '../../content/eras.ts';
-import { GOVERNOR_IDS, GOVERNORS } from '../../content/governors.ts';
-import type { DisasterKind, StormKind } from '../../core/disasters.ts';
-import { moveTerrain } from '../../core/roads.ts';
 import { isExhausted } from '../../core/wild-encounters.ts';
 import { legendSprite } from '../legend-panel.ts';
 import { pendingPromotions } from '../../core/promotions.ts';
@@ -24,7 +21,7 @@ import { contentForView } from '../../content/units.ts';
 import type { DistrictSite } from '../../core/districts.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../core/hex.ts';
 import type { Hex } from '../../core/hex.ts';
-import type { PlayerView, UnitStance } from '../../core/model.ts';
+import type { PlayerView } from '../../core/model.ts';
 import { maxCityHp, workRadius } from '../../core/city.ts';
 import { maxUnitHp } from '../../core/unit.ts';
 import { hexToWorld, mapTilt } from '../camera.ts';
@@ -70,15 +67,13 @@ export type MapRenderInput = {
   yieldFocus?: readonly number[];
   /** Phase 1: the tile under the mouse (a remembered unit's 「第 N 轮」 shows there). */
   hoverIndex?: number | null;
-  /** Phase 2 (A3): flood or eruption strikes that just occurred this round, kept visible during the player's turn. */
-  recentDisasters?: readonly { kind: 'eruption' | 'flood'; center: number; tiles: readonly number[] }[];
 };
 
 export type UnitMarkIdentity = UnitIdentity & { id: number; ownerId: number | null };
 export type SceneTile = { index: number; biome: BiomeId | null; world: Point; visible: boolean };
 export type SceneEdge = { index: number; direction: number; ownerId?: number };
 export type SceneBadge = { index: number; ring: string; luxury: boolean; dim: boolean }
-  & ({ kind: 'icon'; icon: string } | { kind: 'sprite'; speciesId: SpeciesId; fallback: string; crown: boolean; warning?: true; nestTier?: 1 | 2 | 3 } | { kind: 'legend'; path: string } | { kind: 'itemBall' });
+  & ({ kind: 'icon'; icon: string } | { kind: 'sprite'; speciesId: SpeciesId; fallback: string; crown: boolean; warning?: true } | { kind: 'legend'; path: string } | { kind: 'itemBall' });
 export type SceneDistrict = { index: number; kind: DistrictId; ownerId: number | null; memory: boolean; progress?: number };
 export type SceneCity = { id: number; index: number; ownerId: number | null; selected: boolean; buildings: BuildingId[];
   name: string; population?: number; capital: boolean; hp?: { current: number; max: number };
@@ -88,8 +83,7 @@ export type SceneCity = { id: number; index: number; ownerId: number | null; sel
   damage?: number;
   /** v15: legendary wonders in this own city. */
   wonders?: number;
-  /** v28 §1-D: the governor's seal (first character of the name); `arrived` false while it travels (own cities only). */
-  governor?: { mark: string; arrived: boolean } };
+};
 /** `key` is stable across frames ("unit:12") so animation can target it. */
 export type SceneUnit = { key: string; unit: UnitMarkIdentity; index: number; world: Point; actionLeft: number; enraged: boolean; status?: string;
   /** At war with the viewer: drawn with a red ring so enemies read at a glance. */
@@ -100,10 +94,9 @@ export type SceneUnit = { key: string; unit: UnitMarkIdentity; index: number; wo
   hp?: { current: number; max: number };
   /** v27 ②: an exhausted wild Pokémon (public unit state): drawn grey with the `exhausted` mark. */
   exhausted?: true;
-  /** v27 ⑤: a Max raid boss (red-pink aura, 1.5× size, shield pips; `phase` 2 turns its HP bar purple). Absent before v27. */
+  /** v27 ⑤: a Max raid boss (red-pink aura, 1.5× size, shield pips; `phase` 2 turns its HP bar purple). */
   max?: { shields: number; shieldMax: number; phase: 1 | 2 };
-  /** v28 §1-A: the unit's standing order (public, like a fortification on the map) and, fortified, how deep it is dug in (1–2). */
-  stance?: UnitStance; dug?: number };
+};
 export type SceneGoTo = { path: readonly number[]; stops: readonly { index: number; turn: number }[]; preview: boolean };
 export type SceneYield = { index: number; yields: Yield; workable: boolean; inFocus: boolean };
 export type SceneWeather = { key: string; color: string; mark: string; tiles: number[]; center: number | null };
@@ -121,12 +114,6 @@ export type MapScene = {
   territoryEdges: SceneEdge[];
   /** `damaged`: v23, the improvement was pillaged (as the viewer last saw it). */
   improvements: { index: number; kind: ImprovementId; dim: boolean; damaged?: true }[];
-  /** v28 §1-B: known roads; `links` are the directions to a neighbouring road or city, `memory` as last seen. */
-  roads?: { index: number; tier: 1 | 2; memory: boolean; links: number[] }[];
-  /** v28 §1-C: announced disaster areas (`center` carries the alarm), storms in sight, active flood/eruption strikes this round, and fertile soil. */
-  disasters?: { warnings: { index: number; kind: DisasterKind; strikeRound: number; center: boolean }[]; storms: { index: number; kind: StormKind; center: boolean }[];
-    strikes?: { index: number; kind: 'eruption' | 'flood'; center: boolean }[];
-    soil: { index: number; source: 'ash' | 'silt'; food: number }[] };
   faith: { index: number; color: string; mark: string }[];
   badges: SceneBadge[];
   districts: SceneDistrict[];
@@ -178,15 +165,6 @@ function worldCenters(map: PlayerView['map']): Point[] {
   return centers;
 }
 
-/** v28 §1-D: a seated governor (any city in sight) or an own governor on its way. */
-function governorSeal(view: PlayerView, cityId: number): { governor?: { mark: string; arrived: boolean } } {
-  const ledger = view.expansion?.governors;
-  if (!ledger) return {};
-  const seated = ledger.cities[cityId];
-  if (seated) return { governor: { mark: GOVERNORS[seated.governorId].name.slice(0, 1), arrived: true } };
-  const travelling = GOVERNOR_IDS.find(id => ledger.governors[id]?.cityId === cityId);
-  return travelling ? { governor: { mark: GOVERNORS[travelling].name.slice(0, 1), arrived: false } } : {};
-}
 export function buildScene(input: MapRenderInput): MapScene {
   const { view } = input;
   const layers = input.layers ?? DEFAULT_MAP_LAYERS;
@@ -235,9 +213,7 @@ export function buildScene(input: MapRenderInput): MapScene {
       badges.push({ kind: 'icon', index: site.tileIndex, icon: site.kind === 'stone' && !site.remaining ? 'depleted' : site.definitionId,
         ring: site.kind === 'berry' ? '#8FD07A' : '#D4DED5', luxury: false, dim: site.remaining === 0 });
     }
-    // Threat warning (all versions); v28 adds 3-tier nest growth art (`nestTier`).
     for (const site of expansion.world.nests) badges.push({ kind: 'sprite', index: site.tileIndex, speciesId: site.speciesId, fallback: '巢', crown: false, ring: '#D3655C', luxury: false, dim: false,
-      ...(site.tier !== undefined ? { nestTier: site.tier } : {}),
       ...(site.nextSpawnRound <= view.round + 1 ? { warning: true as const } : {}) });
     for (const ball of expansion.opening?.itemBalls ?? []) badges.push({ kind: 'itemBall', index: ball.tileIndex, ring: '#E5554A', luxury: false, dim: !visible.has(ball.tileIndex) });
     for (const site of expansion.world.overlords) badges.push({ kind: 'sprite', index: site.tileIndex, speciesId: site.speciesId, fallback: '霸', crown: true, ring: '#E6B85C', luxury: false, dim: false });
@@ -259,7 +235,7 @@ export function buildScene(input: MapRenderInput): MapScene {
       fallback: '劲', crown: false, ring: '#D3655C', luxury: false, dim: true });
     for (const site of expansion.civilization.sanctuaries) {
       const index = indexOf(site.position);
-      if (index !== null && (isV30(view) || visible.has(index))) badges.push({ kind: 'icon', index, icon: site.guardianDefeated ? 'tablet' : 'sanctuary', ring: '#B58AD6', luxury: false, dim: !visible.has(index) });
+      if (index !== null && (true)) badges.push({ kind: 'icon', index, icon: site.guardianDefeated ? 'tablet' : 'sanctuary', ring: '#B58AD6', luxury: false, dim: !visible.has(index) });
     }
   }
 
@@ -274,16 +250,10 @@ export function buildScene(input: MapRenderInput): MapScene {
   const constructionSites = (expansion?.districts?.constructionSites ?? []).map(site => ({ index: site.tileIndex, ownerId: site.ownerId, category: site.category }));
 
   const content = contentForView(view);
-  const roadTiles = moveTerrain(view);
   const ownEra = eraState(view.economy.player, view.eraProgression ?? 'simple-v1').phase;
   const roundEra = (round: number): DoctrinePhase => round >= 65 ? 'late' : round >= 30 ? 'middle' : 'early';
-  const cityEra = (cityIndex: number, isOwn: boolean): DoctrinePhase => {
+  const cityEra = (isOwn: boolean): DoctrinePhase => {
     if (isOwn) return ownEra;
-    if (roadTiles) {
-      for (const next of neighbors(indexToHex(cityIndex, view.map), view.map).map(indexOf)) {
-        if (next !== null && roadTiles.roads[next] >= 2) return 'late';
-      }
-    }
     return roundEra(view.round);
   };
   const cities: SceneCity[] = view.cities.map(city => {
@@ -295,11 +265,11 @@ export function buildScene(input: MapRenderInput): MapScene {
       buildings: (own?.buildingIds ?? []).filter(id => id !== 'headquarters'),
       name: cityBannerName(view, city.id, city.ownerId),
       capital: city.headquartersOf !== undefined && city.headquartersOf !== null,
-      era: cityEra(index, Boolean(own)),
+      era: cityEra(Boolean(own)),
       ...(damage > 0 ? { damage } : {}),
       ...(own ? { population: own.population, hp: { current: own.hp, max: ownMax } } : {}),
       ...(expansion?.legends?.wonders.some(wonder => wonder.cityId === city.id) ? { wonders: expansion.legends.wonders.filter(wonder => wonder.cityId === city.id).length } : {}),
-      ...governorSeal(view, city.id) };
+      };
   });
 
   // Yield rows: every known tile when the layer (or the 产出 lens) is on, otherwise only what the selection asks for — the selected
@@ -340,7 +310,7 @@ export function buildScene(input: MapRenderInput): MapScene {
       ...(unit.hp < maxHp ? { hp: { current: Math.max(0, unit.hp), max: maxHp } } : {}),
       ...(unit.ownerId === null && isExhausted(unit, view.round) ? { exhausted: true as const } : {}),
       ...(boss ? { max: boss, hp: { current: Math.max(0, unit.hp), max: raid!.maxHp } } : {}),
-      ...(unit.stance ? { stance: unit.stance, ...(unit.fortifiedRounds ? { dug: unit.fortifiedRounds } : {}) } : {}) };
+      };
   });
 
   const mode = input.actionMode ?? null;
@@ -385,17 +355,6 @@ export function buildScene(input: MapRenderInput): MapScene {
     debug.labels.push({ index: indexOf(unit.position)!, text: `#${unit.id} A${unit.actionLeft}${unit.enraged ? ' 暴走' : ''}`, offset: true });
   }
 
-  const roads: MapScene['roads'] = roadTiles && view.expansion?.roads ? (view.expansion?.roads?.tiles ?? []).map(tile => ({ index: tile.tileIndex, tier: tile.tier, memory: Boolean(tile.memory),
-    links: neighbors(indexToHex(tile.tileIndex, view.map), view.map).map(indexOf).flatMap((next, direction) => next !== null && roadTiles.roads[next] > 0 ? [direction] : []) })) : undefined;
-  const ledger = view.expansion?.disasters;
-  const strikes = (input.recentDisasters ?? []).flatMap(item => item.tiles.filter(index => view.map.tiles[index] !== null)
-    .map(index => ({ index, kind: item.kind, center: index === item.center })));
-  const disasters: MapScene['disasters'] = ledger || strikes.length ? {
-    warnings: (ledger?.pending ?? []).flatMap(item => item.tiles.filter(index => view.map.tiles[index] !== null).map(index => ({ index, kind: item.kind, strikeRound: item.strikeRound, center: index === item.center }))),
-    storms: (ledger?.storms ?? []).flatMap(storm => storm.tiles.map(index => ({ index, kind: storm.kind, center: index === storm.center }))),
-    ...(strikes.length ? { strikes } : {}),
-    soil: Object.entries(ledger?.soil ?? {}).map(([index, soil]) => ({ index: Number(index), source: soil.source, food: soil.food })),
-  } : undefined;
   const features = view.map.features, riverTiles = new Set(features?.rivers ?? []);
   const terrain: SceneTerrain | undefined = features ? {
     hills: [...features.hills], peaks: [...features.peaks], deep: [...features.deep], lakes: [...features.lakes],
@@ -404,7 +363,7 @@ export function buildScene(input: MapRenderInput): MapScene {
       .flatMap((next, direction) => next !== null && (riverTiles.has(next) || view.map.tiles[next] === 'ocean') ? [direction] : []) })),
   } : undefined;
   return {
-    width: view.map.width, height: view.map.height, seed: view.seed, ...(view.map.wrap ? { wrap: true as const } : {}), tiles, ...(terrain ? { terrain } : {}), coastEdges, territoryEdges, improvements, ...(roads ? { roads } : {}), ...(disasters ? { disasters } : {}), faith, badges, districts, constructionSites,
+    width: view.map.width, height: view.map.height, seed: view.seed, ...(view.map.wrap ? { wrap: true as const } : {}), tiles, ...(terrain ? { terrain } : {}), coastEdges, territoryEdges, improvements, faith, badges, districts, constructionSites,
     cities, yields, workedTiles: focusCity ? [...focusCity.workedTileIds] : [],
     tradeRoutes: (expansion?.cityNetwork?.routes ?? []).flatMap(route => {
       const from = view.cities.find(city => city.id === route.fromCityId), to = view.cities.find(city => city.id === route.toCityId);

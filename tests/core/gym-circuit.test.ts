@@ -15,8 +15,8 @@ import { classTrainingBlocker, stateBadges } from '../../src/core/unit-classes.t
 import { createMapUnit } from '../../src/core/unit.ts';
 import { observe, refreshKnowledge } from '../../src/core/vision.ts';
 
-const setup = (gameplayVersion: 27, players = 4, seed = 31) => ({ seed, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
-  eraProgression: 'simple-v1' as const, gameplayVersion, players: [
+const setup = (players = 4, seed = 31) => ({ seed, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
+  eraProgression: 'simple-v1' as const, gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const },
     ...Array.from({ length: players - 1 }, (_, index) => ({ id: index + 1, controller: 'ai' as const })),
   ] });
@@ -37,7 +37,7 @@ function teamAt(state: GameState, gymId: number, species: SpeciesId[], playerId 
 describe('v24 B gym circuit: placement', () => {
   test('eight or more neutral gyms; each civilization has a home gym its starter beats, 5–8 land travel away; every essence present', () => {
     for (const seed of [31, 32, 33, 34]) {
-      const state = createGame(setup(27, 4, seed));
+      const state = createGame(setup(4, seed));
       const gyms = state.expansion!.gymCircuit!.gyms;
       expect(gyms.length).toBeGreaterThanOrEqual(GYM_RULES_V24.gymCount);
       expect(new Set(ESSENCE_IDS.filter(id => gyms.some(gym => gym.essence === id))).size).toBe(ESSENCE_IDS.length);
@@ -63,7 +63,7 @@ describe('v24 B gym circuit: placement', () => {
 
   test('v24 terrain: at least two gyms across water and the rest by continent quota (40×26, four civilizations)', () => {
     for (const seed of [31, 32, 33, 34, 35, 36]) {
-      const state = createGame({ ...setup(27, 4, seed), width: 40, height: 26 });
+      const state = createGame({ ...setup(4, seed), width: 40, height: 26 });
       const gyms = state.expansion!.gymCircuit!.gyms, rule = landRule(state.map);
       expect(gyms.filter(gym => gym.overseas).length, `seed ${seed}`).toBeGreaterThanOrEqual(GYM_RULES_V24.minOverseas);
       const capitals = state.turnOrder.map(id => hexToIndex(state.cities[state.players[id].headquartersCityId].position, state.map)!);
@@ -97,7 +97,7 @@ describe('v24 B gym circuit: placement', () => {
   });
 
   test('no city may be founded on a gym tile (authority and AI site check agree)', () => {
-    const state = createGame(setup(27, 2));
+    const state = createGame(setup(2));
     const gym = state.expansion!.gymCircuit!.gyms[0];
     for (const city of Object.values(state.cities)) if (city.ownerId === 1) city.position = { q: 999, r: 999 };
     const settler = Object.values(state.units).find(unit => unit.ownerId === 0 && unit.kind === 'logistics')!;
@@ -109,7 +109,7 @@ describe('v24 B gym circuit: placement', () => {
 
 describe('v24 B gym circuit: challenges', () => {
   test('leader strength follows the badges the challenger holds', () => {
-    const state = createGame(setup(27, 2)), gym = state.expansion!.gymCircuit!.gyms[0];
+    const state = createGame(setup(2)), gym = state.expansion!.gymCircuit!.gyms[0];
     for (const [badges, row] of GYM_RULES_V24.teams.entries()) {
       const team = leaderTeam(gym, badges, state.setup.seed, content);
       expect(team.length).toBe(row.members);
@@ -120,7 +120,7 @@ describe('v24 B gym circuit: challenges', () => {
   });
 
   test('ChallengeGym: refusals, a win (badge, gold, essence, XP), cooldown and the view agree with the authority', () => {
-    const state = createGame(setup(27, 2)), circuit = state.expansion!.gymCircuit!, gym = circuit.gyms.find(item => item.homeOf === 0)!;
+    const state = createGame(setup(2)), circuit = state.expansion!.gymCircuit!, gym = circuit.gyms.find(item => item.homeOf === 0)!;
     // At 0 badges the leader fields 1 Pokémon, so a challenger lineup must be size 1 (extra nearby units fail size / on-site checks).
     const placed = teamAt(state, gym.id, ['venusaur', 'charizard']);
     const ids = [placed[0]], offSite = [placed[1]];
@@ -153,7 +153,7 @@ describe('v24 B gym circuit: challenges', () => {
   });
 
   test('a lost challenge puts the gym on a 3-round cooldown; units keep at least 1 HP', () => {
-    const state = createGame(setup(27, 2)), gym = state.expansion!.gymCircuit!.gyms.find(item => item.homeOf === 1)!;
+    const state = createGame(setup(2)), gym = state.expansion!.gymCircuit!.gyms.find(item => item.homeOf === 1)!;
     state.expansion!.gymCircuit!.badges[0] = [];
     const ids = teamAt(state, gym.id, ['caterpie']);
     state.units[ids[0]].hp = 5;
@@ -171,11 +171,11 @@ describe('v24 B gym circuit: challenges', () => {
   });
 
   test('a circuit badge unlocks the final forms of its essence (v19 badge gate)', () => {
-    const state = createGame(setup(27, 2)), circuit = state.expansion!.gymCircuit!;
+    const state = createGame(setup(2)), circuit = state.expansion!.gymCircuit!;
     const tide = circuit.gyms.find(gym => gym.essence === 'tide')!;
     const player = state.players[0];
     player.research.unlockedIds = Object.keys(content.techs) as typeof player.research.unlockedIds;
-    const blocker = () => classTrainingBlocker(state, player, 'full-v1', stateBadges(state, 0), 'blastoise', content);
+    const blocker = () => classTrainingBlocker(player, 'full-v1', stateBadges(state, 0), 'blastoise', content);
     const before = blocker();
     circuit.badges[0] = [tide.id];
     expect(stateBadges(state, 0).has('tide')).toBe(true);
@@ -183,7 +183,7 @@ describe('v24 B gym circuit: challenges', () => {
   });
 
   test('Elite Four: eight badges, six Pokémon, five battles; a win is one championship title, once per game', () => {
-    const state = createGame(setup(27, 2)), circuit = state.expansion!.gymCircuit!;
+    const state = createGame(setup(2)), circuit = state.expansion!.gymCircuit!;
     const ids = teamAt(state, circuit.gyms[0].id, ['venusaur', 'charizard', 'blastoise', 'dragonite', 'metagross', 'snorlax']);
     expect(order(state, { type: 'ChallengeEliteFour', unitIds: ids })).toEqual({ ok: false, reason: 'invalid-command' });
     circuit.badges[0] = circuit.gyms.slice(0, GYM_RULES_V24.gymCount).map(gym => gym.id);

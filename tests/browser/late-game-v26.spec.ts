@@ -1,5 +1,5 @@
 // depth-v26 lane 2 (late game): the contest-season next-action card (the raid card is covered in tests/core/late-game-v26.test.ts),
-// the city panel's rush button and the training / TM section, from real v26 games (the AI plays every seat) loaded through the menu. Icons and buttons carry accessible names.
+// the city panel's rush button and the training / TM section, from real games (the AI plays every seat) loaded through the menu. Icons and buttons carry accessible names.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { seasonFixture } from './fixtures/late-game-v26.ts';
@@ -7,7 +7,7 @@ import { closeScreen, openScreen } from './ui.ts';
 
 const shots = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'late.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await page.locator('#animate').uncheck();

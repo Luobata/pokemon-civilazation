@@ -1,11 +1,11 @@
 import { OBJECTIVES, OBJECTIVE_IDS } from '../content/opening.ts';
 import type { ObjectiveId } from '../content/opening.ts';
-import { isPublicGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
-import type { EraProgression, GameplayVersion } from '../content/eras.ts';
+import { LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
+import type { EraProgression } from '../content/eras.ts';
 import { audio, audioSettingsMarkup, bindAudioSettings } from './audio/index.ts';
 import type { SoundId } from './audio/index.ts';
 import { viewProjectedNextGold } from '../core/economy.ts';
-import { usesMovementPoints, reachablePaths } from '../core/movement.ts';
+import { reachablePaths } from '../core/movement.ts';
 import { callToArmsToasts, leagueCountdownToast } from './notifications.ts';
 import { renderLeagueResult } from './league-card.ts';
 import { captureNoTargetReason, captureTargetReason } from './capture-reason.ts';
@@ -36,12 +36,11 @@ import { loadPokemonSprites } from './sprites.ts';
 import { closeScreen, installScreens, onScreenChange, openScreen, revealPanel } from './screens.ts';
 import { clientGameStarted, clientTurnEnded, initialClientMode, installClient, saveFileViaShell, syncClient } from './shell/client.ts';
 import { renderDiplomacyPanel, hasPendingPeace, pendingCallToArms, reopenCallToArmsDialog } from './diplomacy-panel.ts';
-import { DiplomacySceneController, diplomacyScenesEnabled, setDiplomacyScenesEnabled } from './diplomacy-scene.ts';
 import { ChronicleLog } from './chronicle.ts';
 import { cityName, rememberCityNames } from './city-names.ts';
 import { renderOutcome } from './outcome-panel.ts';
 import { renderNeutralPanel } from './neutral-panel.ts';
-import type { AiPersonality, Command, DisasterFrequency, GameSetup, PlayerView, VisibleEvent } from '../core/model.ts';
+import type { AiPersonality, Command, GameSetup, PlayerView, VisibleEvent } from '../core/model.ts';
 import { GameSession } from '../app/session.ts';
 import { deserializeSave } from '../app/save.ts';
 import type { PlayerSession } from '../app/session.ts';
@@ -231,7 +230,6 @@ const minimap = createMinimap(mapCorner, FACTIONS, world => {
 });
 
 const reviewedUnits = new ReviewedUnits();
-export const diplomacyScene = new DiplomacySceneController(() => { if (session) requestFrame(); });
 export const chronicle = new ChronicleLog();
 let countdownRound = -1;
 const announcedCallToArms = new Set<string>();
@@ -471,13 +469,11 @@ function controls() {
     : `<li>${ui.activityLog.length ? '本段时间没有重要事件' : '暂无动态'}</li>`;
   if (disabled) for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#economy button, #economy input, #economy select')) element.disabled = true;
   for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#controls button, #controls input, #controls select, #dev-drawer button, #dev-drawer input, #skip')) {
-    const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression, #vision-occlusion, #gameplay-version, #disasters');
+    const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression, #vision-occlusion');
     const transition = pendingPeace && !ended && (newGameSetting || ['new-game', 'load-game', 'import-save', 'replay', 'resume'].includes(element.id));
     const storage = ['load-game', 'export-save', 'import-save'].includes(element.id);
     element.disabled = element.id === 'skip' ? !busy()
       : element.id === 'new-game' || newGameSetting || storage ? busy() || transition : busy() || ended || transition;
-    // v28 §1-C: the disaster frequency only applies to a v28 game.
-    if (element.id === 'disasters' && requestedGameplayVersion() !== 28) element.disabled = true;
   }
   setDrawerOpen(ui.selected !== null || ui.selectedCity !== null || ui.neutralCity !== null || ui.inspectedTile !== null || ui.districtPlacement !== null);
   syncClient();
@@ -612,10 +608,8 @@ function issue(action: Command['action'], successNotice?: string) {
     const newEvents = session.presentationQueue.slice(queueStart);
     rememberCityNames(afterView);
     chronicle.observe(view, afterView, newEvents, { live: true });
-    diplomacyScene.observe(view, afterView, newEvents);
     applyCommandStateEffects(ui, action, afterView);
     if (action.type === 'FoundCity' && ui.selectedCity !== null) ui.notice = `${cityName(afterView, ui.selectedCity)} 已建立。现在可以建造建筑或训练新的单位。`;
-    if (action.type === 'RenameCity') ui.notice = `已将城市改名为「${cityName(afterView, action.cityId)}」。`;
     advanceToNextUnit(action);
   }
   controls(); requestFrame();
@@ -623,11 +617,11 @@ function issue(action: Command['action'], successNotice?: string) {
 
 function advanceToNextUnit(action: Command['action']) {
   const view = currentView();
-  if (!usesMovementPoints(view) || ui.selected === null || !('unitId' in action) || action.unitId !== ui.selected || action.type === 'PromoteUnit') return;
+  if (ui.selected === null || !('unitId' in action) || action.unitId !== ui.selected || action.type === 'PromoteUnit') return;
   const current = view.units.find(unit => unit.id === ui.selected);
   if (current?.actionLeft) return;
   const origin = current?.position;
-  const next = view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft && !unit.stance && unit.id !== ui.selected && !goToOrders.has(unit.id))
+  const next = view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft && unit.id !== ui.selected && !goToOrders.has(unit.id))
     .sort((a, b) => (origin ? hexDistance(origin, a.position, view.map) - hexDistance(origin, b.position, view.map) : 0) || a.id - b.id)[0];
   if (!next) return;
   selectUnit(next.id, false);
@@ -667,18 +661,6 @@ function confirmDistrictPlacement() {
 }
 
 // An explicit link sets the initial selection. Later menu changes apply to the next game.
-const gameplayMenu = document.querySelector<HTMLSelectElement>('#gameplay-version')!;
-const linkedVersion = Number(new URLSearchParams(location.search).get('gameplay'));
-gameplayMenu.value = String(isPublicGameplayVersion(linkedVersion) ? linkedVersion : LATEST_GAMEPLAY_VERSION);
-function requestedGameplayVersion(): GameplayVersion {
-  const chosen = Number(gameplayMenu.value);
-  return isPublicGameplayVersion(chosen) ? chosen : LATEST_GAMEPLAY_VERSION;
-}
-/** v28 §1-C: the 自然灾害 menu only applies to v28 games. */
-const syncDisasterMenu = () => { const menu = document.querySelector<HTMLSelectElement>('#disasters'); if (menu) menu.disabled = requestedGameplayVersion() !== 28; };
-document.querySelector('#gameplay-version')?.addEventListener('change', syncDisasterMenu);
-syncDisasterMenu();
-
 document.querySelector<HTMLElement>('#opening-goals')?.addEventListener('click', event => {
   if (!(event.target as HTMLElement).closest('.goals-toggle')) return;
   goalsCollapsed = !goalsCollapsed; renderGoals(currentView());
@@ -745,7 +727,6 @@ function mapRenderInput(view: PlayerView, animation: AnimationFrame) {
     layers: { yields: showYields.checked, lens: activeLens(view) },
     yieldFocus: yieldFocusTiles(view, ui.selected, selectedSites(view).map(site => site.position)),
     hoverIndex: ui.hoverIndex,
-    recentDisasters: presentation.recentDisastersFor(view.round),
   };
 }
 function frame(now: number) {
@@ -754,7 +735,7 @@ function frame(now: number) {
   const full = fullFrameNeeded;
   fullFrameNeeded = false;
   // Phase 2 (A6): animated 绘卷 map — active only in painted theme with 移动动画 checked, reduced-motion off and the map visible.
-  const screenOpen = !document.querySelector<HTMLElement>('#screen-host')!.hidden || diplomacyScene.isOpen() || chronicle.hasEraReview();
+  const screenOpen = !document.querySelector<HTMLElement>('#screen-host')!.hidden || chronicle.hasEraReview();
   const ambientOn = theme === 'painted' && animate.checked && !presentation.reducedMotion() && !document.hidden && !screenOpen;
   if (!full && !presentation.isBusy()) {
     // Canvas-only tick (ambient clock, newly loaded sprites/SVG art): repaint without calling presentation.afterFrame() / controls().
@@ -875,17 +856,16 @@ function pendingSetup(): GameSetup {
   const eraProgression = document.querySelector<HTMLSelectElement>('#era-progression')!.value as EraProgression;
   // fullscreen-map.md phase 5: the sight-blocking rule is a per-game option; `off` is left out, so such a setup is the classic one.
   const occlusion = document.querySelector<HTMLSelectElement>('#vision-occlusion')!.value;
-  return { expansionVersion: 1, eraProgression, gameplayVersion: requestedGameplayVersion(), seed, ...size,
+  return { expansionVersion: 1, eraProgression, gameplayVersion: LATEST_GAMEPLAY_VERSION, seed, ...size,
     roundLimit: Number(document.querySelector<HTMLSelectElement>('#round-limit')!.value) as GameSetup['roundLimit'],
     ...(occlusion === 'peaks' || occlusion === 'forest' ? { visionOcclusion: occlusion } : {}),
-    // v28 §1-C: the disaster frequency belongs to v28 setups only.
-    ...(requestedGameplayVersion() === 28 ? { disasters: document.querySelector<HTMLSelectElement>('#disasters')!.value as DisasterFrequency } : {}), players };
+    players };
 }
 function renderDexSummary() {
   const root = document.querySelector<HTMLElement>('#regional-dex-summary');
   if (!root) return;
   const setup = pendingSetup();
-  root.hidden = (setup.gameplayVersion ?? 0) < 25 || !setup.eraProgression;
+  root.hidden = !setup.eraProgression;
   if (root.hidden) { root.innerHTML = ''; return; }
   root.innerHTML = dexSummaryMarkup(regionalDexDraw({ ...setup, eraProgression: setup.eraProgression! }), GAME_CONTENT);
 }
@@ -902,7 +882,6 @@ function newGame() {
     presentation.reset(true); resetGoTo();
     const freshView = currentView();
     rememberCityNames(freshView);
-    diplomacyScene.reset(freshView);
     chronicle.reset(freshView);
     sequence.value = '0';
     canvas.hidden = false;
@@ -1094,10 +1073,9 @@ document.querySelector('#fit-known')!.addEventListener('click', () => { if (sess
 }
 /** The map is behind something modal: a screen, a native dialog, the battle replay, the lineup picker, diplomacy scene, era review or a wonder's story card. */
 const mapBlocked = () => !session || Boolean(document.querySelector(':popover-open')) || !document.querySelector<HTMLElement>('#screen-host')!.hidden
-  || Boolean(document.querySelector('dialog[open], #battle-viewer, #lineup-picker:not([hidden]), .legend-arrival, #diplomacy-meeting, #era-review'));
+  || Boolean(document.querySelector('dialog[open], #battle-viewer, #lineup-picker:not([hidden]), .legend-arrival, #era-review'));
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
-  if (diplomacyScene.isOpen()) { event.stopImmediatePropagation(); event.preventDefault(); diplomacyScene.dismiss(); return; }
   if (chronicle.hasEraReview()) { event.stopImmediatePropagation(); event.preventDefault(); chronicle.dismissEraReview(); controls(); requestFrame(); }
 }, true);
 installCameraPan({ camera, isBlocked: mapBlocked, onPan: () => { ui.deferredFocus = null; tooltip.hide(); requestFrame(); } });
@@ -1113,8 +1091,7 @@ document.querySelector('#export')!.addEventListener('click', () => {
   link.click(); URL.revokeObjectURL(url);
 });
 function restoreNarrativeFromDriver(view: PlayerView) {
-  const { metCivs } = chronicle.rebuildFromLog(driver.exportLog(), view.commandSeq);
-  diplomacyScene.reset(view, { metCivs, includeDiplomacyKnown: true });
+  chronicle.rebuildFromLog(driver.exportLog(), view.commandSeq);
 }
 document.querySelector('#replay')!.addEventListener('click', () => {
   if (transitionBlocked()) return;
@@ -1126,7 +1103,6 @@ document.querySelector('#replay')!.addEventListener('click', () => {
     const replayedView = currentView();
     rememberCityNames(replayedView);
     chronicle.adopt(staged);
-    diplomacyScene.reset(replayedView, { metCivs: staged.metCivIds(), includeDiplomacyKnown: true });
     skip();
   } catch (error) { ui.notice = error instanceof Error ? error.message : String(error); controls(); }
 });
@@ -1141,8 +1117,7 @@ document.querySelector('#resume')!.addEventListener('click', () => {
 });
 
 // Leave the pre-release slot intact, including v30 development saves from a different rules build.
-const legacySaveKey = 'pokemon-civilization-save';
-const saveKey = legacySaveKey + '-v30';
+const saveKey = 'pokemon-civilization-save-v30';
 let verifiedManualSave: string | null = null;
 function load(text: string, manual = false) {
   if (transitionBlocked()) return;
@@ -1163,7 +1138,6 @@ function load(text: string, manual = false) {
   document.querySelector('#current-gameplay')!.textContent = `本局 v${loadedView.gameplayVersion}`;
   rememberCityNames(loadedView);
   chronicle.adopt(staged);
-  diplomacyScene.reset(loadedView, { metCivs: staged.metCivIds(), includeDiplomacyKnown: true });
   fitKnown();
   // The explored-land framing keeps the selected city in view; centre on it only when it fell outside (a very wide empire).
   const focusCity = currentView().economy.cities.find(city => city.id === ui.selectedCity);
@@ -1195,10 +1169,9 @@ document.querySelector('#save-game')!.addEventListener('click', () => storageAct
   ui.notice = '已保存到此浏览器'; closeScreen();
 }));
 document.querySelector('#load-game')!.addEventListener('click', () => storageAction(() => {
-  const current = localStorage.getItem(saveKey);
-  const text = current ?? localStorage.getItem(legacySaveKey);
+  const text = localStorage.getItem(saveKey);
   if (text === null) throw new Error('此浏览器暂无存档');
-  load(text, current !== null);
+  load(text, true);
 }));
 document.querySelector('#export-save')!.addEventListener('click', () => {
   if (saveFileViaShell('pokemon-save.json', driver.save())) return;
@@ -1284,11 +1257,6 @@ document.querySelector<HTMLElement>('#audio-settings-root')!.innerHTML = audioSe
     try { localStorage.setItem(RENDER_MODE_KEY, mode); } catch { /* private mode */ }
     renderer.setMode(mode);
     if (session) fit();
-  });
-  document.querySelector('#render-settings')!.insertAdjacentHTML('afterend', `<fieldset class="audio-settings scene-settings" id="scene-settings"><legend>会面场景</legend>
-    <label class="audio-mute"><input id="diplomacy-scenes-toggle" type="checkbox"${diplomacyScenesEnabled() ? ' checked' : ''} />v28 外交会面场景</label></fieldset>`);
-  document.querySelector<HTMLInputElement>('#diplomacy-scenes-toggle')!.addEventListener('change', event => {
-    setDiplomacyScenesEnabled((event.target as HTMLInputElement).checked);
   });
 }
 {

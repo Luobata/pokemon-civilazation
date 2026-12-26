@@ -14,7 +14,6 @@ import { legendEffectText, legendSprite } from '../browser/legend-panel.ts';
 import { leaderUnitFor, spawnWeightsFor, stoneEvolutionsFor } from '../content/roster.ts';
 import { evolutionOptions } from '../core/roster.ts';
 import type { EvolutionOption } from '../content/species.ts';
-import { LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
 import { gymTeamPower } from '../content/world24-tuning.ts';
 // Handbook tables are rendered from the live content modules, so numbers cannot drift from the rules.
 // Only the default new-game setup (expansion v1 + era mode + LATEST_GAMEPLAY_VERSION) is described.
@@ -23,8 +22,8 @@ import { TYPE_COLORS } from '../content/type-colors.ts';
 import { DISCOVERY_PERCENT } from '../content/discoveries.ts';
 import { DISTRICTS, DISTRICT_IDS } from '../content/districts.ts';
 import type { DistrictEffects } from '../content/districts.ts';
-import { BALLS, BIOME_YIELDS, BUILDINGS, TECHS } from '../content/economy.ts';
-import type { LegacyTechId, TechId, Yield } from '../content/economy.ts';
+import { BALLS, BIOME_YIELDS, BUILDINGS } from '../content/economy.ts';
+import type { TechId, Yield } from '../content/economy.ts';
 import { TECH_LINES, TECH_LINE_IDS, TREE_COLUMN_COSTS, TREE_COLUMNS, TREE_ERA_THRESHOLDS, TREE_NEW_TECH_IDS, TREE_TECHS } from '../content/tech-tree.ts';
 import { ERA_ABILITIES, ERA_ABILITY_IDS, WEATHERS, WEATHER_IDS } from '../content/era-abilities.ts';
 import { ERA_DEFINITIONS } from '../content/eras.ts';
@@ -50,7 +49,7 @@ import { LEADER_DOCTRINES } from '../core/leader-doctrines.ts';
 import { LEADER_KITS } from '../core/leader-systems.ts';
 import { ROLE_CITY_ASSAULT, ERA_TECH_RECRUITS } from '../core/role-tactics.ts';
 import { pokemonSpritePath } from '../browser/sprites.ts';
-import { ERA_AGES, ERA_HONOR_RULES, ERA_HONOR_RULES_V22, ERA_MILESTONES, ERA_MILESTONE_IDS } from '../content/era-honors.ts';
+import { ERA_AGES, ERA_HONOR_RULES_V22, ERA_MILESTONES, ERA_MILESTONE_IDS } from '../content/era-honors.ts';
 import { DEDICATION_IDS, DEDICATION_RULES, DEDICATIONS } from '../content/dedications.ts';
 import { PROMOTION_RULES, PROMOTION_TRAITS, PROMOTION_TRAIT_IDS } from '../content/promotions.ts';
 import { techUnlocks } from '../browser/tech-info.ts';
@@ -126,14 +125,6 @@ export function biomeTable(): string {
 }
 
 // ---------- Techs, eras, buildings ----------
-export function techTable(): string {
-  const ids = Object.keys(TECHS) as LegacyTechId[];
-  return table(['科技', '层级', '花费', '效果与解锁', '图鉴发现（立减 ' + DISCOVERY_PERCENT + '%）'],
-    ids.map(id => {
-      return [techName(id), String(TECHS[id].tier), String(TECHS[id].cost), techUnlocks(id, content, LATEST_GAMEPLAY_VERSION).map(item => item.text).join('；'),
-        `<strong>${discoveryText(id).name}</strong>：${discoveryText(id).hint}`];
-    }), [1, 2]);
-}
 // ---------- v22 tech tree (generated from WORLD_CONTENT) ----------
 const isNewTech = (id: TechId) => (TREE_NEW_TECH_IDS as readonly string[]).includes(id);
 const lineChip = (id: TechId) => { const line = TECH_LINES[TREE_TECHS[id].line]; return `<span class="chip" style="background:${line.color};color:#fff">${line.name}</span>`; };
@@ -148,16 +139,12 @@ export function techTreeTable(): string {
   const ids = Object.keys(TREE_TECHS) as TechId[];
   return table(['科技', '列', '路线', '花费', '前置（全部完成）', '效果与解锁', '图鉴发现（立减 ' + DISCOVERY_PERCENT + '%）'],
     ids.map(id => [`${techName(id)}${isNewTech(id) ? ' <span class="chip">v22 新增</span>' : ''}`, String(TREE_TECHS[id].tier), lineChip(id), String(TREE_TECHS[id].cost),
-      TREE_TECHS[id].requires.map(techName).join('、') || '—', techUnlocks(id, GAME_CONTENT, LATEST_GAMEPLAY_VERSION).map(item => item.text).join('；'),
+      TREE_TECHS[id].requires.map(techName).join('、') || '—', techUnlocks(id, GAME_CONTENT).map(item => item.text).join('；'),
       `<strong>${discoveryText(id).name}</strong>：${discoveryText(id).hint}`]), [1, 3]);
 }
-export function treeEraTable(): string {
-  return table(['进程', '世代', '进入条件（v22 科技树）'], (['simple-v1', 'full-v1'] as const).flatMap(mode => ERA_DEFINITIONS[mode].map((era, index) => [
-    mode === 'simple-v1' ? '精简' : '完整', era.name, `已完成 ${TREE_ERA_THRESHOLDS[mode][index]} 项科技（旧版 ${era.threshold}）`])));
-}
 export function eraTable(): string {
-  const rows = (['simple-v1', 'full-v1'] as const).flatMap(mode => ERA_DEFINITIONS[mode].map(era => [
-    mode === 'simple-v1' ? '精简' : '完整', era.name, `已完成 ${era.threshold} 项科技`,
+  const rows = (['simple-v1', 'full-v1'] as const).flatMap(mode => ERA_DEFINITIONS[mode].map((era, index) => [
+    mode === 'simple-v1' ? '精简' : '完整', era.name, `已完成 ${TREE_ERA_THRESHOLDS[mode][index]} 项科技`,
     ERA_ABILITY_IDS.filter(id => ERA_ABILITIES[id].generation === Number(era.id.split('-')[1])).map(id => ERA_ABILITIES[id].name).join('、') || '—',
   ]));
   return table(['进程', '世代', '进入条件', '解锁世代能力'], rows);
@@ -337,8 +324,8 @@ export function eraMilestoneTable(): string {
   return table(['里程碑', '时代分'], ERA_MILESTONE_IDS.map(id => [ERA_MILESTONES[id].name, ERA_MILESTONES[id].points < 0 ? `−${-ERA_MILESTONES[id].points}` : `+${ERA_MILESTONES[id].points}`]), [1]);
 }
 export function eraAgeTable(): string {
-  const line = (age: 'golden' | 'normal' | 'dark') => age === 'golden' ? `≥ ${ERA_HONOR_RULES_V22.goldenRatePermille / 1000}（v≤21：≥ ${ERA_HONOR_RULES.goldenRatePermille / 1000}）`
-    : age === 'dark' ? `< ${ERA_HONOR_RULES_V22.darkRatePermille / 1000}（v≤21：< ${ERA_HONOR_RULES.darkRatePermille / 1000}）` : '介于两者之间，或上一世代不足 4 轮';
+  const line = (age: 'golden' | 'normal' | 'dark') => age === 'golden' ? `≥ ${ERA_HONOR_RULES_V22.goldenRatePermille / 1000}`
+    : age === 'dark' ? `< ${ERA_HONOR_RULES_V22.darkRatePermille / 1000}` : '介于两者之间，或上一世代不足 4 轮';
   return table(['时代', '条件（上一世代平均每轮时代分）', '效果'], (['golden', 'normal', 'dark'] as const).map(age => [ERA_AGES[age].name, line(age), ERA_AGES[age].description]));
 }
 /** v22: era dedications, generated from src/content/dedications.ts. */

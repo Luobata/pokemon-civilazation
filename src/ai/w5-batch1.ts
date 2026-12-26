@@ -1,9 +1,8 @@
-// Gameplay v30 W5 AI Batch 1 (swarm-r1/plan/module-plan.md §2.9): A1, A2, A5 — strictly isV30(view) gated, pure PlayerView only.
+// Gameplay v30 W5 AI Batch 1 (swarm-r1/plan/module-plan.md §2.9): A1, A2, A5 — pure PlayerView only.
 // - A1: resume city production once pending deployment has waited ≥ 2 rounds; prioritize legal clearing of visible wild Pokémon within 2 hexes of own capital.
 // - A2: skip non-exception Capture throws with preview probability < 35% (exhausted targets and the certain first ball remain exempt).
 // - A5: coordinate same-tile settler + combat-unit departure, or route unescorted settlers around tiles within 2 hexes of visible active nests.
 // Never reads hidden authoritative state, never modifies rules/thresholds, never touches A3/A4 or sanctuary mechanics.
-import { isV30 } from '../content/pace-v30.ts';
 import type { BallId } from '../content/economy.ts';
 import type { Content } from '../content/units.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
@@ -36,11 +35,10 @@ export type ActiveNestSite = { id: number; position: Hex };
  * has waited >= 2 rounds (`view.round - enteredAtRound >= 2`), production resumes normally.
  */
 export function pendingBlocksProduction(
-  view: Pick<PlayerView, 'gameplayVersion' | 'round'>,
+  view: Pick<PlayerView, 'round'>,
   city: Pick<PlayerView['economy']['cities'][number], 'pendingDeployments'>,
 ): boolean {
   if (!city.pendingDeployments.length) return false;
-  if (!isV30(view)) return true;
   return city.pendingDeployments.every(
     pending => view.round - pending.enteredAtRound < W5_AI_V30.pendingDeploymentResumeRounds,
   );
@@ -51,7 +49,6 @@ export function pendingBlocksProduction(
  * Excludes rival trainer Pokémon (handled by rival response / ignored for other civs) and Max Raid bosses.
  */
 export function capitalWildTargets(view: PlayerView): MapUnit[] {
-  if (!isV30(view)) return [];
   const capital = view.economy.cities.find(city => city.id === view.economy.player.headquartersCityId);
   if (!capital) return [];
   return view.units
@@ -77,7 +74,7 @@ export function capitalWildClearTeam(
   combat: readonly MapUnit[],
   content: Content,
 ): Set<number> {
-  if (!isV30(view) || !wilds.length) return new Set();
+  if (!wilds.length) return new Set();
   const maxResponders = Math.max(2, wilds.length * 2);
   const nearestWildDist = (unit: MapUnit) =>
     Math.min(...wilds.map(target => hexDistance(unit.position, target.position, view.map)));
@@ -97,7 +94,6 @@ export function isCaptureFloorException(view: PlayerView, target: MapUnit): bool
 
 /** A2 (v30): whether a Capture throw with preview `probability` at `target` meets the v30 floor or exception rules. */
 export function allowsCaptureThrow(view: PlayerView, target: MapUnit, probability: number): boolean {
-  if (!isV30(view)) return true;
   return isCaptureFloorException(view, target) || probability >= W5_AI_V30.captureMinProbability;
 }
 
@@ -150,7 +146,6 @@ export function qualifiesForCaptureBallV30(
   content: Content,
   combat: readonly MapUnit[],
 ): boolean {
-  if (!isV30(view)) return true;
   if (isCaptureFloorException(view, target)) return true;
   const probability = projectedCaptureProbability(view, target, ballId, query, content, combat);
   return probability !== null && probability >= W5_AI_V30.captureMinProbability;
@@ -158,7 +153,6 @@ export function qualifiesForCaptureBallV30(
 
 /** A5 (v30): currently visible active nests from PlayerView (never reads hidden fogged nests). */
 export function visibleActiveNests(view: PlayerView): ActiveNestSite[] {
-  if (!isV30(view)) return [];
   return (view.expansion?.world.nests ?? [])
     .filter(nest => nest.hp > 0)
     .map(nest => ({ id: nest.id, position: nest.position }));

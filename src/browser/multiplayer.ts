@@ -2,7 +2,6 @@ import type { SpeciesId } from '../content/species.ts';
 import type { StoneId } from '../content/world-systems.ts';
 import { bindEraPanel, renderEraPanel } from './era-panel.ts';
 import { LEADERS, LEADER_IDS, type LeaderId } from '../content/leaders.ts';
-import { isV30 } from '../content/pace-v30.ts';
 import type { EraProgression } from '../content/eras.ts';
 import { EXPANSION_ACTION_FIELDS } from '../core/expansion-commands.ts';
 import { hexToIndex, indexToHex } from '../core/hex.ts';
@@ -129,7 +128,7 @@ function actionForType(type: string): Record<string, unknown> {
   const action: Record<string, unknown> = { type };
   const fields = type in BASE_ACTIONS ? BASE_ACTIONS[type] : EXPANSION_ACTION_FIELDS[type as keyof typeof EXPANSION_ACTION_FIELDS] as Record<string, unknown>;
   for (const [key, rule] of Object.entries(fields)) {
-    if (type === 'MakePeace' && key === 'reparations' && view && !isV30(view)) continue;
+    if (type === 'MakePeace' && key === 'reparations' && view && !true) continue;
     const value = defaultFor(rule);
     if (value !== undefined) action[key] = value;
   }

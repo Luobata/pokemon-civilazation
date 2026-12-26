@@ -8,24 +8,23 @@ import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import { CONTEST_RULES, appealPerRound, contestMinimum, resolveContestRound } from '../../src/core/contests.ts';
 import { parseAuditAction } from '../../src/audit/commands.ts';
 import type { GameSetup } from '../../src/core/model.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 
-function setup(gameplayVersion?: GameplayVersion): GameSetup {
+function setup(): GameSetup {
   return { seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-    ...(gameplayVersion ? { gameplayVersion } : {}), players: [
+    gameplayVersion: 30, players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'jasmine' },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
     ] };
 }
 
 test('contests initialize on games; commands parse', () => {
-  expect(createGame(setup(27)).expansion!.contests![0]).toEqual({ appeal: 0, halls: [], building: {}, showReadyAtRound: 1 });
+  expect(createGame(setup()).expansion!.contests![0]).toEqual({ appeal: 0, halls: [], building: {}, showReadyAtRound: 1 });
   expect(parseAuditAction({ type: 'HoldContest' })).toEqual({ type: 'HoldContest' });
   expect(parseAuditAction({ type: 'BuildContestHall', cityId: 4 })).toEqual({ type: 'BuildContestHall', cityId: 4 });
 });
 
 test('a hall requires contestArts, takes gold, then half the city production until complete, then generates appeal', () => {
-  const s = setup(27), content = contentFor(s);
+  const s = setup(), content = contentFor(s);
   const state = createGame(s, content);
   const cityId = state.players[0].headquartersCityId;
   expect(step(state, { actorId: 0, expectedSeq: 0, action: { type: 'BuildContestHall', cityId } }, content).ok).toBe(false);
@@ -47,7 +46,7 @@ test('a hall requires contestArts, takes gold, then half the city production unt
 });
 
 test('holding a contest costs gold and cools down; dominant appeal wins the contest victory', () => {
-  const s = setup(27), content = contentFor(s);
+  const s = setup(), content = contentFor(s);
   const state = createGame(s, content);
   const cityId = state.players[0].headquartersCityId;
   state.expansion!.contests![0].halls = [cityId];
@@ -69,14 +68,14 @@ test('holding a contest costs gold and cools down; dominant appeal wins the cont
 });
 
 test('gameplay v8 keeps exact save/load and replay', () => {
-  const session = new GameSession({ ...setup(27), multiplayer: undefined, players: [
+  const session = new GameSession({ ...setup(), multiplayer: undefined, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'conservative', leaderId: 'jasmine' }] });
   for (let turn = 0; turn < 50; turn++) {
     const current = session.getState();
     if (current.outcome) break;
     expect(session.submit({ actorId: current.activePlayerId, expectedSeq: current.commandSeq, action: { type: 'EndTurn' } }).ok).toBe(true);
   }
-  const saved = session.save(), loaded = new GameSession(setup(27));
+  const saved = session.save(), loaded = new GameSession(setup());
   loaded.load(saved);
   expect(loaded.save()).toBe(saved);
   expect(canonicalSerialize(replay(session.exportLog()))).toBe(canonicalSerialize(session.getState()));

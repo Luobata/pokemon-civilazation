@@ -17,12 +17,12 @@ import { describeTile } from '../../src/browser/tile-info.ts';
 import { tileYieldReader } from '../../src/browser/tile-yields.ts';
 import { buildScene } from '../../src/browser/render/scene.ts';
 
-const duel = (gameplayVersion: 27): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const empty = (): MapFeatures => ({ hills: [], peaks: [], rivers: [], lakes: [], deep: [], landmarks: [] });
 /** A flat grassland arena with the given features; two capitals far apart, one attacker at (9,6), one defender at (10,6). */
-function arena(features: Partial<MapFeatures>, attacker: SpeciesId = 'machop', defender: SpeciesId = 'rattata', version: 27 = 27): GameState {
-  const state = createGame(duel(version));
+function arena(features: Partial<MapFeatures>, attacker: SpeciesId = 'machop', defender: SpeciesId = 'rattata'): GameState {
+  const state = createGame(duel());
   state.map.tiles.fill('grassland'); state.units = {}; state.diplomacy[0].status = 'war';
   state.map.features = { ...empty(), ...features };
   state.cities[state.players[0].headquartersCityId].position = { q: 3, r: 3 };
@@ -65,7 +65,7 @@ test('v24 features: hill cover, river crossing, high-ground city in the preview,
   const cityPreview = previewAttack(observe(city, 0), 9000, { kind: 'city', id: enemy.id });
   expect(cityPreview.ok && cityPreview.strength!.factors.map(f => f.label)).toContain('高地城池');
   // v23: the same tiles carry no features and no new terms.
-  expect(labels(arena({}, 'machop', 'rattata', 27)).some(label => /丘陵|渡河|高地/.test(label))).toBe(false);
+  expect(labels(arena({}, 'machop', 'rattata')).some(label => /丘陵|渡河|高地/.test(label))).toBe(false);
 });
 
 test('v24 yields: hills +1 production, rivers +1 gold, deep water 1/0/1/0; peaks, landmarks and polar ice are not workable; fresh water', () => {
@@ -133,7 +133,7 @@ test('v24 tile info and scene: feature names, passage text, yields with features
   const scene = buildScene({ view });
   expect(scene.terrain!.hills).toContain(tile);
   expect(scene.terrain!.rivers.find(river => river.index === tile)!.links.length).toBeGreaterThan(0);
-  const old = arena({}, 'machop', 'rattata', 27);
+  const old = arena({}, 'machop', 'rattata');
   delete old.map.features;
   const oldView = observe(old, 0);
   expect(describeTile(oldView, tile).terrain!.name).toBe('草原');

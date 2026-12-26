@@ -1,5 +1,5 @@
 import { clonePlain } from './clone.ts';
-import { DISASTER_FREQUENCIES, isMapUnit, VISION_OCCLUSIONS } from './model.ts';
+import { isMapUnit, VISION_OCCLUSIONS } from './model.ts';
 import { gameVersions } from './versions.ts';
 import { isEraProgression, isGameplayVersion, LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
 import { initializeExpansion } from './expansion.ts';
@@ -17,15 +17,8 @@ import { initialUnitPosition } from './movement.ts';
 import { emptyKnowledge, refreshKnowledge } from './vision.ts';
 import type { GameSetup, GameState } from './model.ts';
 
-export type CreateGameOptions = {
-  /** Preserve the recorded setup verbatim when replaying an existing save or log (never retroactively inject rule-patch flags). */
-  replay?: boolean;
-};
-
-export function createGame(rawSetup: GameSetup, content?: Content, options?: CreateGameOptions): GameState {
-  if (options?.replay && !isGameplayVersion(rawSetup?.gameplayVersion)) {
-    throw new Error('存档或回放缺少有效的玩法版本，请用原版本打开。');
-  }
+export function createGame(rawSetup: GameSetup, content?: Content): GameState {
+  if ('disasters' in rawSetup) throw new Error('当前玩法不支持自然灾害设置。');
   if (rawSetup.players.some(player => player.leaderId !== undefined && !isLeaderId(player.leaderId))) {
     throw new Error('Unknown leader.');
   }
@@ -47,22 +40,13 @@ export function createGame(rawSetup: GameSetup, content?: Content, options?: Cre
   if (rawSetup.visionOcclusion !== undefined && !VISION_OCCLUSIONS.includes(rawSetup.visionOcclusion)) {
     throw new Error('visionOcclusion must be off, peaks or forest.');
   }
-  const version = rawSetup.gameplayVersion ?? LATEST_GAMEPLAY_VERSION;
-  if (rawSetup.disasters !== undefined && (!DISASTER_FREQUENCIES.includes(rawSetup.disasters) || version !== 28)) {
-    throw new Error('disasters must be off, low or medium, and only in gameplay v28.');
-  }
-  if (rawSetup.eliminationCleanup !== undefined && (rawSetup.eliminationCleanup !== true || version < 29)) {
-    throw new Error('eliminationCleanup must be true, and only in gameplay v29 or later.');
-  }
   const setup: GameSetup = {
     ...clonePlain(rawSetup),
     expansionVersion: 1,
     eraProgression: rawSetup.eraProgression ?? 'simple-v1',
-    gameplayVersion: version,
-    // v28 §1-C: the disaster frequency is part of a v28 setup (default low); v27 setups never carry it.
-    ...(version === 28 ? { disasters: rawSetup.disasters ?? 'low' } : {}),
-    // W1 (v29+): newly created v29+ games clean up eliminated civ diplomacy/relations; legacy saves omit it during replay.
-    ...(!options?.replay && version >= 29 ? { eliminationCleanup: true as const } : {}),
+    gameplayVersion: LATEST_GAMEPLAY_VERSION,
+    // Part of the v30 save format. Elimination cleanup is unconditional.
+    eliminationCleanup: true,
   };
   const activeContent = content ?? contentFor(setup);
   const generated = generateWorldMap({

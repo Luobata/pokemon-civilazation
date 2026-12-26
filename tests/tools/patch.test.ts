@@ -49,7 +49,7 @@ test('patches are isolated, aliased species stay consistent, hashes ignore key o
   expect(parsePatch({}).content).toEqual(GAME_CONTENT);
 });
 // The v30 league multiplier comes from pace30.world even with a legacy balance override.
-test.each([[29, 1500], [undefined, 1080]] as const)('city HP, damage, observation, scoring and telemetry with a patch on %s', (version, permille) => {
+test.each([[undefined, 1080]] as const)('city HP, damage, observation, scoring and telemetry with a patch on %s', (version, permille) => {
   const { content } = parsePatch({ balance: { city: { baseHp: 60, buildingHp: 7, counterAttack: 90, squirtleCounterAttack: 95, defense: 25 },
     effects: { siegeMultiplier: 2000, leagueScoreMultiplier: 1500, meteorologyResearch: 3 }, score: { cities: 200 } }, species: { charmander: { upkeep: 9 } } });
   const game = createGame(matchSetup(explorationMatches(3)[0]), content);
@@ -159,55 +159,56 @@ test('a stock-valued patch on version content changes nothing; a real one is app
 });
 
 test('v24 tuning knobs reach map generation, gyms and rivals', () => {
-  const v27 = contentFor({ expansionVersion: 1, gameplayVersion: 27 });
+  const v30 = contentFor({ expansionVersion: 1, gameplayVersion: 30 });
   const tuned = parsePatch({ world24: { landPercent: 64, rivalArrivals: { 0: 12 }, rivalStrengthOffsets: { 0: -10 }, rivalStepsPerRound: 3, gymLatePowerPercent: 85,
-    gymTeamPower: { 0: 180 }, eliteFourPower: { 4: 900 } } }, v27).content;
+    gymTeamPower: { 0: 180 }, eliteFourPower: { 4: 900 } } }, v30).content;
   expect(tuned.world24).toMatchObject({ landPercent: 64, rivalArrivals: [12, 25, 50], rivalStrengthOffsets: [-10, -4, 0], rivalStepsPerRound: 3, gymLatePowerPercent: 85 });
   expect(tuned.world24!.gymTeamPower[0]).toBe(180);
   expect(tuned.world24!.eliteFourPower[4]).toBe(900);
-  expect(v27.world24!.rivalArrivals).toEqual([8, 25, 50]);
-  expect(() => parsePatch({ world24: { rivalArrivals: { 3: 70 } } }, v27)).toThrow('patch.world24.rivalArrivals.3');
-  const setup = { seed: 31, width: 40, height: 26, roundLimit: 200 as const, expansionVersion: 1 as const, eraProgression: 'simple-v1' as const, gameplayVersion: 27 as const,
+  expect(v30.world24!.rivalArrivals).toEqual([8, 25, 50]);
+  expect(() => parsePatch({ world24: { rivalArrivals: { 3: 70 } } }, v30)).toThrow('patch.world24.rivalArrivals.3');
+  const setup = { seed: 31, width: 40, height: 26, roundLimit: 200 as const, expansionVersion: 1 as const, eraProgression: 'simple-v1' as const, gameplayVersion: 30 as const,
     players: [0, 1, 2, 3].map(id => ({ id, controller: 'ai' as const })) };
-  const land = (content = v27) => createGame(setup, content).map.tiles.filter(tile => tile !== 'ocean').length;
+  const land = (content = v30) => createGame(setup, content).map.tiles.filter(tile => tile !== 'ocean').length;
   expect(land(tuned)).toBeGreaterThan(land());
   expect(observe(createGame(setup, tuned), 0, tuned).expansion!.rivals!.nextArrival).toBe(12);
 });
 
-test('v26/v27 tuning knobs patch conference NPC power and other depth26 fields', () => {
-  const v27 = contentFor({ expansionVersion: 1, gameplayVersion: 27 });
+test('v26/v30 tuning knobs patch conference NPC power and other depth26 fields', () => {
+  const v30 = contentFor({ expansionVersion: 1, gameplayVersion: 30 });
   const tuned = parsePatch({
     depth26: { npcBasePower: 900, npcSeasonPower: 30, npcSlotPower: 0, gymPowerPercent: 75, guardianHpPercent: { 1: 180 } },
     pace27: { trainers: { npcBasePower: 900 } },
-  }, v27).content;
+  }, v30).content;
   expect(tuned.depth26).toMatchObject({ npcBasePower: 900, npcSeasonPower: 30, npcSlotPower: 0, gymPowerPercent: 75, guardianHpPercent: [150, 180] });
-  expect(v27.depth26!.npcBasePower).not.toBe(900);
-  const power = (content: typeof v27, season: number) => championshipNpcEntrants(31, season, content)[0].roster.reduce((sum, member) => sum + member.maxHp + member.attack + member.defense, 0);
-  // Each member gets floor(total / 6) scaled per stat, so the team total sits just under the target.
-  expect(power(tuned, 2)).toBeLessThanOrEqual(900 + 2 * 30);
-  expect(power(tuned, 2)).toBeGreaterThan(900 + 2 * 30 - 30);
-  expect(() => parsePatch({ depth26: { npcBasePower: 5 } }, v27)).toThrow('patch.depth26.npcBasePower');
+  expect(v30.depth26!.npcBasePower).not.toBe(900);
+  const power = (content: typeof v30, season: number) => championshipNpcEntrants(31, season, content)[0].roster.reduce((sum, member) => sum + member.maxHp + member.attack + member.defense, 0);
+  // The four-member team in season two receives 85% of the configured power.
+  const target = Math.floor((900 + 2 * 30) * 0.85);
+  expect(power(tuned, 2)).toBeLessThanOrEqual(target);
+  expect(power(tuned, 2)).toBeGreaterThan(target - 16);
+  expect(() => parsePatch({ depth26: { npcBasePower: 5 } }, v30)).toThrow('patch.depth26.npcBasePower');
 });
 
 test('v26 victory-target knobs adjust contest minimum percent and Pokédex bonus', () => {
-  const setup = (gameplayVersion: 27) => ({ seed: 31, width: 40, height: 26, roundLimit: 200 as const, expansionVersion: 1 as const, eraProgression: 'simple-v1' as const,
-    gameplayVersion, players: [0, 1, 2, 3].map(id => ({ id, controller: 'ai' as const, leaderId: undefined })) });
-  const v27 = contentFor(setup(27));
-  const stockMinimum = contestMinimum(setup(27), v27), tuned = parsePatch({ depth26: { contestTargetPercent: 150, pokedexTargetBonus: 4 } }, v27).content;
-  expect(contestMinimum(setup(27), tuned)).toBe(Math.round(2000 * 1.5));
-  expect(stockMinimum).toBe(Math.round(2000 * v27.depth26!.contestTargetPercent / 100));
-  const stock = createGame(setup(27)), patched = createGame(setup(27), tuned);
-  expect(patched.expansion!.world.victory.targetDocumentedSpecies - stock.expansion!.world.victory.targetDocumentedSpecies).toBe(4 - v27.depth26!.pokedexTargetBonus);
+  const setup = () => ({ seed: 31, width: 40, height: 26, roundLimit: 200 as const, expansionVersion: 1 as const, eraProgression: 'simple-v1' as const,
+    gameplayVersion: 30 as const, players: [0, 1, 2, 3].map(id => ({ id, controller: 'ai' as const, leaderId: undefined })) });
+  const v30 = contentFor(setup());
+  const stockMinimum = contestMinimum(setup(), v30), tuned = parsePatch({ depth26: { contestTargetPercent: 150, pokedexTargetBonus: 4 } }, v30).content;
+  expect(contestMinimum(setup(), tuned)).toBe(Math.round(2000 * 1.5));
+  expect(stockMinimum).toBe(Math.round(2000 * v30.depth26!.contestTargetPercent / 100));
+  const stock = createGame(setup()), patched = createGame(setup(), tuned);
+  expect(patched.expansion!.world.victory.targetDocumentedSpecies - stock.expansion!.world.victory.targetDocumentedSpecies).toBe(4 - v30.depth26!.pokedexTargetBonus);
   expect(observeContests(patched, 0, tuned)!.target).toBe(3000);
-  expect(() => parsePatch({ depth26: { contestTargetPercent: 20 } }, v27)).toThrow('patch.depth26.contestTargetPercent');
+  expect(() => parsePatch({ depth26: { contestTargetPercent: 20 } }, v30)).toThrow('patch.depth26.contestTargetPercent');
 });
 
-test('v27 Pokédex knob: pace27.opening.pokedexTargetBonus adjusts the target', () => {
+test('v30 Pokédex knob: pace27.opening.pokedexTargetBonus adjusts the target', () => {
   const setup = () => ({ seed: 31, width: 40, height: 26, roundLimit: 200 as const, expansionVersion: 1 as const, eraProgression: 'simple-v1' as const,
-    gameplayVersion: 27 as const, players: [0, 1, 2, 3].map(id => ({ id, controller: 'ai' as const, leaderId: undefined })) });
-  const v27 = contentFor(setup());
-  const target = (content = v27) => createGame(setup(), content).expansion!.world.victory.targetDocumentedSpecies;
-  const stock = v27.pace27!.opening.pokedexTargetBonus, tuned = parsePatch({ pace27: { opening: { pokedexTargetBonus: stock + 5 } } }, v27).content;
+    gameplayVersion: 30 as const, players: [0, 1, 2, 3].map(id => ({ id, controller: 'ai' as const, leaderId: undefined })) });
+  const v30 = contentFor(setup());
+  const target = (content = v30) => createGame(setup(), content).expansion!.world.victory.targetDocumentedSpecies;
+  const stock = v30.pace27!.opening.pokedexTargetBonus, tuned = parsePatch({ pace27: { opening: { pokedexTargetBonus: stock + 5 } } }, v30).content;
   expect(target(tuned) - target()).toBe(5);
-  expect(() => parsePatch({ pace27: { opening: { pokedexTargetBonus: 41 } } }, v27)).toThrow('patch.pace27.opening.pokedexTargetBonus');
+  expect(() => parsePatch({ pace27: { opening: { pokedexTargetBonus: 41 } } }, v30)).toThrow('patch.pace27.opening.pokedexTargetBonus');
 });

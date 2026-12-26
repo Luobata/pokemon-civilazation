@@ -1,12 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
-  GAMEPLAY_VERSIONS,
   LATEST_GAMEPLAY_VERSION,
-  PUBLIC_GAMEPLAY_VERSIONS,
   isGameplayVersion,
-  isPublicGameplayVersion,
-  isV30,
-  type GameplayVersion,
 } from '../../src/content/eras.ts';
 import { validateRoomCreateRequest } from '../../src/network/contract.ts';
 import { FAITH_RULES } from '../../src/content/faith-legends.ts';
@@ -16,7 +11,6 @@ import {
   LEAGUE_V30_TUNING,
   PACE30_TUNING,
   WORLD_V30_TUNING,
-  isV30 as isV30FromPace,
   pace30Tuning,
 } from '../../src/content/pace-v30.ts';
 import { contentFor } from '../../src/content/units.ts';
@@ -25,14 +19,13 @@ import { resolveFaithRound, victoryRoster } from '../../src/core/faith-legends.t
 import { createGame } from '../../src/core/game.ts';
 import type { GameSetup } from '../../src/core/model.ts';
 import { step } from '../../src/core/step.ts';
-import { usesV28 } from '../../src/core/v28.ts';
 import { eliminateCivilization } from '../../src/core/victory.ts';
 import { victoryProgress } from '../../src/core/victory-watch.ts';
 import { observe } from '../../src/core/vision.ts';
 import { victoryPaths } from '../../src/browser/victory-panel.ts';
 import { simulateLeaderCase } from '../../tools/leader-balance.ts';
 
-function threePlayerSetup(gameplayVersion: GameplayVersion): GameSetup {
+function threePlayerSetup(): GameSetup {
   return {
     seed: 12345,
     width: 24,
@@ -40,7 +33,7 @@ function threePlayerSetup(gameplayVersion: GameplayVersion): GameSetup {
     expansionVersion: 1,
     multiplayer: true,
     eraProgression: 'simple-v1',
-    gameplayVersion,
+    gameplayVersion: 30 as const,
     players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'misty' },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
@@ -51,45 +44,11 @@ function threePlayerSetup(gameplayVersion: GameplayVersion): GameSetup {
 
 describe('W2a: v30 skeleton', () => {
   test('registers gameplayVersion 30 as the public default and rejects future versions', () => {
-    expect(GAMEPLAY_VERSIONS).toEqual([27, 28, 29, 30]);
-    expect(PUBLIC_GAMEPLAY_VERSIONS).toEqual([27, 28, 29, 30]);
     expect(LATEST_GAMEPLAY_VERSION).toBe(30);
     expect(isGameplayVersion(30)).toBe(true);
     expect(isGameplayVersion(31)).toBe(false);
-    expect(isPublicGameplayVersion(29)).toBe(true);
-    expect(isPublicGameplayVersion(30)).toBe(true);
     expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 30 })?.gameplayVersion).toBe(30);
     expect(validateRoomCreateRequest({ seed: 31, gameplayVersion: 31 })).toBeNull();
-  });
-
-  test('isV30 detects v30 across GameState, GameSetup, PlayerView, bare version, and undefined', () => {
-    expect(isV30FromPace).toBe(isV30);
-    const setup29 = threePlayerSetup(29);
-    const setup30 = threePlayerSetup(30);
-    const state29 = createGame(setup29);
-    const state30 = createGame(setup30);
-    const view29 = observe(state29, 0);
-    const view30 = observe(state30, 0);
-
-    expect(isV30(setup30)).toBe(true);
-    expect(isV30(state30)).toBe(true);
-    expect(isV30(view30)).toBe(true);
-    expect(isV30(30)).toBe(true);
-
-    expect(isV30(setup29)).toBe(false);
-    expect(isV30(state29)).toBe(false);
-    expect(isV30(view29)).toBe(false);
-    expect(isV30(29)).toBe(false);
-    expect(isV30(28)).toBe(false);
-    expect(isV30(27)).toBe(false);
-    expect(isV30(undefined)).toBe(false);
-
-    // v30 inherits W1 eliminationCleanup flag on new games and does not enable opt-in v28 mechanics or disasters.
-    expect(state30.setup.eliminationCleanup).toBe(true);
-    expect(view30.eliminationCleanup).toBe(true);
-    expect(usesV28(state30)).toBe(false);
-    expect(usesV28(view30)).toBe(false);
-    expect(() => createGame({ ...setup30, disasters: 'low' })).toThrow();
   });
 
   test('pace-v30 exposes faith/league/world/diplomacy sections with W2 faith, W3 league/world, W4 world, and W6 diplomacy populated', () => {
@@ -113,8 +72,8 @@ describe('W2a: v30 skeleton', () => {
     expect(pace30Tuning()).toBe(PACE30_TUNING);
   });
 
-  test('v30 inherits v29 faith victory, victoryWatch, and victoryPanel wording (>= 29)', () => {
-    const state = createGame(threePlayerSetup(30));
+  test('v30 checks faith victory, victoryWatch, and victoryPanel wording', () => {
+    const state = createGame(threePlayerSetup());
     const content = contentFor(state.setup);
     const civ = state.expansion!.civilization.players[0];
     civ.lifetimeOfferings = FAITH_RULES.foundLifetime;
@@ -160,16 +119,16 @@ describe('W2a: v30 skeleton', () => {
     expect(next.outcome).toMatchObject({ kind: 'faith', winners: [0] });
   });
 
-  test('v30 completes a full AI match cleanly with zero defects alongside v29', () => {
-    const run = (gameplayVersion: 29 | 30) => simulateLeaderCase({
-      id: `v${gameplayVersion}-parity`,
+  test('v30 completes a full AI match cleanly with zero defects', () => {
+    const run = () => simulateLeaderCase({
+      id: 'v30-parity',
       seed: 31,
       rotation: 0,
       personality: 'aggressive',
       leaderBySeat: { 0: 'oak', 1: 'giovanni' },
       setup: {
         seed: 31,
-        gameplayVersion,
+        gameplayVersion: 30 as const,
         expansionVersion: 1,
         eraProgression: 'simple-v1',
         width: 24,
@@ -181,11 +140,7 @@ describe('W2a: v30 skeleton', () => {
         ],
       },
     });
-    const res29 = run(29);
-    const res30 = run(30);
-    expect(res29.status).toBe('completed');
-    expect(res29.exception).toBeNull();
-    expect(res29.rejections.defect).toBe(0);
+    const res30 = run();
     expect(res30.status).toBe('completed');
     expect(res30.exception).toBeNull();
     expect(res30.rejections.defect).toBe(0);

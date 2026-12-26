@@ -3,7 +3,6 @@ import { parseAuditAction } from '../../src/audit/commands.ts';
 import { planFaithAction } from '../../src/ai/faith-plan.ts';
 import { faithWarningToasts, toastFor, toastResolved } from '../../src/browser/notifications.ts';
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { FAITH_RULES } from '../../src/content/faith-legends.ts';
 import type { TenetId } from '../../src/content/faith-legends.ts';
 import { FAITH_V30_TUNING } from '../../src/content/pace-v30.ts';
@@ -26,7 +25,7 @@ import { step } from '../../src/core/step.ts';
 import { eliminateCivilization } from '../../src/core/victory.ts';
 import { observe, projectEvents, refreshKnowledge, visibleTiles } from '../../src/core/vision.ts';
 
-function makeSetup(gameplayVersion: GameplayVersion, players = 3): GameSetup {
+function makeSetup(players = 3): GameSetup {
   const starters = ['bulbasaur', 'charmander', 'squirtle'] as const;
   const leaders = ['oak', 'lance', 'brock'] as const;
   return {
@@ -36,7 +35,7 @@ function makeSetup(gameplayVersion: GameplayVersion, players = 3): GameSetup {
     expansionVersion: 1,
     multiplayer: true,
     eraProgression: 'simple-v1',
-    gameplayVersion,
+    gameplayVersion: 30 as const,
     players: Array.from({ length: players }, (_, id) => ({
       id,
       controller: 'human' as const,
@@ -63,11 +62,10 @@ function advanceRound(state: GameState): GameState {
 }
 
 function foundFaithState(
-  gameplayVersion: GameplayVersion,
   tenets: [TenetId, TenetId] = ['missionaries', 'shrineGold'],
   players = 3,
 ): GameState {
-  const state = createGame(makeSetup(gameplayVersion, players));
+  const state = createGame(makeSetup(players));
   const civ = state.expansion!.civilization.players[0];
   civ.lifetimeOfferings = FAITH_RULES.foundLifetime;
   civ.offeringPoints = FAITH_RULES.foundCost + 35;
@@ -128,7 +126,7 @@ function placeKnownEnemyCity(
 
 describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notifications)', () => {
   test('F1: newly founded unconverted city cannot serve as spread source; newly converted city must wait 1 round', () => {
-    let state = foundFaithState(30);
+    let state = foundFaithState();
     const content = contentFor(state.setup);
     const hq = state.cities[state.players[0].headquartersCityId];
     // On the founding round itself, even HQ just converted this round -> spread-source.
@@ -163,7 +161,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
   });
 
   test('F2: at most 1 active spread per target city per round; 0-pressure city cannot convert in 1 round', () => {
-    let state = foundFaithState(30, ['missionaries', 'shrineGold']);
+    let state = foundFaithState(['missionaries', 'shrineGold']);
     state = advanceRound(state);
     const content = contentFor(state.setup);
     const hq = state.cities[state.players[0].headquartersCityId];
@@ -198,7 +196,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     expect(second.events.map(e => e.payload)).toContainEqual(expect.objectContaining({ type: 'CityConverted', cityId: 910, playerId: 0 }));
 
     // Without missionaries tenet (+40/round), takes 3 rounds from 0 pressure (outside passive range 4).
-    let slow = foundFaithState(30, ['shrineGold', 'harmony']);
+    let slow = foundFaithState(['shrineGold', 'harmony']);
     slow = advanceRound(slow);
     const slowHq = slow.cities[slow.players[0].headquartersCityId];
     const farTarget = findTileAtDistance(slow, slowHq.position, 5, 7);
@@ -222,7 +220,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
   });
 
   test('F3: offering cap 60 + 20 * sanctuaries clamps MakeOffering at 57->60, rejects at 60, and clamps pilgrims', () => {
-    const state = foundFaithState(30, ['pilgrims', 'shrineGold']);
+    const state = foundFaithState(['pilgrims', 'shrineGold']);
     const content = contentFor(state.setup);
     const civContent = { ...CIVILIZATION_CONTENT, world: content };
     const hqId = state.players[0].headquartersCityId;
@@ -262,7 +260,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
 
   test('F4: PurifyCity costs 40 gold, reduces foreign pressure by 35, enforces 3-round cooldown, detaches below 50 and emits CityPurified', () => {
     expect(parseAuditAction({ type: 'PurifyCity', cityId: 1 })).toEqual({ type: 'PurifyCity', cityId: 1 });
-    let state = foundFaithState(30);
+    let state = foundFaithState();
     const content = contentFor(state.setup);
     const targetHq = state.players[1].headquartersCityId;
 
@@ -321,7 +319,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
       [['shrineGold', 'harmony'] as [TenetId, TenetId], 20, 30],
       [['missionaries', 'shrineGold'] as [TenetId, TenetId], 15, 23],
     ] as const) {
-      let state = foundFaithState(30, tenets);
+      let state = foundFaithState(tenets);
       state = advanceRound(state);
       const content = contentFor(state.setup);
       const hq = state.cities[state.players[0].headquartersCityId];
@@ -349,7 +347,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
   });
 
   test('F8 (1-A): SpreadFaith requires target to be currently visible, rejects fogged lastKnownCities, runs before range/neutral, hides nonexistent IDs', () => {
-    let state = foundFaithState(30);
+    let state = foundFaithState();
     state = advanceRound(state);
     const content = contentFor(state.setup);
     const hq = state.cities[state.players[0].headquartersCityId];
@@ -401,8 +399,8 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 933 }, content)).toBe('spread-unavailable');
   });
 
-  test('v30 preserves v29 rule: eliminated rival former capital must convert for faith victory', () => {
-    const state = foundFaithState(30);
+  test('v30 victory: eliminated rival former capital must convert for faith victory', () => {
+    const state = foundFaithState();
     const content = contentFor(state.setup);
     const hq = state.cities[state.players[0].headquartersCityId];
     const faith = state.expansion!.faith!;
@@ -424,50 +422,8 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
     expect(state.outcome).toMatchObject({ kind: 'faith', winners: [0] });
   });
 
-  test('v29 preserves legacy behavior for the exact same commands', () => {
-    const state = foundFaithState(29, ['missionaries', 'shrineGold']);
-    const content = contentFor(state.setup);
-    const civContent = { ...CIVILIZATION_CONTENT, world: content };
-    const hq = state.cities[state.players[0].headquartersCityId];
-    const visible = visibleTiles(state, 0, content);
-
-    // Unseen enemy city within 8 tiles on the founding round itself + war active:
-    let fogIn8Pos: { q: number; r: number } | null = null;
-    for (let i = 0; i < state.map.tiles.length; i++) {
-      if (state.map.tiles[i] === 'ocean' || visible.has(i)) continue;
-      const pos = indexToHex(i, state.map);
-      const d = hexDistance(hq.position, pos, state.map);
-      if (d >= 4 && d <= 8) { fogIn8Pos = pos; break; }
-    }
-    expect(fogIn8Pos).not.toBeNull();
-    placeKnownEnemyCity(state, 950, 1, fogIn8Pos!);
-    relationFor(state.diplomacy, 0, 1)!.status = 'war';
-    state.expansion!.civilization.players[0].offeringPoints = 70;
-
-    // v29: no offering cap, no F8 unseen check, no F1 source wait, no F2 repeat limit, no F5 war surcharge, no PurifyCity.
-    state.expansion!.essences!.gyms[hq.id] = 'blaze';
-    state.cities[hq.id].food = 50;
-    expect(offeringCap(state, 0)).toBeNull();
-    expect(validateCivilizationAction(state, 0, { type: 'MakeOffering', cityId: hq.id, resource: 'food' }, civContent)).toBeNull();
-    expect(spreadCost(state, 0, 950)).toBe(15);
-    expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 950 }, content)).toBeNull();
-
-    const s1 = submit(state, 0, { type: 'SpreadFaith', cityId: 950 });
-    expect(s1.ok).toBe(true);
-    if (!s1.ok) return;
-    // Same-round second spread immediately converts in v29!
-    const s2 = submit(s1.state, 0, { type: 'SpreadFaith', cityId: 950 });
-    expect(s2.ok).toBe(true);
-    if (!s2.ok) return;
-    expect(cityFaith(s2.state, 950)).toBe(0);
-    expect(s2.state.expansion!.civilization.players[0].offeringPoints).toBe(40);
-
-    // PurifyCity is rejected in v29.
-    expect(validateFaithAction(s2.state, 1, { type: 'PurifyCity', cityId: 950 }, content)).toBe('faith-unavailable');
-  });
-
   test('repro pvp-a R38 pattern under v30: settling 2 fresh forward cities and submitting 7 spreads cannot steal faith victory', () => {
-    let state = foundFaithState(30, ['missionaries', 'pilgrims'], 3);
+    let state = foundFaithState(['missionaries', 'pilgrims'], 3);
     state = advanceRound(state);
     const content = contentFor(state.setup);
     const hq = state.cities[state.players[0].headquartersCityId];
@@ -511,7 +467,7 @@ describe('W2: v30 faith anti-rush rules (F1–F8, AI legality, view/notification
   });
 
   test('F6 view fog safety, warning notifications, and v30 AI legality', () => {
-    let state = foundFaithState(30, ['missionaries', 'shrineGold'], 3);
+    let state = foundFaithState(['missionaries', 'shrineGold'], 3);
     const content = contentFor(state.setup);
     const hq0 = state.players[0].headquartersCityId;
     const hq1 = state.players[1].headquartersCityId;

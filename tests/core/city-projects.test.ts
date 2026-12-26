@@ -1,4 +1,4 @@
-// Gameplay v27 ③ (docs/design/pace-v27.md §4): repeatable city projects — cost scaling, requirements, one per queue, rushing, each
+// Gameplay v30 ③ (docs/design/pace-v27.md §4): repeatable city projects — cost scaling, requirements, one per queue, rushing, each
 // project's effect, the deterministic hatch species, the rehearsal → season score hand-off, fog (own view only) and v26 neutrality.
 import { describe, expect, test } from 'vitest';
 import { contentFor } from '../../src/content/units.ts';
@@ -20,11 +20,11 @@ import { seasonRounds } from '../../src/core/contest-seasons.ts';
 import { cityProjectCandidates } from '../../src/ai/project-plan.ts';
 import { planNext } from '../../src/ai/plan.ts';
 
-const setup = (gameplayVersion: 27, seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
-  eraProgression: 'simple-v1' as const, gameplayVersion, players: [
+const setup = (seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
+  eraProgression: 'simple-v1' as const, gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const }, { id: 1, controller: 'ai' as const },
   ] });
-const game = (version: 27 = 27) => { const state = createGame(setup(version)); return { state, content: contentFor(state.setup) }; };
+const game = () => { const state = createGame(setup()); return { state, content: contentFor(state.setup) }; };
 const order = (state: GameState, action: Command['action'], content: Content, actorId = 0) => step(state, { actorId, expectedSeq: state.commandSeq, action }, content);
 const ok = (result: ReturnType<typeof step>) => { if (!result.ok) throw new Error(result.reason); return result; };
 const capital = (state: GameState, playerId = 0) => state.cities[state.players[playerId].headquartersCityId];
@@ -44,7 +44,7 @@ function finishRound(state: GameState, content: Content): GameState {
 }
 const projectEvents = (result: ReturnType<typeof step>) => result.ok ? result.events.map(event => event.payload).filter(payload => payload.type === 'CityProjectCompleted') : [];
 
-describe('v27 city projects: cost and requirements', () => {
+describe('v30 city projects: cost and requirements', () => {
   test('cost = base × (100 + 20 × completions) / 100: 1st 100%, 5th 180%, 10th 280%', () => {
     const content = game().content;
     for (const id of CITY_PROJECT_IDS) {
@@ -56,7 +56,7 @@ describe('v27 city projects: cost and requirements', () => {
     }
   });
 
-  test('v27 accepts a festival anywhere, one project per queue, and checks each requirement (state = view)', () => {
+  test('v30 accepts a festival anywhere, one project per queue, and checks each requirement (state = view)', () => {
     const { state, content } = game(), city = capital(state);
     expect(ok(queue(state, content, 'festival')).state.cities[city.id].queue[0].item).toEqual({ kind: 'project', defId: 'festival' });
     expect(order(state, { type: 'SetProductionQueue', cityId: city.id, orders: [{ item: { kind: 'project', defId: 'festival' } }, { item: { kind: 'project', defId: 'festival' } }] }, content).ok).toBe(false);
@@ -94,7 +94,7 @@ describe('v27 city projects: cost and requirements', () => {
   });
 });
 
-describe('v27 city projects: effects', () => {
+describe('v30 city projects: effects', () => {
   test('festival: +10 satisfaction and one era-score point per 10 rounds; the count rises the next cost', () => {
     const { state, content } = game();
     const before = state.expansion!.world.players[0].satisfaction, era = state.expansion!.eraHonors!.players[0].score;
@@ -175,7 +175,7 @@ describe('v27 city projects: effects', () => {
   });
 });
 
-describe('v27 city projects: AI', () => {
+describe('v30 city projects: AI', () => {
   test('an idle city with nothing else to build gets a project; the candidate passes the authority', () => {
     const { state, content } = game(), city = capital(state, 1);
     state.activePlayerId = 1;
@@ -204,7 +204,7 @@ describe('v27 city projects: AI', () => {
     expect(withArmy(9)).not.toEqual({ kind: 'project', defId: 'hatchEgg' });
   });
 
-  test('AI v27 games run a few rounds without refused commands, and some idle city queues a project', () => {
+  test('AI v30 games run a few rounds without refused commands, and some idle city queues a project', () => {
     const { state, content } = game();
     state.players[0].controller = 'ai';
     let current = state, projects = 0;

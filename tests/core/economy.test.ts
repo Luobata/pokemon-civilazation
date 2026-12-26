@@ -229,8 +229,8 @@ describe('research, purchase, deficit, atomic commands', () => {
     expect(command(state, { type: 'BuyBall', cityId: 2, ballId: 'pokeBall', quantity: 1 }).ok).toBe(false);
     expect(command(state, { type: 'BuyBall', cityId: 1, ballId: 'pokeBall', quantity: 0 }).ok).toBe(false);
   });
-  test.each([29, undefined] as const)('deficit timing and order on %s; settlers never pay or get disbanded', version => {
-    const state = fixture(version), content: Content = structuredClone(GAME_CONTENT);
+  test('deficit timing and order, settlers never pay or get disbanded', () => {
+    const state = fixture(), content: Content = structuredClone(GAME_CONTENT);
     content.units.charmander.upkeep = 3; content.units.squirtle.upkeep = 2; state.players[0].gold = 0;
     state.units = {
       10: { kind: 'pokemon', speciesId: 'charmander', id: 10, ownerId: 0, location: 'map', hp: 30, enraged: false, wildHome: null, position: indexToHex(10, state.map), xp: 0, actionLeft: 1 },
@@ -239,19 +239,13 @@ describe('research, purchase, deficit, atomic commands', () => {
       13: { kind: 'logistics', role: 'settler', id: 13, ownerId: 0, location: 'map', hp: 30, enraged: false, wildHome: null, position: indexToHex(13, state.map), xp: 0, actionLeft: 1 },
     };
     const events = resolveEconomy(state, content);
-    if (version === undefined) {
-      expect(state.setup.gameplayVersion).toBe(30);
-      expect(events.filter(e => e.type === 'UnitRemoved')).toEqual([]);
-      expect(state.players[0]).toMatchObject({ gold: -7, deficitRounds: 1, bankrupt: true });
-      state.round++;
-      const next = resolveEconomy(state, content);
-      expect(next.filter(e => e.type === 'UnitRemoved').map(e => e.unitId)).toEqual([11]);
-      expect(Object.keys(state.units)).toEqual(['10', '12', '13']);
-      return;
-    }
-    expect(events.filter(e => e.type === 'UnitRemoved').map(e => e.unitId)).toEqual([12, 10, 11]);
-    expect(Object.keys(state.units)).toEqual(['13']); expect(state.players[0].gold).toBe(1);
-    expect(state.players[0].registeredSpeciesIds).toEqual(['charmander']);
+    expect(state.setup.gameplayVersion).toBe(30);
+    expect(events.filter(e => e.type === 'UnitRemoved')).toEqual([]);
+    expect(state.players[0]).toMatchObject({ gold: -7, deficitRounds: 1, bankrupt: true });
+    state.round++;
+    const next = resolveEconomy(state, content);
+    expect(next.filter(e => e.type === 'UnitRemoved').map(e => e.unitId)).toEqual([11]);
+    expect(Object.keys(state.units)).toEqual(['10', '12', '13']);
   });
   test.each<Command['action']>([
     { type: 'FoundCity', unitId: 999 },
@@ -275,16 +269,14 @@ describe('research, purchase, deficit, atomic commands', () => {
     state.units[50].position = position; state.map.tiles[hexToIndex(position, state.map)!] = 'ocean';
     expect(command(state, { type: 'FoundCity', unitId: 50 }).ok).toBe(false);
   });
-  test.each([29, undefined] as const)('observed disband clears historical memory after the applicable grace period on %s', version => {
-    const state = fixture(version); state.cities = {}; state.players[0].gold = 0;
+  test('observed disband clears historical memory after the applicable grace period', () => {
+    const state = fixture(); state.cities = {}; state.players[0].gold = 0;
     state.units[50] = { kind: 'pokemon', speciesId: 'charmander', id: 50, ownerId: 0, location: 'map', hp: 30, enraged: false, wildHome: null, position: { q: 3, r: 4 }, xp: 0, actionLeft: 1 };
     refreshKnowledge(state); expect(state.knowledge[0].lastKnownUnits[50]).toBeDefined();
     let next = round(state);
-    if (version === undefined) {
-      expect(next.units[50]).toBeDefined();
-      expect(next.knowledge[0].lastKnownUnits[50]).toBeDefined();
-      next = round(next);
-    }
+    expect(next.units[50]).toBeDefined();
+    expect(next.knowledge[0].lastKnownUnits[50]).toBeDefined();
+    next = round(next);
     expect(next.units[50]).toBeUndefined(); expect(next.knowledge[0].lastKnownUnits[50]).toBeUndefined();
   });
   test('other players never receive economic details in views or projected events', () => {

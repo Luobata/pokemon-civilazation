@@ -13,12 +13,12 @@ import { observe } from '../../src/core/vision.ts';
 import { playerPolicyEffects, slotCounts } from '../../src/core/policies.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
-const setup = (gameplayVersion: 27, leaderId: LeaderId = 'brock'): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1,
-  eraProgression: 'simple-v1', gameplayVersion, multiplayer: true, players: [
+const setup = (leaderId: LeaderId = 'brock'): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1,
+  eraProgression: 'simple-v1', gameplayVersion: 30 as const, multiplayer: true, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId }, { id: 1, controller: 'human', starterId: 'squirtle', leaderId: 'oak' }] });
 
-function driver(gameplayVersion: 27, leaderId?: LeaderId) {
-  const s = setup(gameplayVersion, leaderId), content = contentFor(s);
+function driver(leaderId?: LeaderId) {
+  const s = setup(leaderId), content = contentFor(s);
   let state = createGame(s, content);
   const commands: Command[] = [];
   const issue = (action: Command['action']) => {
@@ -36,13 +36,13 @@ function driver(gameplayVersion: 27, leaderId?: LeaderId) {
   return { get state(): GameState { return state; }, set state(next: GameState) { state = next; }, content, issue, endRound, adopt, commands };
 }
 
-test('v27 policy ledger starts with no government chosen and a free first choice', () => {
-  const ledger = createGame(setup(27)).expansion!.policies![0];
+test('v30 policy ledger starts with no government chosen and a free first choice', () => {
+  const ledger = createGame(setup()).expansion!.policies![0];
   expect(ledger).toMatchObject({ government: null, governmentFreeSwap: true });
 });
 
 test('governments unlock from charters, add slots and effects, and cost gold to change outside free windows', () => {
-  const game = driver(27);
+  const game = driver();
   expect(game.issue({ type: 'SetGovernment', governmentId: 'gymLeague' })).toMatchObject({ ok: false });
   game.adopt('gymCode');
   const view = observe(game.state, 0, game.content);
@@ -68,7 +68,7 @@ test('governments unlock from charters, add slots and effects, and cost gold to 
 }, 60_000);
 
 test('changing government drops cards that no longer fit and makes the next card change free', () => {
-  const game = driver(27);
+  const game = driver();
   game.adopt('gymCode');
   expect(game.issue({ type: 'SetGovernment', governmentId: 'gymLeague' }).ok).toBe(true);
   expect(game.issue({ type: 'SetPolicies', policyIds: ['gymChallenge', 'harvestFestival'] }).ok).toBe(true);
@@ -85,18 +85,18 @@ test('changing government drops cards that no longer fit and makes the next card
 }, 60_000);
 
 test('the leader’s preferred government gets +50% on each effect', () => {
-  const oak = driver(27, 'oak'), brock = driver(27, 'brock');
+  const oak = driver('oak'), brock = driver('brock');
   for (const game of [oak, brock]) { game.adopt('gymCode'); expect(game.issue({ type: 'SetGovernment', governmentId: 'researchSociety' }).ok).toBe(true); }
   expect(playerPolicyEffects(oak.state, 0).cityResearch).toBe(2);
   expect(playerPolicyEffects(brock.state, 0).cityResearch).toBe(1);
 }, 60_000);
 
 test('v11 saves and command logs replay exactly', () => {
-  const game = driver(27);
+  const game = driver();
   game.adopt('gymCode');
   expect(game.issue({ type: 'SetGovernment', governmentId: 'ranchCommons' }).ok).toBe(true);
   game.endRound();
-  const state = game.state, log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands: game.commands };
+  const state = game.state, log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands: game.commands };
   expect(state.schemaVersion).toBe(22);
   expect(state.rulesVersion).toBe('pace-v27');
   expect(canonicalSerialize(replay(log))).toBe(canonicalSerialize(state));

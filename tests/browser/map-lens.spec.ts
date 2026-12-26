@@ -31,7 +31,7 @@ test('map lenses: the picker sits beside the minimap, a lens tints the map and s
     const other = page.locator(selector).first();
     if (await other.count() && await other.isVisible()) expect(overlaps(box, (await other.boundingBox())!), `lens picker overlaps ${selector}`).toBe(false);
   }
-  // A v27 game has no 灾害 lens.
+  // A v30 game has no 灾害 lens.
   await expect(picker.locator('[data-lens="disaster"]')).toBeHidden();
   await expect(picker.locator('[data-lens=""]')).toHaveAttribute('aria-pressed', 'true');
   const plain = await mapBrightness(page);
@@ -57,12 +57,10 @@ test('map lenses: the picker sits beside the minimap, a lens tints the map and s
   expect(errors).toEqual([]);
 });
 
-test('map lenses: v28 games add the 灾害 lens; the pixel map has no lenses', async ({ page }) => {
-  await page.goto('/?theme=painted&gameplay=28&seed=31&size=24x16');
+test('map lenses: v30 omits the 灾害 lens; the pixel map has no lenses', async ({ page }) => {
+  await page.goto('/?theme=painted&seed=31&size=24x16');
   const picker = page.locator('.lens-picker');
-  await expect(picker.locator('[data-lens="disaster"]')).toBeVisible();
-  await picker.locator('[data-lens="disaster"]').click();
-  await expect(page.locator('.lens-legend')).toContainText('火山喷发');
+  await expect(picker.locator('[data-lens="disaster"]')).toHaveCount(0);
   await page.goto('/?theme=pixel&seed=31&size=24x16');
   await expect(page.locator('#map')).toBeVisible();
   await expect(picker).toBeHidden();

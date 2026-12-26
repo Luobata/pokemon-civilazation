@@ -36,16 +36,16 @@ export function startleCivilian(state: GameState, wild: MapUnit, civilian: MapUn
     { type: 'CivilianFled', playerId: civilian.ownerId, unitId: civilian.id, from, to: { ...to }, wildId: wild.id, wildSpeciesId: wild.speciesId }];
 }
 
-/** Followers a faith needs among `counted` cities (integers in v27; the v26 share before). */
+/** Followers a faith needs among `counted` cities. */
 export function faithWinCount(counted: number, content: Content): number {
   return Math.floor((counted * openingTuning(content).faithWinSharePercent + 99) / 100);
 }
 /** The share the view shows (a fraction) and the exact percent the authority uses. */
-export function faithWinShareView(content: Content): { winShare: number; winSharePercent?: number } {
+export function faithWinShareView(content: Content): { winShare: number; winSharePercent: number } {
   const percent = openingTuning(content).faithWinSharePercent;
   return { winShare: percent / 100, winSharePercent: percent };
 }
 /** The view mirror of `faithWinCount`. */
-export function viewFaithWinCount(faith: { totalCities: number; winShare: number; winSharePercent?: number }): number {
-  return faith.winSharePercent === undefined ? Math.ceil(faith.totalCities * faith.winShare) : Math.floor((faith.totalCities * faith.winSharePercent + 99) / 100);
+export function viewFaithWinCount(faith: { totalCities: number; winShare: number; winSharePercent: number }): number {
+  return Math.floor((faith.totalCities * faith.winSharePercent + 99) / 100);
 }

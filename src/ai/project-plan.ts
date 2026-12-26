@@ -15,7 +15,7 @@ import { rivalThreatenedCityIds } from './rival-plan.ts';
 /** Benefit of the chosen project: below every building / district / unit candidate of the same goal. */
 const BENEFIT = 30;
 
-/** Production candidates (item, benefit) for an idle city; [] before v27. */
+/** Production candidates (item, benefit) for an idle city. */
 export function cityProjectCandidates(view: PlayerView, cityId: number, content: Content): { item: ProductionItem; benefit: number }[] {
   const city = view.economy.cities.find(item => item.id === cityId);
   if (!city || city.queue.length) return [];

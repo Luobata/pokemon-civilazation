@@ -266,7 +266,7 @@ describe('W5 UI hints & feedback', () => {
   test('W4 suggestion 7: handbook victory formula reflects v30 default × 1.08 and v30 Pokédex wording', () => {
     const victory = OVERVIEW_SECTIONS.find(s => s.id === 'victory')!;
     expect(victory.html).toContain('× 1.08');
-    expect(victory.html).toContain('v29 及更早为 × 1.2');
+    expect(victory.html).not.toContain('× 1.2');
     expect(victory.html).toContain('训练或进化');
 
     const world = SYSTEM_SECTIONS.find(s => s.id === 'world')!;

@@ -12,8 +12,8 @@ import { serializeSave } from '../../../src/app/save.ts';
 import type { CommandLog } from '../../../src/app/session.ts';
 import type { Command, GameSetup, GameState } from '../../../src/core/model.ts';
 
-// A real v20 game (the AI plays both seats; nothing is patched, so the save replays exactly).
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+// A real game (the AI plays both seats; nothing is patched, so the save replays exactly).
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'charmander', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'aggressive', leaderId: 'lance' }] });
 export type StrengthFixture = { state: GameState; save: string; seed: number; unitId: number; targetId: number };
 
@@ -27,7 +27,7 @@ function search(seed: number): StrengthFixture | null {
     if (state.activePlayerId === 0) for (const unit of view.units.filter(item => item.ownerId === 0 && item.kind === 'pokemon' && item.actionLeft)) {
       const target = view.units.find(other => other.ownerId !== 0 && other.kind === 'pokemon' && previewAttack(view, unit.id, { kind: 'unit', id: other.id }).ok);
       if (target) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return { state, save: serializeSave(state, log), seed, unitId: unit.id, targetId: target.id };
       }
     }
@@ -46,6 +46,7 @@ function search(seed: number): StrengthFixture | null {
 let cached: StrengthFixture | undefined;
 export function strengthFixture(): StrengthFixture {
   if (cached) return cached;
-  for (let seed = 1; seed <= 40; seed++) { const found = search(seed); if (found) return cached = found; }
+  // Seed 4 places the target clear of the HUD in both desktop layouts.
+  for (let seed = 4; seed <= 40; seed++) { const found = search(seed); if (found) return cached = found; }
   throw new Error('No seed reached an attack for player 0');
 }

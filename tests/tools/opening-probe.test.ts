@@ -3,7 +3,7 @@ import { PRESETS, balanceCases } from '../../tools/balance-run.ts';
 import { probeOpening, summarizeOpenings } from '../../tools/opening-probe.ts';
 
 test('opening probe: one gate opening, deterministic, summarized and paired', () => {
-  const match = balanceCases({ ...PRESETS.gate, gameplay: 27, seeds: [31], dexMode: 'rotation' })[0];
+  const match = balanceCases({ ...PRESETS.gate, gameplay: 30, seeds: [31], dexMode: 'rotation' })[0];
   const game = probeOpening(match, 6);
   expect(probeOpening(match, 6)).toEqual(game);
   expect(game.civs).toHaveLength(4);

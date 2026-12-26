@@ -1,4 +1,3 @@
-import type { GameplayVersion } from '../content/eras.ts';
 import type { Content, UnitIdentity } from '../content/units.ts';
 import { hexDistance } from './hex.ts';
 import type { Hex, MapShape } from './hex.ts';
@@ -7,8 +6,6 @@ import type { Diplomacy, MapUnit } from './model.ts';
 /** Gameplay v2 field tactics: zones of control and flanking. Legacy and v1 games are unchanged. */
 export const FLANK_PER_UNIT = 100;
 export const FLANK_MAX = 300;
-type Source = { gameplayVersion?: GameplayVersion };
-export const usesTactics = (_source?: Source) => { void _source; return true; };
 
 export function exertsZoc(unit: UnitIdentity, content: Content): boolean {
   if (unit.kind !== 'pokemon') return false;
@@ -32,8 +29,8 @@ export function inZoc(position: Hex, sources: readonly Hex[], map: MapShape): bo
   return sources.some(source => hexDistance(source, position, map) === 1);
 }
 /** Permille bonus for a unit attack: other own Pokémon adjacent to the defender. */
-export function flankBonus(source: Source, attacker: MapUnit, defender: MapUnit, units: readonly MapUnit[], map: MapShape): number {
-  if (!usesTactics(source) || attacker.ownerId === null) return 0;
+export function flankBonus(attacker: MapUnit, defender: MapUnit, units: readonly MapUnit[], map: MapShape): number {
+  if (attacker.ownerId === null) return 0;
   const helpers = units.filter(unit => unit.id !== attacker.id && unit.ownerId === attacker.ownerId && unit.kind === 'pokemon'
     && hexDistance(unit.position, defender.position, map) === 1).length;
   return Math.min(FLANK_MAX, helpers * FLANK_PER_UNIT);

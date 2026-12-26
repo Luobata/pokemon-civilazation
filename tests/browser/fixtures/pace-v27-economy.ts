@@ -1,4 +1,4 @@
-// Gameplay v27 economy lane: a save of a real v27 AI game (every seat, seat 0 included, is played by the shipped AI; nothing is
+// Gameplay v27 economy lane: a save of a real AI game (every seat, seat 0 included, is played by the shipped AI; nothing is
 // patched, so the save replays exactly), stopped at the first seat-0 turn where a city has an empty queue and every building it could
 // build is built (so the idle-city quick fill offers a city project).
 import { contentFor } from '../../../src/content/units.ts';
@@ -15,7 +15,7 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import type { Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 import type { BuildingId } from '../../../src/content/economy.ts';
 
-export const PACE_SETUP: GameSetup = { seed: 3, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+export const PACE_SETUP: GameSetup = { seed: 3, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality: 'expansion' as const }))] };
 export type PaceFixture = { state: GameState; save: string; cityId: number };
 
@@ -39,7 +39,7 @@ export function idleCityFixture(): PaceFixture {
     if (state.activePlayerId === 0) {
       const cityId = idleCity(view);
       if (cityId !== undefined) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return cached = { state, save: serializeSave(state, log), cityId };
       }
     }
@@ -53,5 +53,5 @@ export function idleCityFixture(): PaceFixture {
     if (!result.ok) throw new Error(`pace fixture rejected ${command.action.type}: ${result.reason}`);
     state = result.state; commands.push(command);
   }
-  throw new Error('No v27 game reached an idle city');
+  throw new Error('No game reached an idle city');
 }

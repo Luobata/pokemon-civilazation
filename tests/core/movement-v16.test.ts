@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import { GAME_CONTENT } from '../../src/content/units.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { createGame } from '../../src/core/game.ts';
 import { createMapUnit } from '../../src/core/unit.ts';
 import { hexDistance } from '../../src/core/hex.ts';
@@ -10,12 +9,12 @@ import { movementBudget, reachablePaths } from '../../src/core/movement.ts';
 import { gameVersions } from '../../src/core/versions.ts';
 import type { Command, GameSetup, GameState, MapUnit } from '../../src/core/model.ts';
 
-const duel = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const act = (state: GameState, action: Command['action']) => step(state, { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action });
 /** Open grassland: player 0's Ponyta (move 5) at (6,6); a rival Machop (melee: zone of control) at (10,6); at war. */
-function field(version: GameplayVersion): GameState {
-  const state = createGame(duel(version));
+function field(): GameState {
+  const state = createGame(duel());
   state.map.tiles.fill('grassland'); delete state.map.features; state.units = {};
   state.diplomacy[0].status = 'war';
   state.cities[state.players[0].headquartersCityId].position = { q: 1, r: 1 };
@@ -27,9 +26,9 @@ function field(version: GameplayVersion): GameState {
   return state;
 }
 
-test('v27: a unit moves, keeps its remaining points, and can still attack', () => {
-  const state = field(27);
-  expect(gameVersions(state.setup)).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
+test('v30: a unit moves, keeps its remaining points, and can still attack', () => {
+  const state = field();
+  expect(gameVersions()).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
   const moved = act(state, { type: 'Move', unitId: 9000, to: { q: 7, r: 6 } });
   expect(moved.ok).toBe(true);
   if (!moved.ok) return;
@@ -46,7 +45,7 @@ test('v27: a unit moves, keeps its remaining points, and can still attack', () =
 });
 
 test('v16: move next to an enemy and attack in the same turn; entering a zone of control ends movement', () => {
-  const state = field(27);
+  const state = field();
   // (9,6) is adjacent to the machop: a melee zone of control, so the unit stops and cannot act further.
   const into = act(state, { type: 'Move', unitId: 9000, to: { q: 9, r: 6 } });
   expect(into.ok).toBe(true);
@@ -54,7 +53,7 @@ test('v16: move next to an enemy and attack in the same turn; entering a zone of
   expect(hexDistance(into.state.units[9000].position as { q: number; r: number }, { q: 10, r: 6 }, state.map)).toBe(1);
   expect(into.state.units[9000].actionLeft).toBe(0);
   // Without the zone of control (rival is a scout-role caterpie, which exerts none), the unit moves adjacent and attacks.
-  const open = field(27);
+  const open = field();
   open.units[9001] = createMapUnit({ kind: 'pokemon', speciesId: 'caterpie' }, 9001, 1, { q: 10, r: 6 }, GAME_CONTENT, 0, 1);
   refreshKnowledge(open);
   const approach = act(open, { type: 'Move', unitId: 9000, to: { q: 9, r: 6 } });
@@ -68,7 +67,7 @@ test('v16: move next to an enemy and attack in the same turn; entering a zone of
 });
 
 test('v16: spending every point ends the unit’s turn, and points reset next round', () => {
-  const state = field(27);
+  const state = field();
   state.units[9000] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, 9000, 0, { q: 6, r: 10 }, GAME_CONTENT, 0, 1);
   refreshKnowledge(state);
   const budget = movementBudget(observe(state, 0), state.units[9000] as MapUnit, GAME_CONTENT);
@@ -83,7 +82,7 @@ test('v16: spending every point ends the unit’s turn, and points reset next ro
 });
 
 test('the starting settler stands beside the capital, not on it', () => {
-  const state = createGame(duel(27));
+  const state = createGame(duel());
   for (const player of Object.values(state.players)) {
     const city = state.cities[player.headquartersCityId], settler = Object.values(state.units).find(unit => unit.ownerId === player.id && unit.kind === 'logistics')!;
     const distance = hexDistance(city.position, settler.position as { q: number; r: number }, state.map);

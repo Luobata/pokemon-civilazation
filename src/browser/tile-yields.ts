@@ -1,4 +1,3 @@
-import { addSoil, viewSoilYield } from '../core/disasters.ts';
 import { applyFeatureYield, workableFeature } from '../core/terrain.ts';
 import { applyLandmarkYield } from '../core/landmarks.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
@@ -6,7 +5,7 @@ import type { BerryId } from '../content/world-systems.ts';
 import type { Yield } from '../content/economy.ts';
 import { GAME_CONTENT as CONTENT } from '../content/units.ts';
 import { hexToIndex } from '../core/hex.ts';
-import { improvementTileYield, improvementYield, usesImprovementsV23 } from '../core/improvements.ts';
+import { improvementTileYield } from '../core/improvements.ts';
 import type { PlayerView } from '../core/model.ts';
 
 export type TileYieldInfo = { yields: Yield; workable: boolean };
@@ -23,7 +22,7 @@ export function tileYieldReader(view: PlayerView): (index: number) => TileYieldI
   const blocked = new Set<number>([...view.cities, ...view.economy.cities].map(city => hexToIndex(city.position, view.map) ?? -1));
   for (const tile of view.expansion?.districts?.tiles ?? []) blocked.add(tile.tileIndex);
   const improvements = new Map((view.expansion?.improvements?.tiles ?? []).map(tile => [tile.tileIndex,
-    usesImprovementsV23(view) ? improvementTileYield(tile, view.map.tiles[tile.tileIndex], player) : improvementYield(tile.kind, player)]));
+    improvementTileYield(tile, view.map.tiles[tile.tileIndex], player)]));
   const resources = new Map((view.expansion?.world.resources ?? []).map(site => [site.tileIndex, site]));
   return index => {
     const biome = view.map.tiles[index];
@@ -37,7 +36,6 @@ export function tileYieldReader(view: PlayerView): (index: number) => TileYieldI
     else if (resource?.kind === 'stone') yields.production += 1;
     // v24: feature and landmark yields, unworkable peaks / landmarks / polar ice (no change before v24).
     applyFeatureYield(view.map, index, yields); applyLandmarkYield(view.map, index, yields);
-    addSoil(yields, viewSoilYield(view, index)); // v28 §1-C
     return { yields, workable: (weather || (biome !== 'snow' && biome !== 'volcano')) && workableFeature(view.map, index) };
   };
 }

@@ -130,7 +130,7 @@ export type CivilizationState = {
     victory: { playerId: number; season: number; round: number } | null;
   };
   relations: Record<string, CivilizationRelation>;
-  /** W6 (v30+): pending defensive call-to-arms requests (omitted before v30 to preserve legacy serialization). */
+  /** W6 (v30+): pending defensive call-to-arms requests. */
   callToArms?: CallToArmsRequest[];
   victory: CivilizationVictory | null;
 };
@@ -207,10 +207,6 @@ export type CivilizationRelationView = CivilizationRelation & {
 export type CivilizationPlanningPolicy = {
   maximumAllies: number;
   blockedAllianceTargetPlayerIds: readonly number[];
-  /** v28 §1-E: alliance targets to try first (absent before v28). */
-  preferredAllianceTargetPlayerIds?: readonly number[];
-  /** v28 phase 4: named Great People replace legacy one-shot phantoms. */
-  disablePhantoms?: boolean;
 };
 /** v26: a conference NPC team (an original trainer name, Pokémon of two themed types from the regional Pokédex). */
 export type ChampionshipNpc = { entrantId: string; name: string; roster: BattleCombatant[] };
@@ -236,7 +232,7 @@ export type CivilizationView = {
     lineup?: ChampionshipNpc[];
   };
   relations: CivilizationRelationView[];
-  /** W6 (v30+): pending call-to-arms requests addressed to this viewer (omitted before v30). */
+  /** W6 (v30+): pending call-to-arms requests addressed to this viewer. */
   callToArms?: CallToArmsRequest[];
   planning: CivilizationPlanningState;
 };
@@ -368,17 +364,15 @@ export function baseRelation(state: CivilizationHost, a: number, b: number) {
   return state.diplomacy.find(pair => pair.a === Math.min(a, b) && pair.b === Math.max(a, b));
 }
 export function atPeaceWithAll(state: CivilizationHost, playerId: number): boolean {
-  const ignoreEliminated = (state.setup.gameplayVersion ?? 0) >= 29;
   return state.diplomacy
     .filter(pair => (pair.a === playerId || pair.b === playerId)
-      && (!ignoreEliminated || !state.players[pair.a === playerId ? pair.b : pair.a]?.eliminated))
+      && (!state.players[pair.a === playerId ? pair.b : pair.a]?.eliminated))
     .every(pair => pair.status === 'peace');
 }
-export function viewAtPeaceWithAll(view: Pick<PlayerView, 'playerId' | 'gameplayVersion' | 'diplomacy' | 'civilizations'>): boolean {
-  const ignoreEliminated = (view.gameplayVersion ?? 0) >= 29;
+export function viewAtPeaceWithAll(view: Pick<PlayerView, 'playerId' | 'diplomacy' | 'civilizations'>): boolean {
   return view.diplomacy
     .filter(pair => (pair.a === view.playerId || pair.b === view.playerId)
-      && (!ignoreEliminated || !view.civilizations.find(civ => civ.id === (pair.a === view.playerId ? pair.b : pair.a))?.eliminated))
+      && (!view.civilizations.find(civ => civ.id === (pair.a === view.playerId ? pair.b : pair.a))?.eliminated))
     .every(pair => pair.status === 'peace');
 }
 export function tabletClaimed(state: CivilizationState, tabletId: string): boolean {

@@ -3,7 +3,7 @@
 // Buttons keep the ids of the old drawer buttons and dispatch exactly the same callbacks.
 import { candyGold } from '../core/unit-classes.ts';
 import { evolutionGold } from '../core/leader-systems.ts';
-import { usesBuilders, usesImprovementsV23, improvementOptions, improvementYield, lockedImprovementHints } from '../core/improvements.ts';
+import { improvementOptions, improvementYield, lockedImprovementHints } from '../core/improvements.ts';
 import { pillageRewardLabel, viewPillage, viewRepairs } from '../core/pillage.ts';
 import type { TechId } from '../content/economy.ts';
 import { IMPROVEMENT_WORK, IMPROVEMENTS } from '../content/improvements.ts';
@@ -18,9 +18,7 @@ import type { StoneId } from '../content/world-systems.ts';
 import { hexDistance, hexToIndex } from '../core/hex.ts';
 import { viewSiteBlocksCity } from '../core/economy-commands.ts';
 import { stoneAlternativeEvaluations } from './evolution-panel.ts';
-import type { Command, MapUnit, PlayerView, UnitStance } from '../core/model.ts';
-import { fortifyPercent } from '../core/stances.ts';
-import { usesV28 } from '../core/v28.ts';
+import type { Command, MapUnit, PlayerView } from '../core/model.ts';
 import { actionTargets } from './action-targets.ts';
 import { viewGymBlocksCity } from '../core/gym-circuit.ts';
 import type { ActionMode } from './unit-panel.ts';
@@ -40,7 +38,7 @@ type Pokemon = Extract<MapUnit, { kind: 'pokemon' }>;
 export function evolutionState(view: PlayerView, unit: Pokemon, content: Content) {
   const species = content.species[unit.speciesId], player = view.economy.player;
   // v19 Rare Candy: a stage-1 Pokémon short of XP may evolve for extra gold from the Gold/Silver era.
-  const candyPrice = (option: { gold: number }) => candyGold(view, player, view.eraProgression, species.stage, evolutionGold(player, option.gold));
+  const candyPrice = (option: { gold: number }) => candyGold(player, view.eraProgression, species.stage, evolutionGold(player, option.gold));
   const meets = (option: { xp: number; gold: number; requiresTraining: boolean }) => (unit.xp >= option.xp ? player.gold >= option.gold
     : candyPrice(option) !== null && player.gold >= candyPrice(option)!) && (!option.requiresTraining || player.research.unlockedIds.includes('training'));
   // v14 roster: evolution branches with generation / day-night / biome conditions; stone paths stay in the world panel.
@@ -211,7 +209,7 @@ function barActions(view: PlayerView, unit: MapUnit, mode: ActionMode, lock: str
     });
   }
   const builder = unit.kind === 'logistics' && unit.role === 'builder';
-  const worker = Boolean(view.expansion?.improvements) && (builder || (unit.kind === 'pokemon' && !usesBuilders(view)));
+  const worker = Boolean(view.expansion?.improvements) && builder;
   const yields = (kind: ImprovementId) => Object.entries(improvementYield(kind, player)).filter(([, amount]) => amount > 0)
     .map(([key, amount]) => `${({ food: '食物', production: '生产', gold: '金币', research: '科研' } as const)[key as 'food']} +${amount}`).join(' ');
   const here = hexToIndex(unit.position, view.map);
@@ -227,15 +225,15 @@ function barActions(view: PlayerView, unit: MapUnit, mode: ActionMode, lock: str
     });
   }
   // v23: pillage (Pokémon on an enemy improvement at war) and repair (builders on damaged own improvements).
-  if (usesImprovementsV23(view) && unit.kind === 'pokemon') {
+  if (unit.kind === 'pokemon') {
     const pillage = viewPillage(view, unit.id);
     actions.push({
       id: 'pillage-unit', action: 'pillage', icon: 'pillage', label: '掠夺', hotkey: 'P', key: UNIT_BAR_HOTKEYS.pillage, tone: 'attack',
       title: '掠夺改良', reason: blocked(pillage ? null : '站在交战中敌方领地内、完好的改良上才能掠夺。'),
-      detail: pillage ? pillage.kind === 'road' ? `掠夺道路：${pillageRewardLabel(pillage.reward)}；这段道路被拆除。` : `掠夺${IMPROVEMENTS[pillage.kind].name}：${pillageRewardLabel(pillage.reward)}；改良损坏，直到对方工匠修复。` : '掠夺花掉这只宝可梦本回合的行动。',
+      detail: pillage ? `掠夺${IMPROVEMENTS[pillage.kind].name}：${pillageRewardLabel(pillage.reward)}；改良损坏，直到对方工匠修复。` : '掠夺花掉这只宝可梦本回合的行动。',
     });
   }
-  if (usesImprovementsV23(view) && builder) {
+  if (builder) {
     const repairs = viewRepairs(view, unit.id, content);
     actions.push({
       id: 'repair-unit', action: 'repair', icon: 'repair', label: '修复', hotkey: 'X', key: UNIT_BAR_HOTKEYS.repair, data: repairs.length ? String(repairs[0]) : '',
@@ -262,27 +260,7 @@ function barActions(view: PlayerView, unit: MapUnit, mode: ActionMode, lock: str
       detail: `${duel.goTo === null ? '单打接力：带与在场劲敌同样多的宝可梦，选切磋（一半奖励，劲敌不走）或真剑（全额奖励，输了付奖金）。\n' : ''}${duel.detail}`,
     });
   }
-  // v28 §1-A: standing orders. The active one shows pressed; pressing it again wakes the unit.
-  if (usesV28(view)) {
-    const fortify = fortifyPercent(unit);
-    const stances = [
-      { stance: 'fortify', kit: 'shield', label: '驻守', hotkey: 'H', key: UNIT_BAR_HOTKEYS.fortify,
-        reason: unit.stance === 'fortify' ? lock : blocked(unit.kind === 'pokemon' ? null : '只有宝可梦可以驻守。'),
-        detail: unit.stance === 'fortify' ? `驻守中：被攻击时防御 +${fortify}%${fortify < 30 ? `（下回合起 +${fortify ? 30 : 15}%）` : ''}。按一下取消。`
-          : '原地驻守，结束本回合。下回合起被攻击时防御 +15%，第 2 回合起 +30%；移动、攻击或下其他命令后取消。不再排进待命单位。' },
-      { stance: 'alert', kit: 'alarm', label: '警戒', hotkey: 'V', key: UNIT_BAR_HOTKEYS.alert, reason: lock,
-        detail: unit.stance === 'alert' ? '警戒中：视野里出现交战方单位或暴走宝可梦时自动醒来。按一下取消。' : '原地警戒：不再排进待命单位，直到视野里出现交战方单位或暴走宝可梦。' },
-      { stance: 'sleep', kit: 'moon', label: '休眠', hotkey: 'Z', key: UNIT_BAR_HOTKEYS.sleep, reason: lock,
-        detail: unit.stance === 'sleep' ? '休眠中：不会自己醒来。按一下唤醒。' : '休眠：不再排进待命单位，直到你手动唤醒（选中它按「唤醒」或下任何命令）。' },
-    ] as const;
-    const names = { fortify: '驻守', alert: '警戒', sleep: '休眠' } as const;
-    for (const item of stances) {
-      const active = unit.stance === item.stance;
-      actions.push({ id: `stance-${item.stance}`, action: 'stance', kit: item.kit, label: active ? '唤醒' : item.label, hotkey: item.hotkey, key: item.key,
-        title: active ? `取消${names[item.stance]}（唤醒）` : item.label, reason: item.reason, selected: active, data: active ? 'none' : item.stance, detail: item.detail });
-    }
-  }
-  const others = view.units.some(other => other.ownerId === view.playerId && other.actionLeft && !other.stance && other.id !== unit.id);
+  const others = view.units.some(other => other.ownerId === view.playerId && other.actionLeft && other.id !== unit.id);
   actions.push({
     id: 'skip-unit', action: 'skip', icon: 'skip', label: '跳过', hotkey: '空格', key: UNIT_BAR_HOTKEYS.skip,
     title: '跳过 · 下一个单位', reason: others ? null : '没有其他待命单位。', detail: '本单位保持待命，选中下一个待命单位。',
@@ -352,7 +330,6 @@ function run(button: HTMLButtonElement) {
     case 'goto': callbacks.goTo?.(); return;
     case 'cancel-goto': callbacks.cancelGoTo?.(); return;
     case 'skip': callbacks.skip(); return;
-    case 'stance': if (current.unitId !== null && button.dataset.species) callbacks.order?.({ type: 'SetStance', unitId: current.unitId, stance: button.dataset.species as UnitStance | 'none' }); return;
   }
 }
 

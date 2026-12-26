@@ -12,7 +12,7 @@ import { unitDefinition, contentForView } from '../../src/content/units.ts';
 import type { AnimationFrame, Track } from '../../src/browser/render/animation.ts';
 
 // docs/design/fullscreen-map.md: the pure parts of the desktop map's readability and memory work, on a real game's PlayerView.
-const setup: GameSetup = { seed: 3, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setup: GameSetup = { seed: 3, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'lance' }] };
 const sample = (track: Track, elapsed: number) => {
   const frame: AnimationFrame = { poses: [], effects: [] };

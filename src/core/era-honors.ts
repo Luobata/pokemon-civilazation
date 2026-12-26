@@ -9,7 +9,7 @@ import type { PolicyEffects } from '../content/policies.ts';
 import type { SpeciesId } from '../content/species.ts';
 import type { EventPayload, GameState } from './model.ts';
 import { evolutionGoalMilestones } from './evolution-goals.ts';
-import { blankDedication, dedicationDeeds, dedicationPicks, goldenDedicationEffects, isHeroic, promisePoints, usesDedications } from './dedications.ts';
+import { blankDedication, dedicationDeeds, dedicationPicks, goldenDedicationEffects, isHeroic, promisePoints } from './dedications.ts';
 import type { DedicationLedger } from './dedications.ts';
 import type { DedicationId } from '../content/dedications.ts';
 
@@ -33,9 +33,8 @@ export const usesEraHonors = (state: Pick<GameState, 'setup' | 'expansion'>) =>
 
 export function initializeEraHonors(state: GameState): void {
   if (!usesEraHonors(state)) return;
-  const dedications = usesDedications(state);
   state.expansion!.eraHonors = { players: Object.fromEntries(state.turnOrder.map(id => [id,
-    { eraIndex: 0, eraStartRound: state.round, score: 0, age: 'normal' as EraAge, byMilestone: {}, history: [], ...(dedications ? { dedication: blankDedication() } : {}) }])) };
+    { eraIndex: 0, eraStartRound: state.round, score: 0, age: 'normal' as EraAge, byMilestone: {}, history: [], ...({ dedication: blankDedication() }) }])) };
 }
 
 /** Age chosen from an era's average points per round (integer permille math). */
@@ -44,8 +43,6 @@ export function ageFor(score: number, rounds: number, lines: AgeLines = ERA_HONO
   const rate = Math.floor(score * 1000 / rounds);
   return rate >= lines.goldenRatePermille ? 'golden' : rate < lines.darkRatePermille ? 'dark' : 'normal';
 }
-/** v22 games (dedications) use their own golden / dark lines; older rules keep the v12 lines. */
-export const ageLines = (state: Pick<GameState, 'setup' | 'expansion'>): AgeLines => usesDedications(state) ? ERA_HONOR_RULES_V22 : ERA_HONOR_RULES;
 
 const documentedCount = (state: GameState, playerId: number) => Object.values(state.expansion?.world.players[playerId]?.pokedex ?? {} as Record<SpeciesId, { observed: boolean; battled: boolean; captured: boolean }>)
   .filter(record => record.observed && (record.battled || record.captured)).length;
@@ -75,7 +72,7 @@ function milestones(before: GameState, after: GameState, events: readonly EventP
       case 'RivalDefeated': for (let visit = 0; visit < event.encounter + (event.proof ? 1 : 0); visit++) found.push([event.playerId, 'rivalDefeated']); break;
       // v26 P3: the rival's proof (+1, above) and the rival beaten at the conference (+2).
       case 'RivalConferenceBeaten': for (let point = 0; point < event.eraScore; point++) found.push([event.playerId, 'rivalDefeated']); break;
-      // v27 ③: a festival's era point (the event does not exist before v27).
+      // v27 ③: a festival's era point.
       case 'CityProjectCompleted': if (event.effects.eraScore) found.push([event.playerId, 'festival']); break;
       // v27 ⑥: the league nemesis beaten at the conference (+1, once per season).
       case 'LeagueNemesisBeaten': for (let point = 0; point < event.eraScore; point++) found.push([event.playerId, 'rivalDefeated']); break;
@@ -119,7 +116,7 @@ export function recordEraHonors(before: GameState, after: GameState, events: rea
     const index = eraState(player, after.setup.eraProgression)?.index ?? 0;
     if (index === record.eraIndex) continue;
     const rounds = after.round - record.eraStartRound;
-    const age = ageFor(record.score, rounds, ageLines(after));
+    const age = ageFor(record.score, rounds, ERA_HONOR_RULES_V22);
     if (record.dedication) {
       // v22: the finished era remembers its cards; the new one asks for 1 card (3 in a heroic age).
       const heroic = isHeroic(record.age, age), picks = dedicationPicks(age, heroic);
@@ -168,7 +165,7 @@ export const eraHonorRecord = (state: Pick<GameState, 'expansion'>, playerId: nu
 export function observeEraHonors(state: GameState, playerId: number): EraHonorView | undefined {
   const record = state.expansion?.eraHonors?.players[playerId];
   if (!record) return undefined;
-  const lines = ageLines(state);
+  const lines = ERA_HONOR_RULES_V22;
   return { ...clonePlain(record), goldenRatePermille: lines.goldenRatePermille,
     darkRatePermille: lines.darkRatePermille, minimumRounds: ERA_HONOR_RULES.minimumRounds };
 }

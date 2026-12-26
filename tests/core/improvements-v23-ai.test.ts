@@ -14,10 +14,10 @@ import { gameVersions } from '../../src/core/versions.ts';
 import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
-const setup: GameSetup = { seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setup: GameSetup = { seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [0, 1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality: 'aggressive' as const })) };
 
-test('a real v23 AI game: builders take escorts, develop resources, pillage and repair without rejected commands, and replay exactly', () => {
+test('a real AI game: builders take escorts, develop resources, pillage and repair without rejected commands, and replay exactly', () => {
   const content = contentFor(setup);
   let state: GameState = createGame(setup, content);
   const commands: Command[] = [], memory: RejectedCitySite[] = [], rejected: string[] = [];
@@ -47,6 +47,6 @@ test('a real v23 AI game: builders take escorts, develop resources, pillage and 
   expect(seen.escorted).toBeGreaterThan(0);
   expect(seen.resource).toBeGreaterThan(0);
   // Harvest never happens inside the harvester's own territory (checked by the authority; the AI is never refused).
-  const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+  const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
   expect(canonicalSerialize(replay(log))).toBe(canonicalSerialize(state));
 }, 240_000);

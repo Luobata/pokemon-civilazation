@@ -23,13 +23,13 @@ export function legendFavorCost(state: GameState, playerId: number, item: Produc
   if (item.kind !== 'legend') return cost;
   return favored(cost, ownedLegends(state, playerId), content);
 }
-/** View mirror: the viewer's cost for `legendId` (the stock cost before v27). */
+/** View mirror: the viewer's cost for `legendId`. */
 export function viewLegendCost(view: PlayerView, legendId: LegendWonderId, content: Content): number {
   return favored(legendCost(legendId), viewOwnedLegends(view), content);
 }
-/** The viewer's next-legend cost percent (100 before v27): the wonder tab's multiplier chip. */
+/** The viewer's next-legend cost percent: the wonder tab's multiplier chip. */
 export const viewLegendFavorPercent = (view: PlayerView, content: Content): number => legendFavorCostPercent(content, viewOwnedLegends(view));
-/** A lost race: the city's legend trail grows by `legendTrailPercent`% of the lost progress (nothing before v27). Returns the amount. */
+/** A lost race: the city's legend trail grows by `legendTrailPercent`% of the lost progress. Returns the amount. */
 export function recordLegendTrail(state: GameState, cityId: number, progress: number, content: Content): number {
   const amount = Math.floor(progress * economyTuning(content).legendTrailPercent / 100);
   addLegendTrail(state, cityId, amount);

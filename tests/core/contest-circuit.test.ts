@@ -1,4 +1,4 @@
-// Gameplay v27 ⑦ (docs/design/pace-v27.md §8): the contest circuit — entry from any own city (halls still add points), placing prizes
+// Gameplay v30 ⑦ (docs/design/pace-v27.md §8): the contest circuit — entry from any own city (halls still add points), placing prizes
 // (1st: a TM of the category's first type, free and without a badge, + 1 era score; 2nd / 3rd gold; others XP), the AI's entrant, v26 neutrality.
 import { describe, expect, test } from 'vitest';
 import { contentFor } from '../../src/content/units.ts';
@@ -18,8 +18,8 @@ import { goldSinkQuote } from '../../src/core/gold-sinks.ts';
 import { planNext } from '../../src/ai/plan.ts';
 import { depthWorldCards } from '../../src/browser/late-game-ui.ts';
 
-const setup = (gameplayVersion: 27, players = 2): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
-  eraProgression: 'simple-v1' as const, gameplayVersion, players: [
+const setup = (players = 2): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
+  eraProgression: 'simple-v1' as const, gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const }, ...Array.from({ length: players - 1 }, (_, index) => ({ id: index + 1, controller: 'ai' as const })),
   ] });
 const order = (state: GameState, action: Command['action'], content: Content, actorId = 0) => step(state, { actorId, expectedSeq: state.commandSeq, action }, content);
@@ -35,13 +35,13 @@ function besideCity(state: GameState, playerId: number, content: Content, specie
   return id;
 }
 
-describe('v27 contest circuit', () => {
+describe('v30 contest circuit', () => {
   test('the prize TM is the category\'s first type; entry cities are every own city', () => {
     for (const category of CONTEST_CATEGORIES) expect(CIRCUIT_PRIZE_TYPES[category]).toBe(CONTEST_CATEGORY_INFO[category].types[0]);
-    expect(contestEntryCityIds([5], [9, 3, 5], contentFor(setup(27)))).toEqual([3, 5, 9]);
+    expect(contestEntryCityIds([5], [9, 3, 5], contentFor(setup()))).toEqual([3, 5, 9]);
   });
   test('EnterContest without a contest hall is accepted from beside any own city (view mirror agrees)', () => {
-    const state = createGame(setup(27)), content = contentFor(state.setup);
+    const state = createGame(setup()), content = contentFor(state.setup);
     const unitId = besideCity(state, 0, content);
     state.round = 42;
     const view = observe(state, 0, content);
@@ -54,7 +54,7 @@ describe('v27 contest circuit', () => {
     expect(card.action?.available).toBe(true);
   });
   test('placing prizes: TM + era score to the winner, gold to 2nd and 3rd, XP to the others; the TM is free and needs no badge', () => {
-    const state = createGame(setup(27, 4)), content = contentFor(state.setup);
+    const state = createGame(setup(4)), content = contentFor(state.setup);
     state.round = 42;
     const entrants = [0, 1, 2, 3].map(id => besideCity(state, id, content));
     let next = state;
@@ -94,13 +94,13 @@ describe('v27 contest circuit', () => {
     expect(taught.state.expansion!.goldSinks!.moves[pupil.id]).toBe(tm);
   });
   test('v26: no prizes, no prize TM field', () => {
-    const state = createGame(setup(27)), content = contentFor(state.setup);
+    const state = createGame(setup()), content = contentFor(state.setup);
     expect(state.expansion!.goldSinks!.prizeTms).toBeUndefined();
     expect(observe(state, 0, content).expansion!.goldSinks!.prizeTms).toBeUndefined();
   });
   test('AI: once the category is announced every personality enters from a city without a hall', () => {
     for (const personality of ['expansion', 'aggressive', 'conservative'] as const) {
-      const base = setup(27);
+      const base = setup();
       const state = createGame({ ...base, players: [base.players[0], { id: 1, controller: 'ai', personality }] }), content = contentFor(state.setup);
       besideCity(state, 1, content);
       state.round = 42; state.activePlayerId = 1;

@@ -1,4 +1,4 @@
-// Gameplay v27 opening lane (docs/design/pace-v27.md §2, §3): saves of real v27 AI games (every seat, seat 0 included, is played by the
+// Gameplay v27 opening lane (docs/design/pace-v27.md §2, §3): saves of real AI games (every seat, seat 0 included, is played by the
 // shipped AI; nothing is patched, so the saves replay exactly). Each fixture stops at a seat-0 decision that shows the moment.
 import { contentFor } from '../../../src/content/units.ts';
 import { RULE_QUERIES } from '../../../src/ai/query.ts';
@@ -19,7 +19,7 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import type { AiPersonality, Command, GameEvent, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
 type Options = { seed: number; personality: AiPersonality };
-const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality }))] });
 export type PaceFixture = { state: GameState; save: string; unitId: number; targetId: number; target: Hex };
 type Moment = (view: PlayerView, state: GameState) => { unitId: number; targetId: number; target: Hex } | undefined;
@@ -45,7 +45,7 @@ function play(options: Options, moment: Moment, until: number, confirm?: (state:
     if (state.activePlayerId === 0) {
       const found = moment(observe(state, 0, content), state);
       if (found && (!confirm || confirm(state, memory))) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return { state, save: serializeSave(state, log), ...found };
       }
     }

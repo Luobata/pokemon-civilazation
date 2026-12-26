@@ -4,13 +4,13 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { PlayerView } from '../../src/core/model.ts';
 import { traceStrikes } from '../../src/core/team-battle.ts';
-import { openScreen, closeScreen, startNewGame } from './ui.ts';
+import { openScreen, closeScreen, startNewGame, handleTurnDialogs } from './ui.ts';
 import { builderFixture, leagueFixture, stoneFixture } from './fixtures/playtest-ab.ts';
 
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 const view = (page: Page): Promise<PlayerView> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).session.getView(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'playtest.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 120_000 });
   await page.locator('#animate').uncheck();
@@ -40,7 +40,7 @@ async function newGame(page: Page, roundLimit: '100' | '200') {
 test('B4 + B6: the conference card names the titles the victory needs; the starter reads as 拥有, not 捕捉', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
-  await page.goto('/?seed=7&gameplay=24');
+  await page.goto('/?seed=7');
   for (const [limit, titles] of [['200', 3], ['100', 2]] as const) {
     await newGame(page, limit);
     await openScreen(page, 'world');
@@ -66,7 +66,7 @@ test('B4 + B6: the conference card names the titles the victory needs; the start
 });
 
 test('B5: the ≈rounds of a technology count the research reserve', async ({ page }) => {
-  await page.goto('/?seed=7&gameplay=24');
+  await page.goto('/?seed=7');
   await page.locator('#animate').uncheck();
   // No topic chosen: three rounds of science go into the reserve.
   for (let turn = 0; turn < 3; turn++) { const round = (await view(page)).round; await endTurn(page); await expect.poll(async () => (await view(page)).round).toBe(round + 1); }
@@ -120,6 +120,7 @@ test('B1: countdowns 5 rounds and 1 round before the league, then a toast, a 动
   test.setTimeout(1_200_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
+  await handleTurnDialogs(page);
   const fixture = leagueFixture();
   const next = fixture.state.expansion!.civilization!.championship.nextRound;
   await importSave(page, fixture.save);

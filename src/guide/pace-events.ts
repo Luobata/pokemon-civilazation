@@ -12,8 +12,8 @@ const prizes = `<table><thead><tr><th>类别</th><th>冠军学习器</th></tr></
   `<tr><td>${CONTEST_CATEGORY_INFO[id].name}</td><td>${TYPE_NAMES[CIRCUIT_PRIZE_TYPES[id]]}属性</td></tr>`).join('')}</tbody></table>`;
 
 export const PACE_EVENT_SECTIONS: readonly GuideSection[] = [
-  { id: 'max-raids', group: '文明发展', title: '极巨团体战：护盾、两阶段、巢穴极巨化、捕捉机会', badge: 'v27 新增', html: `
-    <p>v27 的极巨巢穴不再是普通围攻（地点、预告、首领 HP ${L.raidBaseHp} + ${L.raidHpPerCiv} × 存活文明数、停留 ${L.raidRounds} 轮照旧）。地图上的首领站在红粉色的极巨光晕里、放大 1.5 倍，头顶一排护盾格，HP 条在第二阶段变紫。</p>
+  { id: 'max-raids', group: '文明发展', title: '极巨团体战：护盾、两阶段、巢穴极巨化、捕捉机会', html: `
+    <p>极巨巢穴不再是普通围攻（地点、预告、首领 HP ${L.raidBaseHp} + ${L.raidHpPerCiv} × 存活文明数、停留 ${L.raidRounds} 轮照旧）。地图上的首领站在红粉色的极巨光晕里、放大 1.5 倍，头顶一排护盾格，HP 条在第二阶段变紫。</p>
     <ul>
       <li><strong>极巨护盾</strong>：首领出现时带 ${E.shieldBase} + ⌈存活文明数 / 2⌉ 格护盾（4 个文明时 ${E.shieldBase + 2} 格）。护盾在时，打到首领的伤害只算 <strong>${E.shieldDamagePermille / 10}%</strong>；每次命中打掉 1 格，<strong>效果拔群</strong>或<strong>破盾手</strong>的命中打掉 ${E.breakerShields} 格。</li>
       <li><strong>两阶段</strong>：HP 降到 ${E.phaseTwoPercent}% 时首领进入第二阶段：护盾回到 ${E.shieldPhaseTwo} 格，轮末的「极巨波」打 <strong>${E.phaseTwoRange} 格内</strong>所有单位（第一阶段只打相邻）。别把整支队伍挤在旁边。</li>
@@ -25,8 +25,8 @@ export const PACE_EVENT_SECTIONS: readonly GuideSection[] = [
     <p><strong>奖励预览</strong>：世界页的团体战卡按当前账本实时算你的份额、捕捉率和金币（例如“你 22% → 捕捉率 52%”）；攻击预览也已经算上护盾（伤害 ×${E.shieldDamagePermille / 10}%、会打掉几格）。预览只用你看得见的东西，不预知随机数。</p>
     <p><strong>公开巢穴</strong>：巢穴一预告（提前 5 轮），地点就像世界事件一样对所有文明公开——没探索过那里也能看到位置、护盾和阶段、设路标赶过去，几家可以一起打；那一格的地形和首领本身仍要走到视野里才看得见。捕捉机会按文明编号从小到大，各从对局的随机数里抽一次。</p>
     ${tip('先派破盾手（近战、快速）把护盾打掉，再让远程、飞行的输出动手；极巨化留给护盾打完时离首领最近的输出。第二家、第三家只要打到 10% 就有 40% 以上的捕捉机会，值得去。', 'AI：组队时先挑 1 只破盾手，再挑输出，有侦察就带 1 只支援；城里最后一只守军不去；只在预计贡献 ≥ 10% 时出队；己方城市 3 格内有交战敌人时不出队，但已经在首领旁边的宝可梦照样出手。')}` },
-  { id: 'contest-circuit', group: '文明发展', title: '巡回华丽大赛：任意城市报名、名次奖品', badge: 'v27 新增', html: `
-    <p>v27 的华丽大赛季（届次、类别、得分公式、轮末评审照旧）改成<strong>巡回</strong>：</p>
+  { id: 'contest-circuit', group: '文明发展', title: '巡回华丽大赛：任意城市报名、名次奖品', html: `
+    <p>华丽大赛季采用<strong>巡回</strong>：</p>
     <ul>
       <li><strong>不需要大赛馆</strong>：任意一只站在<strong>任意己方城市里或旁边</strong>的宝可梦都能报名（每届每文明 1 只，花掉它的行动），也不需要「华丽大赛」科技。大赛馆仍然加分（每座 +${L.seasonHallPoints}，最多 ${L.seasonHallCap} 座）。</li>
       <li><strong>名次奖品</strong>（人气照旧）：第 1 名得一张本届类别的<strong>招式学习器</strong>（类别的第一个属性，免费，<strong>不需要徽章</strong>）和时代分 +1；第 2 名 ${E.circuitGold[0]} 金；第 3 名 ${E.circuitGold[1]} 金；其余参赛宝可梦经验 +${E.circuitEntrantXp}（“表演经验”）。</li>

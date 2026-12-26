@@ -1,6 +1,5 @@
 // Rampaging Pokémon nests: placement, clearing, spawning, and round-end rampaging strikes.
 import { isRegionalSpecies, nestPriorityFor } from '../content/roster.ts';
-import { isV30 } from '../content/eras.ts';
 import type { SpeciesId } from '../content/species.ts';
 import type { Content } from '../content/units.ts';
 import { resolveAttack } from './combat.ts';
@@ -17,8 +16,6 @@ import { createMapUnit } from './unit.ts';
 import { visibleTiles } from './vision-query.ts';
 import { WORLD, actorUnit, occupiedIndexes, requireWorld, specialPlacementCandidates, takePlacement } from './world-model.ts';
 import type { NestSite, PokemonMapUnit, WorldAction, WorldEvent, WorldState } from './world-model.ts';
-import { initNestGrowth, nestClearReward, nestMaxActive, nestSpawnHpPercent, nestTier, resolveNestGrowthRound } from './nest-growth.ts';
-import { usesV28 } from './v28.ts';
 
 function representativeNestSpecies(state: GameState, tileIndex: number, content: Content): SpeciesId {
   const biome = state.map.tiles[tileIndex];
@@ -48,7 +45,6 @@ export function initializeNests(state: GameState, world: WorldState, used: Set<n
       hp: definitions.nests.hp, maxHp: definitions.nests.hp, nextSpawnRound: state.round + definitions.nests.spawnIntervalRounds,
       activeUnitIds: [],
     };
-    initNestGrowth(state, nest);
     world.nests[id] = nest;
   }
 }
@@ -84,14 +80,13 @@ export function applyClearNest(state: GameState, actorId: number, action: Extrac
     hpBefore, hpAfter: nest.hp, counterDamage,
   }];
   if (nest.hp === 0) {
-    const reward = nestClearReward(state, nest);
-    state.players[actorId].gold += reward.gold;
-    playerState.satisfaction = Math.min(definitions.satisfaction.maximum, playerState.satisfaction + reward.satisfaction);
-    if (reward.xp > 0) unit.xp += reward.xp;
+    const reward = definitions.nests;
+    state.players[actorId].gold += reward.clearGoldReward;
+    playerState.satisfaction = Math.min(definitions.satisfaction.maximum, playerState.satisfaction + reward.clearSatisfactionReward);
     events.push({
       type: 'WorldNestCleared', playerId: actorId, nestId: nest.id, position: { ...nest.position },
-      goldReward: reward.gold, satisfactionReward: reward.satisfaction,
-      ...(usesV28(state) ? { xpReward: reward.xp, tier: nestTier(nest) } : {}),
+      goldReward: reward.clearGoldReward, satisfactionReward: reward.clearSatisfactionReward,
+
     });
     delete world.nests[nest.id];
   }
@@ -120,10 +115,9 @@ function freeSpawnTile(state: GameState, nest: NestSite, identity: { kind: 'poke
 }
 
 function rampageTargets(state: GameState, attacker: MapUnit, content: Content): Array<{ id: number; position: Hex; kind: 'unit' | 'city'; priority: number }> {
-  const skipEscorted = isV30(state);
   return [
     ...Object.values(state.units).filter(isMapUnit)
-      .filter(unit => unit.ownerId !== null && (!skipEscorted || !stateProtectedCivilian(state, unit, content)))
+      .filter(unit => unit.ownerId !== null && (!stateProtectedCivilian(state, unit, content)))
       .map(unit => ({
         id: unit.id, position: unit.position, kind: 'unit' as const, priority: 0,
       })),
@@ -139,16 +133,15 @@ export function resolveNestRound(state: GameState, world: WorldState, content: C
   const definitions = WORLD();
   const events: EventPayload[] = [];
   cleanupRampagers(world, state);
-  events.push(...resolveNestGrowthRound(state, world, content));
 
   for (const nest of Object.values(world.nests).sort((a, b) => a.id - b.id)) {
-    if (state.round < nest.nextSpawnRound || nest.activeUnitIds.length >= nestMaxActive(state, nest)) continue;
+    if (state.round < nest.nextSpawnRound || nest.activeUnitIds.length >= definitions.nests.maxActivePerNest) continue;
     const identity = { kind: 'pokemon' as const, speciesId: nest.speciesId };
     const position = freeSpawnTile(state, nest, identity, content);
     if (!position) continue;
     const id = state.nextEntityId++;
     const unit = createMapUnit(identity, id, null, position, content);
-    unit.hp = Math.max(1, Math.floor(unit.hp * nestSpawnHpPercent(state, nest) / 100));
+    unit.hp = Math.max(1, Math.floor(unit.hp * definitions.nests.spawnHpPercent / 100));
     unit.actionLeft = 0;
     state.units[id] = unit;
     nest.activeUnitIds.push(id);
@@ -157,7 +150,6 @@ export function resolveNestRound(state: GameState, world: WorldState, content: C
     events.push({ type: 'WorldNestSpawned', nestId: nest.id, unitId: id, position: { ...position } });
   }
 
-  const v30 = isV30(state);
   for (const unitId of [...world.rampagingUnitIds].sort((a, b) => a - b)) {
     const attacker = state.units[unitId];
     if (!attacker || !isMapUnit(attacker) || attacker.kind !== 'pokemon') continue;
@@ -167,10 +159,10 @@ export function resolveNestRound(state: GameState, world: WorldState, content: C
     const distance = hexDistance(attacker.position, target.position, state.map);
     const targetUnit = target.kind === 'unit' ? state.units[target.id] : undefined;
     // W3 (v30 §2.4 C1): logistics units are only struck/startled from distance 1 (never sniped at range 2).
-    const effectiveRange = v30 && targetUnit?.kind === 'logistics' ? 1 : range;
+    const effectiveRange = targetUnit?.kind === 'logistics' ? 1 : range;
     if (distance <= effectiveRange) {
       if (target.kind === 'unit') {
-        if (v30 && targetUnit && isMapUnit(targetUnit) && targetUnit.kind === 'logistics') {
+        if (targetUnit && isMapUnit(targetUnit) && targetUnit.kind === 'logistics') {
           const fled = startleCivilian(state, attacker, targetUnit, content);
           if (fled) { events.push(...fled); continue; }
         }

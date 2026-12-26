@@ -154,7 +154,7 @@ test('2.5D map: locate centres the lifted tile, the minimap stays clear of the H
 });
 
 test('2.5D map: the panned terrain composite matches a fresh render at the same camera', async ({ page }) => {
-  await page.goto('/?render=25d&gameplay=26&seed=31&size=24x16&dev=1');
+  await page.goto('/?render=25d&seed=31&size=24x16&dev=1');
   await page.locator('#animate').uncheck();
   const result = await page.evaluate(async () => {
     const { session } = await import('/src/browser/main.ts' as string), { createMapRenderer } = await import('/src/browser/render/index.ts' as string);
@@ -182,7 +182,7 @@ test('2.5D map: the panned terrain composite matches a fresh render at the same 
 test('2.5D map: wrap seam draws both copies and picks across it', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/?render=25d&gameplay=26&seed=31&size=24x16&dev=1');
+  await page.goto('/?render=25d&seed=31&size=24x16&dev=1');
   await page.locator('#animate').uncheck();
   const wrap = await page.evaluate(async () => { const { session } = await import('/src/browser/main.ts' as string); return Boolean(session.getView().map.wrap); });
   test.skip(!wrap, 'this map does not wrap');
@@ -209,7 +209,7 @@ for (const mode of ['25d', 'flat'] as const) test(`2.5D map: reference screensho
   page.on('pageerror', error => errors.push(error.message));
   {
     // Opening: a fresh v26 game on the standard map.
-    await page.goto(`/?render=${mode}&gameplay=26&seed=31&size=30x20`);
+    await page.goto(`/?render=${mode}&seed=31&size=30x20`);
     await page.locator('#animate').uncheck();
     const start = await page.evaluate(async () => {
       const { session } = await import('/src/browser/main.ts' as string), { hexToIndex } = await import('/src/core/hex.ts' as string);

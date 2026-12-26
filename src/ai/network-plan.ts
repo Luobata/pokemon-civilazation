@@ -5,7 +5,7 @@ import type { Content, SpeciesId } from '../content/units.ts';
 import { CITY_NETWORK_RULES } from '../content/city-network.ts';
 import { tradeDestinations } from '../core/city-network.ts';
 import { hexDistance, indexToHex } from '../core/hex.ts';
-import { crewApplies, resourceLookup, usesImprovementsV23 } from '../core/improvements.ts';
+import { crewApplies, resourceLookup } from '../core/improvements.ts';
 import { workRadius } from '../core/city.ts';
 import { IMPROVEMENTS, RESOURCE_IMPROVEMENT, crewSpecialtyFor, improvementIdsFor } from '../content/improvements.ts';
 import type { CrewSpecialty } from '../content/improvements.ts';
@@ -28,7 +28,6 @@ export function pickEscort(view: PlayerView, content: Content): SpeciesId | unde
  * (garden / mining / irrigation / observation / herding), else a fire type (开荒), else none. Ties: lowest species id.
  */
 export function pickBuilderEscort(view: PlayerView, cityId: number, content: Content): SpeciesId | undefined {
-  if (!usesImprovementsV23(view)) return undefined;
   const city = view.economy.cities.find(item => item.id === cityId), improvements = view.expansion?.improvements;
   if (!city || !improvements) return undefined;
   const ids = [...view.economy.player.registeredSpeciesIds].filter(id => content.species[id]).sort();

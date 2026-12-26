@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import { GAME_CONTENT } from '../../src/content/units.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { IMPROVEMENT_RULES_V23 } from '../../src/content/improvements.ts';
 import { createGame } from '../../src/core/game.ts';
 import { createMapUnit } from '../../src/core/unit.ts';
@@ -13,7 +12,7 @@ import { viewPillage, viewRepairs } from '../../src/core/pillage.ts';
 import { buildScene } from '../../src/browser/render/scene.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
-const duel = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const as = (state: GameState, actorId: number, action: Command['action']) => {
   state.activePlayerId = actorId;
@@ -21,8 +20,8 @@ const as = (state: GameState, actorId: number, action: Command['action']) => {
 };
 
 /** Player 0 owns a farm next to its capital; player 1 has a Pokémon standing on it. */
-function raid(version: GameplayVersion = 27, war = true) {
-  const state = createGame(duel(version)), capital = state.cities[state.players[0].headquartersCityId];
+function raid(war = true) {
+  const state = createGame(duel()), capital = state.cities[state.players[0].headquartersCityId];
   const tileIndex = capital.workedTileIds.find(index => state.map.tiles[index] === 'grassland')
     ?? state.map.tiles.findIndex((biome, index) => biome === 'grassland' && hexDistance(indexToHex(index, state.map), capital.position, state.map) === 1);
   if (!capital.workedTileIds.includes(tileIndex)) capital.workedTileIds = [tileIndex];
@@ -35,7 +34,7 @@ function raid(version: GameplayVersion = 27, war = true) {
 }
 
 test('pillage: only at war, on an intact enemy improvement; damages it and pays the raider', () => {
-  const peace = raid(27, false);
+  const peace = raid(false);
   expect(as(peace.state, 1, { type: 'PillageImprovement', unitId: 9100 }).ok).toBe(false);
   const { state, tileIndex } = raid();
   expect(viewPillage(observe(state, 1, GAME_CONTENT), 9100)).toMatchObject({ tileIndex, kind: 'berryFarm', reward: { kind: 'food', amount: IMPROVEMENT_RULES_V23.pillage.food } });

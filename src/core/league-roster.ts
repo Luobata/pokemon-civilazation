@@ -161,19 +161,18 @@ export function leagueSeasonTrainers(seed: number, season: number, content: Cont
   return [...leagueRoster(seed, content)].sort((a, b) => Number(previous.has(a.entrantId)) - Number(previous.has(b.entrantId)) || order(a) - order(b) || (a.id < b.id ? -1 : 1));
 }
 /** The power of the NPC team in this slot (v26's season and slot steps, the trainers' base; v30 scales by team size). */
-export function leagueTeamPower(season: number, slot: number, content: Content, v30 = false): number {
+export function leagueTeamPower(season: number, slot: number, content: Content): number {
   const tuning = depth26Tuning(content);
   const base = trainersTuning(content).npcBasePower + season * tuning.npcSeasonPower + slot * tuning.npcSlotPower;
-  if (!v30) return base;
   const size = leagueTeamSize(season) as 4 | 5 | 6;
   const permille = pace30Tuning(content).league.npcTeamSizePermille[size] ?? 1000;
   return Math.floor(base * permille / 1000);
 }
 
 /** The season's NPC entrants from the league roster (slot order), or null for the v26 per-season draw. Public setup and history only. */
-export function leagueRosterEntrants(seed: number, season: number, content: Content, history: readonly ChampionshipSeason[] = [], v30 = false): ChampionshipNpc[] | null {
+export function leagueRosterEntrants(seed: number, season: number, content: Content, history: readonly ChampionshipSeason[] = []): ChampionshipNpc[] | null {
   return leagueSeasonTrainers(seed, season, content, history).slice(0, CIVILIZATION_CONTENT.championship.entrantCount).map((trainer, index) => ({
-    entrantId: trainer.entrantId, name: trainer.name, roster: leagueTeam(trainer, season, leagueTeamPower(season, index + 1, content, v30), content),
+    entrantId: trainer.entrantId, name: trainer.name, roster: leagueTeam(trainer, season, leagueTeamPower(season, index + 1, content), content),
   }));
 }
 

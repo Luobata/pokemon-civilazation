@@ -11,7 +11,7 @@ import { contentFor } from '../../src/content/units.ts';
 import { TYPE_COLORS } from '../../src/content/type-colors.ts';
 import { ATTACK_FAMILIES } from '../../src/browser/audio/sfx.ts';
 
-// Combat presentation (docs/design/handoff-combat-presentation.md): real v22 games on the wrapping map, real input.
+// Combat presentation (docs/design/handoff-combat-presentation.md): real games on the wrapping map, real input.
 // Effect screenshots go to the usual test output; the reference copies in docs/design/review-2026-11/shots-combat/
 // were taken this way and are not overwritten by test runs.
 const shots = `${process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots'}/combat`;

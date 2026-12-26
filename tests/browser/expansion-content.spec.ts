@@ -25,7 +25,7 @@ type MagnemiteFixture = { state: GameState; commands: Command[]; save: string; u
 
 // Preserve the old automated route as a paired control. Never step past the
 // end of a match just because the unit requested by the test has not appeared.
-function automatedRoute(gameplayVersion?: 29) {
+function automatedRoute(gameplayVersion?: 30) {
   const setup = { ...magnemiteSetup(), ...(gameplayVersion ? { gameplayVersion } : {}) };
   const content = contentFor(setup);
   let state = createGame(setup, content);
@@ -58,8 +58,8 @@ function trainedFixture() {
   return { state: route.state, commands: route.log.commands, rejectedCities: route.log.aiRejectedCitySites! };
 }
 
-function legalMagnemiteFixture(version: 29 | 30): MagnemiteFixture {
-  const { state, commands, rejectedCities } = version === 29 ? automatedRoute(29) : trainedFixture();
+function legalMagnemiteFixture(): MagnemiteFixture {
+  const { state, commands, rejectedCities } = trainedFixture();
   const content = contentFor(state.setup);
   const unit = Object.values(state.units).find(unit =>
     unit.ownerId === 0 && unit.location === 'map' && unit.kind === 'pokemon'
@@ -113,13 +113,11 @@ test('seed 11 default automated route ends without a ready Magnemite and replays
   expect(canonicalSerialize(restored)).toBe(canonicalSerialize(state));
 });
 
-for (const version of [29, 30] as const) test(`v${version}: expansion-only content works through selection, movement, production and audit UI`, async ({ page, context }) => {
+test(`v30: expansion-only content works through selection, movement, production and audit UI`, async ({ page, context }) => {
   test.setTimeout(120_000);
-  const fixture = legalMagnemiteFixture(version);
-  if (version === 30) {
-    expect(fixture.unitId).toBe(116);
-    expect(fixture.destination).toEqual({ q: 20, r: 2 });
-  }
+  const fixture = legalMagnemiteFixture();
+  expect(fixture.unitId).toBe(116);
+  expect(fixture.destination).toEqual({ q: 20, r: 2 });
   const definition = GAME_CONTENT.units.magnemite;
   const item = { kind: 'pokemon' as const, defId: 'magnemite' as const };
   const cost = productionCost(item, GAME_CONTENT);
@@ -132,7 +130,7 @@ for (const version of [29, 30] as const) test(`v${version}: expansion-only conte
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await verifyImportedReplay(page, fixture.save);
   const imported = await state(page);
-  expect(imported.setup.gameplayVersion).toBe(version);
+  expect(imported.setup.gameplayVersion).toBe(30);
   expect(imported.contentVersion).toBe(GAME_CONTENT.version);
   expect(imported.players[0].registeredSpeciesIds).toContain('magnemite');
 

@@ -6,7 +6,7 @@ import { hexToIndex, indexToHex, neighbors } from './hex.ts';
 import { isMapUnit } from './model.ts';
 import type { Command, EventPayload, GameState } from './model.ts';
 
-/** gameplayVersion >= 2: per player, discovered milestone tech IDs (sorted). */
+/** Per player, discovered milestone tech IDs (sorted). */
 export type DiscoveryState = Record<number, TechId[]>;
 export type DiscoveryEvent = { type: 'DiscoveryMade'; playerId: number; techId: TechId; bonus: number; progress: number };
 

@@ -1,4 +1,4 @@
-// Gameplay v27 opening lane (docs/design/pace-v27.md §2.4, §3.4): real v27 AI games loaded through the menu, real input.
+// Gameplay v27 opening lane (docs/design/pace-v27.md §2.4, §3.4): real AI games loaded through the menu, real input.
 // 1. The first ball after domestication: the capture preview says it is certain (100%) on a wild Pokémon, the capture succeeds.
 // 2. A civilian next to a wild Pokémon: ending the turn (Shift+click) lets the round's wild phase startle it — the rail shows the notice.
 import { expect, test } from '@playwright/test';
@@ -10,7 +10,7 @@ import type { GameState, MapUnit } from '../../src/core/model.ts';
 const shots = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 const state = (page: Page): Promise<GameState> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'pace.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await page.locator('#animate').uncheck();
@@ -31,7 +31,7 @@ async function endTurn(page: Page) {
   await expect(page.locator('#end-turn')).toBeEnabled({ timeout: 60_000 });
 }
 
-test('v27 wild encounters: the first wild Pokémon is caught with the certain first ball', async ({ page }) => {
+test('v30 wild encounters: the first wild Pokémon is caught with the certain first ball', async ({ page }) => {
   test.setTimeout(300_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
@@ -53,7 +53,7 @@ test('v27 wild encounters: the first wild Pokémon is caught with the certain fi
   expect(errors).toEqual([]);
 });
 
-test('v27 opening safety: ending the turn, the wild phase startles a civilian instead of knocking it out', async ({ page }) => {
+test('v30 opening safety: ending the turn, the wild phase startles a civilian instead of knocking it out', async ({ page }) => {
   test.setTimeout(600_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));

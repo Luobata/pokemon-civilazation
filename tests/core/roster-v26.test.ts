@@ -21,8 +21,8 @@ const species = GAME_CONTENT.species;
 const MODES: readonly EraProgression[] = ['simple-v1', 'full-v1'];
 const seated = (seed: number): LeaderId[] => [0, 1, 2, 3].map(index => LEADER_IDS[(seed + index) % LEADER_IDS.length]);
 const GOLDEN = new URL('./__golden__/regional-dex-v26.json', import.meta.url);
-const setup = (gameplayVersion: 27, seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
-  eraProgression: 'simple-v1' as const, gameplayVersion, players: [
+const setup = (seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
+  eraProgression: 'simple-v1' as const, gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const }, { id: 1, controller: 'ai' as const },
   ] });
 
@@ -85,10 +85,10 @@ test('evolution chains: early lines at 60 / 150 XP without training, the others 
   expect(Object.keys(ROSTER_V26_EVOLUTIONS).sort()).toEqual(['caterpie', 'meowth']);
 });
 
-test('v27 stock content carries the full 115-species pool and preserves the reference regional pool sizes', () => {
+test('v30 stock content carries the full 115-species pool and preserves the reference regional pool sizes', () => {
   expect(STOCK_CONTENTS).toEqual([GAME_CONTENT]);
   expect([regionalPoolSize('simple-v1'), regionalPoolSize('full-v1')]).toEqual([71, 105]);
-  expect(contentFor(setup(27)).version).toBe('pace-v27');
+  expect(contentFor(setup()).version).toBe('pace-v27');
   expect(GAME_CONTENT.species.caterpie.evolution?.speciesId).toBe('metapod');
   expect(GAME_CONTENT.species.meowth.evolution?.speciesId).toBe('persian');
 });
@@ -139,9 +139,9 @@ test.each(MODES)('%s v26 draw: seeds 1–100 meet every constraint with whole li
   expect(unmetConstraints(species, regionalDexDraw(input).speciesIds, mode)).toEqual([]);
 }, 120_000);
 
-test('a v27 game draws from the full species pool; authority and view share one content object', () => {
-  const content = contentFor(setup(27));
-  expect(content).toBe(contentFor(setup(27)));
+test('a v30 game draws from the full species pool; authority and view share one content object', () => {
+  const content = contentFor(setup());
+  expect(content).toBe(contentFor(setup()));
   expect(content.version).toBe('pace-v27');
   expect(GAME_CONTENT.species).toBe(content.species);
   expect(content.regionalDex!.pool).toBe(regionalPoolSize('simple-v1'));
@@ -149,9 +149,9 @@ test('a v27 game draws from the full species pool; authority and view share one 
   expect(Object.keys(GAME_CONTENT.species).length).toBe(115);
   expect(ROSTER_V26_VERSION).toBe('roster-v26');
   // Some seed includes a new line; its game view re-derives the same object.
-  const seed = [31, 32, 33, 34, 35, 36, 37, 38].find(value => contentFor(setup(27, value)).regionalDex!.speciesIds.some(id => NEW_IDS.includes(id)))!;
+  const seed = [31, 32, 33, 34, 35, 36, 37, 38].find(value => contentFor(setup(value)).regionalDex!.speciesIds.some(id => NEW_IDS.includes(id)))!;
   expect(seed).toBeDefined();
-  const state = createGame(setup(27, seed)), own = contentFor(state.setup);
+  const state = createGame(setup(seed)), own = contentFor(state.setup);
   expect(contentForView(observe(state, 0, own))).toBe(own);
   for (const id of own.regionalDex!.speciesIds) expect(own.units[id], id).toBe(own.species[id]);
 });

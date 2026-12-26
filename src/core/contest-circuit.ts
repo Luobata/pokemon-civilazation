@@ -17,12 +17,12 @@ export const CIRCUIT_PRIZE_TYPES: Record<ContestCategory, TypeId> = { cool: 'fir
 export type CircuitPrize = { place: number; playerId: number; speciesId: SpeciesId; tm?: TypeId; eraScore?: number; gold?: number; xp?: number; unitId?: number };
 export type ContestCircuitEvent = { type: 'ContestCircuitPrizes'; public: true; season: number; category: ContestCategory; prizes: CircuitPrize[] };
 
-/** City ids a Pokémon may enter from (in or next to): the contest halls before v27, every own city with the circuit. Same rule for the authority and the view. */
+/** City ids a Pokémon may enter from (in or next to): every own city with the circuit. Same rule for the authority and the view. */
 export function contestEntryCityIds(halls: readonly number[], ownCityIds: readonly number[], _content?: Content): readonly number[] {
   void _content;
   return [...new Set([...halls, ...ownCityIds])].sort((a, b) => a - b);
 }
-/** ③ → ⑦: extra season score for `playerId`'s entrant this season (the contest rehearsal project); 0 before v27. */
+/** ③ → ⑦: extra season score for `playerId`'s entrant this season (the contest rehearsal project). */
 export function seasonScoreBonus(state: GameState, playerId: number, content: Content): number {
   return rehearsalScoreBonus(state, playerId, content);
 }
@@ -33,7 +33,7 @@ export function circuitPrizeFor(place: number, category: ContestCategory, conten
   if (place === 2 || place === 3) return { gold: tuning.circuitGold[place - 2] };
   return { xp: tuning.circuitEntrantXp };
 }
-/** Placing prizes after a season is judged ([] before v27); `entries` are the season's entries (cleared from the ledger by the caller). */
+/** Placing prizes after a season is judged; `entries` are the season's entries (cleared from the ledger by the caller). */
 export function resolveCircuitPrizes(state: GameState, placings: readonly ContestPlacing[], entries: Readonly<Record<number, ContestEntry>>, season: { number: number; category: ContestCategory },
   content: Content): EventPayload[] {
   if (!placings.length) return [];

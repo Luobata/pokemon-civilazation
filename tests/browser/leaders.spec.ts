@@ -74,16 +74,16 @@ test('leader research is reflected in the UI and leader identity survives save/l
   await expect(page.locator('#leader-panel')).toContainText('图鉴研究');
 });
 
-test('legacy save keeps its state and original starter rules until a new leader game is started', async ({ page }) => {
-  const legacy = new GameSession({ seed: 12345, width: 24, height: 16,
+test('leaderless save keeps its state and starter until a new leader game is started', async ({ page }) => {
+  const leaderless = new GameSession({ seed: 12345, width: 24, height: 16,
     players: [{ id: 0, controller: 'human', starterId: 'squirtle' }, { id: 1, controller: 'ai' }] });
   await page.goto('/');
-  await importSave(page, legacy.save());
+  await importSave(page, leaderless.save());
   await expect(page.locator('#leader-panel')).toContainText('氏族领袖');
   await expect(page.locator('#leader-panel')).toContainText('杰尼龟');
   const loaded = await state(page);
   expect(loaded.players[0]).not.toHaveProperty('leaderId');
-  expect(canonicalSerialize(loaded)).toBe(canonicalSerialize(legacy.getState()));
+  expect(canonicalSerialize(loaded)).toBe(canonicalSerialize(leaderless.getState()));
   await openScreen(page, 'menu');
   await page.locator('input[name="leader"][value="jenny"]').check();
   expect(canonicalSerialize(await state(page))).toBe(canonicalSerialize(loaded));
@@ -124,7 +124,21 @@ for (const width of [390, 768, 1280]) test(`leader cards and skill descriptions 
   await page.screenshot({ path: `test-results/screenshots/leaders-${width}.png`, fullPage: false });
 });
 
-test('a mismatched legacy save never replaces the session or gets overwritten by a new save', async ({ page }) => {
+test('importing a previous ruleset explains the rejection in Chinese and keeps the current session', async ({ page }) => {
+  await page.goto('/?seed=31&size=24x16');
+  const initial = await state(page);
+  const raw = await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.save());
+  for (const version of [27, 28, 29]) {
+    const file = JSON.parse(raw);
+    file.state.setup.gameplayVersion = file.log.setup.gameplayVersion = version;
+    await page.locator('#import-save').setInputFiles({ name: `game-v${version}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+    await expect(page.locator('#action-notice')).toContainText('仅支持 v30 存档');
+    await expect(page.locator('#action-notice')).toContainText('请重新开局');
+    expect(canonicalSerialize(await state(page))).toBe(canonicalSerialize(initial));
+  }
+});
+
+test('the obsolete manual key is ignored and preserved', async ({ page }) => {
   const key = 'pokemon-civilization-save';
   await page.goto('/?seed=31&size=24x16');
   const initial = await state(page);
@@ -136,7 +150,7 @@ test('a mismatched legacy save never replaces the session or gets overwritten by
   await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key, raw });
   await openScreen(page, 'menu');
   await page.locator('#load-game').click();
-  await expect(page.locator('#action-notice')).toContainText('原档已保留');
+  await expect(page.locator('#action-notice')).toContainText('此浏览器暂无存档');
   expect(canonicalSerialize(await state(page))).toBe(canonicalSerialize(initial));
   await openScreen(page, 'menu');
   await page.locator('#save-game').click();

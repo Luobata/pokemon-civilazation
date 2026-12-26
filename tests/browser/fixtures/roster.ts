@@ -13,7 +13,7 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import type { Command, GameSetup, GameState } from '../../../src/core/model.ts';
 
 // A real v14 full-era game (the AI plays both seats; nothing is patched, so the save replays exactly).
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'full-v1', gameplayVersion: 27,
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'full-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'misty' }] });
 export type RosterFixture = { state: GameState; save: string; unitId: number; seed: number };
 
@@ -26,7 +26,7 @@ function search(seed: number, wanted: (speciesId: SpeciesId) => boolean): Roster
     if (state.activePlayerId === 0) {
       const unit = Object.values(state.units).find(item => item.ownerId === 0 && item.location === 'map' && item.kind === 'pokemon' && wanted(item.speciesId));
       if (unit) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return { state, save: serializeSave(state, log), unitId: unit.id, seed };
       }
     }

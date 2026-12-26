@@ -2,8 +2,7 @@
 // strength number, every modifier is a labelled flat bonus, and damage depends only on the gap. Integer table lookups
 // only, so browser and Node replays stay byte-identical.
 import { FULL_TYPE_CHART } from '../content/combat.ts';
-import { isV30, pace30Tuning } from '../content/pace-v30.ts';
-import type { GameplayVersionSource } from '../content/eras.ts';
+import { pace30Tuning } from '../content/pace-v30.ts';
 import type { TypeId } from '../content/species.ts';
 import { TYPE_NAMES } from '../content/type-names.ts';
 import type { BiomeId } from '../content/rules.ts';
@@ -67,8 +66,8 @@ const converted = (extra: readonly StrikeFactor[]): StrengthFactor[] => extra.ma
 });
 
 /** W3 (v30 §2.5 E1): overworld attack multiplier (permille) while a civilization is bankrupt (1000 otherwise). */
-export function bankruptAttackPermille(source: GameplayVersionSource, player: Pick<PlayerState, 'bankrupt'> | undefined, content?: Content): number {
-  return isV30(source) && player?.bankrupt ? pace30Tuning(content).world.bankruptAttackPermille : 1000;
+export function bankruptAttackPermille(player: Pick<PlayerState, 'bankrupt'> | undefined, content?: Content): number {
+  return player?.bankrupt ? pace30Tuning(content).world.bankruptAttackPermille : 1000;
 }
 
 /**
@@ -78,13 +77,13 @@ export function bankruptAttackPermille(source: GameplayVersionSource, player: Pi
  */
 export function unitStrengthBreakdown(attacker: MapUnit, defender: MapUnit, from: BiomeId, to: BiomeId, researched: boolean, content: Content,
   extra: readonly StrikeFactor[], defenderTypes: readonly TypeId[] | null, features: readonly StrengthFactor[] = [],
-  spirit: { attacker: number; defender: number } = { attacker: 0, defender: 0 }, dualAttack = false): StrengthBreakdown {
+  spirit: { attacker: number; defender: number } = { attacker: 0, defender: 0 }): StrengthBreakdown {
   if (attacker.kind !== 'pokemon') return finish(0, 0, [], true, false);
   const a = content.species[attacker.speciesId];
   if (defender.kind === 'logistics') return finish(a.attack, 0, [], false, true);
   const d = content.species[defender.speciesId];
   const defenseTypes = defenderTypes ?? [d.typeId, ...(d.secondaryTypeId ? [d.secondaryTypeId] : [])];
-  const { attackType } = bestAttackType(speciesAttackTypes(a, dualAttack), defenseTypes, researched);
+  const { attackType } = bestAttackType(speciesAttackTypes(a), defenseTypes, researched);
   const type = typeFactor(attackType, defenseTypes, researched);
   const factors: StrengthFactor[] = [...(type.factor ? [type.factor] : []), ...terrainFactors(from, to), ...features, ...converted(extra),
     ...(attacker.uniqueLeader ? [{ side: 'attack' as const, label: '领袖专属', value: STRENGTH_RULES.uniqueLeader }] : []),

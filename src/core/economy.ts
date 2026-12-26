@@ -10,12 +10,12 @@ import { consumeCivilizationProduction } from './civilization-systems.ts';
 import { createMapUnit, registerSpecies } from './unit.ts';
 import { isMapUnit } from './model.ts';
 import { unitDefinition, contentFor, contentForView, techOf } from '../content/units.ts';
-import { isV30, pace30Tuning } from '../content/pace-v30.ts';
+import { pace30Tuning } from '../content/pace-v30.ts';
 import { TREE_RULES } from '../content/tech-tree.ts';
 import { onTechTree, treeGateOpen } from './tech-tree.ts';
 import type { Content, UnitIdentity } from '../content/units.ts';
 import { hexToIndex, neighbors } from './hex.ts';
-import { besideStrikingWild, canDeployUnitOnTile, usesDeploymentRulesV25 } from './movement.ts';
+import { besideStrikingWild, canDeployUnitOnTile } from './movement.ts';
 import { wanderersFor } from '../content/roster.ts';
 import { placementBlocked } from './stacking.ts';
 import { completeCityProject, stateProjectsDone } from './city-projects.ts';
@@ -71,10 +71,10 @@ function deploy(state: GameState, city: CityState, pending: PendingDeployment, c
   const occupied = new Set([...placementBlocked(state, identity, city.ownerId, content), ...Object.values(state.cities).map(entity => hexToIndex(entity.position, state.map))]);
   const free = neighbors(city.position, state.map).filter(hex => {
     const index = hexToIndex(hex, state.map);
-    return index !== null && !occupied.has(index) && canDeployUnitOnTile(identity, state.map, index, content, isV30(state));
+    return index !== null && !occupied.has(index) && canDeployUnitOnTile(identity, state.map, index, content);
   }).sort((a, b) => hexToIndex(a, state.map)! - hexToIndex(b, state.map)!);
   // v25 fix 2: prefer a tile that no striking wild Pokémon stands beside (the lowest such tile), else the lowest free tile as before.
-  const units = usesDeploymentRulesV25(state) ? Object.values(state.units).filter(isMapUnit) : [];
+  const units = Object.values(state.units).filter(isMapUnit);
   const position = (units.length ? free.find(hex => !besideStrikingWild(units, hex, state.map, wanderersFor(content))) : undefined) ?? free[0];
   if (!position) return false;
   const id = state.nextEntityId++;
@@ -118,14 +118,14 @@ export function resolveEconomy(state: GameState, content: Content = contentFor(s
     if (!order) continue;
     consumeCivilizationProduction(state, city.id);
     order.progress += productionAfterHall(state, city, output.get(city.id)!.production) + essenceTrainingBonus(state, city, content, events as never);
-    // v27 ④ (pace-v27 §5): legend favour (the stock cost before v27).
+    // v27 ④ (pace-v27 §5): legend favour.
     const cost = legendFavorCost(state, city.ownerId, order.item, productionCost(order.item, content, playerPolicyEffects(state, city.ownerId).trainingDiscountPercent, leaderEffects(state.players[city.ownerId].leaderId).settlerDiscountPercent, stateProjectsDone(state, city.ownerId)), content);
     if (order.progress < cost) continue;
     if (order.item.kind === 'logistics') state.players[city.ownerId].lastSettlerProducedRound = state.round;
     const overflow = order.progress - cost;
     city.queue.shift();
     if (city.queue[0]) city.queue[0].progress += overflow;
-    // v27 ③ (pace-v27 §4): a finished city project (null for every other order, and before v27).
+    // v27 ③ (pace-v27 §4): a finished city project (null for every other order).
     const project = completeCityProject(state, city, order, content);
     if (project) events.push(...project);
     else if (order.item.kind === 'district') {
@@ -148,7 +148,6 @@ export function resolveEconomy(state: GameState, content: Content = contentFor(s
     }
   }
   // 3: newly deployed units already pay upkeep; waiting orders are not units.
-  const v30 = isV30(state);
   const { deficitGraceRounds, deficitMaxDisbandPerRound } = pace30Tuning(content).world;
   for (const player of Object.values(state.players).filter(player => !player.eliminated).sort((a, b) => a.id - b.id)) {
     const goldBefore = player.gold;
@@ -159,16 +158,7 @@ export function resolveEconomy(state: GameState, content: Content = contentFor(s
     const upkeep = Math.max(0, ownedUnits.reduce((sum, unit) => sum + unitDefinition(unit, content).upkeep, 0) - reduction);
     let refundedUpkeep = 0;
     player.gold += income - upkeep;
-    if (!v30) {
-      const units = [...ownedUnits].sort((a, b) => unitDefinition(b, content).upkeep - unitDefinition(a, content).upkeep || b.id - a.id);
-      for (const unit of units) {
-        if (player.gold >= 0) break;
-        const cost = unitDefinition(unit, content).upkeep;
-        if (!cost) continue;
-        delete state.units[unit.id]; player.gold += cost; refundedUpkeep += cost;
-        events.push({ type: 'UnitRemoved', playerId: player.id, unitId: unit.id, reason: 'deficitDisbanded' });
-      }
-    } else if (player.gold < 0) {
+    if (player.gold < 0) {
       const consecutive = (player.deficitRounds ?? 0) + 1;
       if (consecutive > deficitGraceRounds) {
         const candidates = ownedUnits

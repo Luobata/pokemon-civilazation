@@ -1,5 +1,4 @@
 // Pokédex documentation tracking and exploration victory.
-import { isV30 } from '../content/eras.ts';
 import { isRegionalSpecies } from '../content/roster.ts';
 import type { SpeciesId } from '../content/species.ts';
 import type { Content } from '../content/units.ts';
@@ -36,7 +35,7 @@ function markRecord(next: GameState, playerId: number, speciesId: SpeciesId,
   const observed = true;
   const battled = mode === 'battled' ? true : record.battled;
   const captured = mode === 'captured' ? true : record.captured;
-  const firstObservedRound = (mode === 'observed' || isV30(next)) ? (record.firstObservedRound ?? next.round) : record.firstObservedRound;
+  const firstObservedRound = record.firstObservedRound ?? next.round;
   const firstBattleRound = mode === 'battled' ? (record.firstBattleRound ?? next.round) : record.firstBattleRound;
   const firstCaptureRound = mode === 'captured' ? (record.firstCaptureRound ?? next.round) : record.firstCaptureRound;
   if (record.observed === observed && record.battled === battled && record.captured === captured
@@ -110,11 +109,11 @@ export function updateWorldRecords(before: GameState, next: GameState, command: 
       } else if (event.type === 'Captured' && event.success && event.playerId === playerId) {
         const captured = before.units[event.targetUnitId] ?? next.units[event.targetUnitId];
         if (captured?.kind === 'pokemon') markRecord(next, playerId, captured.speciesId, 'captured', events);
-      } else if (isV30(next) && event.type === 'Evolved' && event.playerId === playerId) {
+      } else if (event.type === 'Evolved' && event.playerId === playerId) {
         markRecord(next, playerId, event.speciesId, 'captured', events);
-      } else if (isV30(next) && event.type === 'UnitTrained' && event.playerId === playerId && event.unit.kind === 'pokemon') {
+      } else if (event.type === 'UnitTrained' && event.playerId === playerId && event.unit.kind === 'pokemon') {
         markRecord(next, playerId, event.unit.speciesId, 'captured', events);
-      } else if (isV30(next) && event.type === 'LeaderUnitRecruited' && event.playerId === playerId && event.unitId !== undefined) {
+      } else if (event.type === 'LeaderUnitRecruited' && event.playerId === playerId && event.unitId !== undefined) {
         const recruited = next.units[event.unitId];
         if (recruited?.kind === 'pokemon') markRecord(next, playerId, recruited.speciesId, 'captured', events);
       }

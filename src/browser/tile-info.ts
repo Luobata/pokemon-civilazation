@@ -29,16 +29,12 @@ import { maxUnitHp } from '../core/unit.ts';
 import type { Yield } from '../content/economy.ts';
 import { BIOME_DISPLAY } from './canvas.ts';
 import { cityName } from './city-names.ts';
-import { NEST_GROWTH_RULES, NEST_TIER_NAMES, nestTier } from '../core/nest-growth.ts';
 import { tileYieldReader } from './tile-yields.ts';
 import { rivalUnitNote, v24TileEntities } from './gym-panel.ts';
 import { rivalTrailEntities } from './rival-tracker.ts';
 import type { Command } from '../core/model.ts';
 import { civName as civLabel } from './civ-names.ts';
 import { rememberedCities, rememberedUnits } from './fog-memory.ts';
-import { stanceText } from '../core/stances.ts';
-import { roadText } from '../core/roads.ts';
-import { DISASTER_NAMES, DISASTER_RULES, SOIL_NAMES, disasterEffectText } from '../core/disasters.ts';
 
 /** own = yours; ally/peace/enemy = another civilization by relation; wild = wild Pokémon; neutral = no owner. */
 export type Tone = 'own' | 'peace' | 'enemy' | 'neutral' | 'wild' | 'info';
@@ -144,7 +140,7 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
     const tone: Tone = unit.ownerId === null ? 'wild' : relationTone(view, unit.ownerId);
     if (unit.kind === 'logistics') {
       entities.push({ kind: 'unit', tone, unitId: unit.id, title: definition.name, subtitle: (unit.ownerId === null ? '野生' : unit.ownerId === view.playerId ? '你的单位' : `${civName(view, unit.ownerId)} · ${RELATION_TEXT[tone]}`) + civAside(unit.role),
-        lines: [...(unit.stance ? [stanceText(unit)] : []), `${ROLE_POKEMON[unit.role].unitName}（${ROLE_POKEMON[unit.role].species}）：${ROLE_POKEMON[unit.role].job}，不能战斗。${unit.role === 'builder' && unit.charges !== undefined && unit.ownerId === view.playerId ? `还能建 ${unit.charges} 处。` : ''}`],
+        lines: [`${ROLE_POKEMON[unit.role].unitName}（${ROLE_POKEMON[unit.role].species}）：${ROLE_POKEMON[unit.role].job}，不能战斗。${unit.role === 'builder' && unit.charges !== undefined && unit.ownerId === view.playerId ? `还能建 ${unit.charges} 处。` : ''}`],
         hint: unit.ownerId === view.playerId ? { settler: '选中后点“建立城市”，或移动到别处。', builder: '选中后站到己方地块上，点改良按钮。', trader: '选中后走到另一座己方城市旁，开通商路。' }[unit.role] : tone === 'enemy' ? '交战中：没有战斗力，可以攻击。' : undefined });
       continue;
     }
@@ -152,7 +148,6 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
     const lines = [`${typeText([species.typeId, species.secondaryTypeId])} · ${ROLE_NAMES[species.role]} · 第 ${species.stage} 阶段`,
       `HP ${unit.hp}/${maxUnitHp(unit, content)} · 攻 ${species.attack} · 防 ${species.defense} · 移动 ${species.move + promotionMovement(view, unit.id)} · 射程 ${species.range}`];
     if (unit.enraged) lines.push('被激怒：下一次攻击伤害 ×1.2');
-    if (unit.stance) lines.push(stanceText(unit));
     const exhausted = exhaustedLine(view, unit, content);
     if (exhausted) lines.push(exhausted);
     const promotion = promotionLine(view, unit.id);
@@ -203,18 +198,14 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
   }
   const nest = expansion?.world.nests.find(item => item.tileIndex === index);
   if (nest) {
-    const isV28Nest = nest.tier !== undefined;
-    const tier = nestTier(nest);
-    const reward = isV28Nest ? NEST_GROWTH_RULES.clearReward[tier] : { gold: WORLD_DEFINITIONS.nests.clearGoldReward, satisfaction: WORLD_DEFINITIONS.nests.clearSatisfactionReward, xp: 0 };
-    const nextGrowth = tier === 1 ? NEST_GROWTH_RULES.tier2Growth : tier === 2 ? NEST_GROWTH_RULES.tier3Growth : null;
-    entities.push({ kind: 'nest', tone: 'wild', title: `${SPECIES_NAMES[nest.speciesId]}${isV28Nest ? `${NEST_TIER_NAMES[tier]}（${tier} 级）` : '巢穴'}`, subtitle: `威胁${civAside('nest')}`,
+    const reward = { gold: WORLD_DEFINITIONS.nests.clearGoldReward, satisfaction: WORLD_DEFINITIONS.nests.clearSatisfactionReward };
+    entities.push({ kind: 'nest', tone: 'wild', title: `${SPECIES_NAMES[nest.speciesId]}巢穴`, subtitle: `威胁${civAside('nest')}`,
       lines: [
         ...(nest.nextSpawnRound <= view.round + 1 ? ['⚠ 下一轮就会派出暴走宝可梦！把开拓队和工匠撤离，或派宝可梦守住。'] : []),
         `HP ${nest.hp}/${nest.maxHp} · 第 ${nest.nextSpawnRound} 轮刷出下一只`,
-        ...(isV28Nest ? [nextGrowth !== null ? `成长进度 ${nest.growth ?? 0}/${nextGrowth}（满额后升级并进化刷出的暴走宝可梦；2 级起会向荒野分巢）` : '已成长至最高 3 级：会派出更强的进化体并向周围空地分巢！'] : []),
         `每 ${WORLD_DEFINITIONS.nests.spawnIntervalRounds} 轮刷出暴走宝可梦，它们会攻击所有文明。`,
       ],
-      hint: `宝可梦在射程内攻击巢穴可清除，奖励 ${reward.gold} 金 + ${reward.satisfaction} 满意度${reward.xp ? ` + ${reward.xp} 经验` : ''}。` });
+      hint: `宝可梦在射程内攻击巢穴可清除，奖励 ${reward.gold} 金 + ${reward.satisfaction} 满意度。` });
   }
   const ball = expansion?.opening?.itemBalls.find(item => item.tileIndex === index);
   if (ball) entities.push({ kind: 'resource', tone: 'info', title: '道具球', subtitle: `探索奖励${civAside('itemBall')}`,
@@ -256,20 +247,6 @@ export function describeTile(view: PlayerView, index: number): TileInfo {
       lines: [definition.description, ...(crew ? [`随行特长「${crew.name}」：${crew.label}`] : []),
         ...(improvement.damaged ? [`第 ${improvement.damagedAtRound} 轮被掠夺，修好之前没有产出；己方工匠站上去即可修复（不消耗次数）。`] : [])] });
   }
-  // v28 §1-B: a road on the tile (as last seen outside sight).
-  const road = expansion?.roads?.tiles.find(item => item.tileIndex === index);
-  if (road) entities.push({ kind: 'road', tone: road.ownerId === view.playerId ? 'own' : 'info', title: roadText(road, id => id === view.playerId ? '你' : civName(view, id)), subtitle: '道路',
-    lines: [`道路格之间（含城市）移动，地形消耗减半（向下取整，至少 1）。${road.tier >= 2 ? '2 级道路过河不加罚。' : '1 级道路过河仍加罚；主人进入第三世代后升为 2 级。'}`,
-      '交战时，敌方宝可梦站在你领地内的道路上可以拆除它。'] });
-  // v28 §1-C: an announced disaster, a storm and fertile soil on the tile.
-  const disasters = expansion?.disasters;
-  for (const item of disasters?.pending.filter(pending => pending.tiles.includes(index)) ?? []) entities.push({ kind: 'disaster', tone: 'enemy', title: `${DISASTER_NAMES[item.kind]}预警`, subtitle: `第 ${item.strikeRound} 轮结束时发生`,
-    lines: [disasterEffectText(item.kind)], hint: '把单位撤出红色斜线区域；改良受损后由工匠修复。' });
-  for (const storm of disasters?.storms.filter(item => item.tiles.includes(index)) ?? []) entities.push({ kind: 'disaster', tone: 'enemy', title: DISASTER_NAMES[storm.kind], subtitle: `持续到第 ${storm.untilRound} 轮`,
-    lines: [`进入这一格的移动消耗 +${DISASTER_RULES.storm.moveCost}；每轮结束时这里的单位受 ${DISASTER_RULES.storm.damage} 点伤害（最低剩 1）。`] });
-  const soil = disasters?.soil[index];
-  if (soil) entities.push({ kind: 'disaster', tone: 'info', title: `${SOIL_NAMES[soil.source]} · 食物 +${soil.food}`, subtitle: soil.source === 'ash' ? '火山喷发留下的沃土' : '河流泛滥留下的沃土',
-    lines: [`耕作这一格永久多 ${soil.food} 点食物（同一格最多 +${DISASTER_RULES.soilCap}）。`] });
   const project = expansion?.improvements?.projects.find(item => item.tileIndex === index);
   if (project) entities.push({ kind: 'construction', tone: 'own', title: `${IMPROVEMENTS[project.kind].name}（施工中）`, subtitle: '你的改良工程', lines: [`进度 ${project.progress}/3`] });
   const district = expansion?.districts?.tiles.find(item => item.tileIndex === index);

@@ -1,5 +1,3 @@
-// docs/design/art-gameplay-next.md phase 3 (G1, G3, G4): named cities, v28 city renaming,
-// leader agendas, diplomacy meeting scenes with 3 moods & settings toggle, and illustrated chronicle.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { planNext } from '../../src/ai/plan.ts';
@@ -29,61 +27,19 @@ async function clickHex(page: Page, hex: Hex) {
   await page.mouse.click(point.x, point.y);
 }
 
-test('phase 3: named cities everywhere, v28 rename, leader agendas, diplomacy meeting scene & toggle', async ({ page }) => {
+test('phase 3: named cities everywhere, no experimental actions', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
 
-  // 1. v27: named cities, NO rename button, NO agendas
-  await page.goto('/?seed=32&gameplay=27&size=24x16');
+  // 1. v30: named cities, NO rename button, NO agendas
+  await page.goto('/?seed=32&size=24x16');
   await page.locator('#animate').uncheck();
-  const v27Name = (await page.locator('#city-display-name').textContent())?.trim() ?? '';
-  expect(v27Name.length).toBeGreaterThanOrEqual(2);
-  expect(v27Name).not.toMatch(/^城市 \d+$/);
+  const cityName = (await page.locator('#city-display-name').textContent())?.trim() ?? '';
+  expect(cityName.length).toBeGreaterThanOrEqual(2);
+  expect(cityName).not.toMatch(/^城市 \d+$/);
   await expect(page.locator('#rename-city-btn')).toHaveCount(0);
   await openScreen(page, 'diplomacy');
   await expect(page.locator('[data-agenda]')).toHaveCount(0);
-
-  // 2. v28: city renaming updates summary, select & notice
-  await page.goto('/?seed=32&gameplay=28&size=24x16');
-  await page.locator('#animate').uncheck();
-  const initialName = (await page.locator('#city-display-name').textContent())?.trim() ?? '';
-  expect(initialName.length).toBeGreaterThanOrEqual(2);
-  expect(initialName).not.toMatch(/^城市 \d+$/);
-
-  await page.locator('#rename-city-btn').click();
-  await page.locator('#rename-city-input').fill('青松古都');
-  await page.locator('#rename-city-save').click();
-  await expect(page.locator('#city-display-name')).toHaveText('青松古都');
-  await expect(page.locator('#city-select option:checked')).toContainText('青松古都');
-  await expect(page.locator('#action-notice')).toContainText('青松古都');
-
-  // 3. v28 Diplomacy panel shows public agendas, and denouncing opens the diplomacy meeting overlay
-  await openScreen(page, 'diplomacy');
-  await expect(page.locator('[data-agenda]').first()).toBeVisible();
-  await expect(page.locator('[data-agenda]').first()).toContainText('议程 ·');
-
-  await page.locator('[data-denounce]').first().click();
-  const meeting = page.locator('#diplomacy-meeting');
-  await expect(meeting).toBeVisible();
-  await expect(meeting).toHaveAttribute('data-occasion', 'denounce');
-  await expect(meeting.locator('.dm-portrait-img')).toBeVisible();
-  await expect(meeting.locator('.dm-quote')).not.toBeEmpty();
-  await expect(meeting.locator('.dm-seal')).toHaveText(/^[和冷怒]$/);
-  await expect(meeting.locator('.dm-agenda')).toContainText('议程 ·');
-
-  // Esc closes ONLY the meeting overlay, keeping #screen-diplomacy open underneath
-  await page.keyboard.press('Escape');
-  await expect(meeting).toHaveCount(0);
-  await expect(page.locator('#screen-diplomacy')).toBeVisible();
-
-  // 4. Turning off diplomacy scenes in menu suppresses subsequent meetings
-  await openScreen(page, 'menu');
-  const toggle = page.locator('#diplomacy-scenes-toggle');
-  await expect(toggle).toBeChecked();
-  await toggle.uncheck();
-  await openScreen(page, 'diplomacy');
-  await page.locator('[data-denounce]:not([disabled])').first().click();
-  await expect(page.locator('#diplomacy-meeting')).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
@@ -92,7 +48,7 @@ test('phase 3: illustrated chronicle appears in log screen, era review overlay, 
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
 
-  await page.goto('/?seed=32&gameplay=28&size=24x16');
+  await page.goto('/?seed=32&size=24x16');
   await page.locator('#animate').uncheck();
 
   // Chronicle panel inside #screen-log has the seeded founding capital illustration
@@ -123,7 +79,7 @@ test('phase 3: illustrated chronicle appears in log screen, era review overlay, 
   expect(errors).toEqual([]);
 });
 
-test('C1: battle -> save -> load preserves chronicle count, and mid-game v28 import does not re-pop firstMeet for known diplomacy neighbors', async ({ page }) => {
+test('C1: battle -> save -> load preserves chronicle count, and mid-game v30 import does not re-pop firstMeet for known diplomacy neighbors', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
@@ -164,9 +120,9 @@ test('C1: battle -> save -> load preserves chronicle count, and mid-game v28 imp
   expect(await page.locator('#chronicle-panel .chronicle-item strong').allTextContents()).toEqual(titlesBeforeSave);
   await closeScreen(page);
 
-  // Part 2: Import a real mid-game v28 save -> chronicle reconstructed (>= 2 entries), known diplomacy neighbors never trigger firstMeet.
+  // Part 2: Import a real mid-game v30 save -> chronicle reconstructed (>= 2 entries), known diplomacy neighbors never trigger firstMeet.
   const setup: GameSetup = {
-    seed: 7, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 28, disasters: 'low',
+    seed: 7, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
     players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
       { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'lance' },
@@ -190,10 +146,10 @@ test('C1: battle -> save -> load preserves chronicle count, and mid-game v28 imp
     state = res.state;
     commands.push(cmd);
   }
-  const commandLog: CommandLog = { version: 1, ...gameVersions(setup), contentVersion: state.contentVersion, setup, commands };
+  const commandLog: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
   const midSave = serializeSave(state, commandLog);
 
-  await page.locator('#import-save').setInputFiles({ name: 'mid-v28.json', mimeType: 'application/json', buffer: Buffer.from(midSave) });
+  await page.locator('#import-save').setInputFiles({ name: 'mid-v30.json', mimeType: 'application/json', buffer: Buffer.from(midSave) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 60_000 });
   await page.locator('#animate').uncheck();
 
@@ -202,28 +158,5 @@ test('C1: battle -> save -> load preserves chronicle count, and mid-game v28 imp
   await openScreen(page, 'diplomacy');
   const listedNeighbors = await page.locator('#diplomacy .diplomacy-list > li').count();
   expect(listedNeighbors).toBeGreaterThanOrEqual(1);
-  await closeScreen(page);
-
-  // Even when every living foreign civ listed in diplomacy enters sight right after load, no firstMeet popup fires.
-  const firstMeetTriggered = await page.evaluate(async () => {
-    const mod = await import('/src/browser/main.ts' as string);
-    const before = mod.session.getView();
-    const after = structuredClone(before);
-    after.round += 1;
-    for (const civ of after.civilizations) {
-      if (civ.id !== after.playerId && !civ.eliminated) {
-        after.cities.push({ id: 9000 + civ.id, ownerId: civ.id, position: { q: 1, r: 1 }, headquartersOf: civ.id });
-      }
-    }
-    mod.diplomacyScene.observe(before, after, []);
-    const modal = document.querySelector<HTMLElement>('#diplomacy-meeting');
-    return modal?.dataset.occasion ?? null;
-  });
-  expect(firstMeetTriggered).toBeNull();
-
-  // Also advance a real turn and verify no firstMeet modal pops.
-  await page.locator('#end-turn').click({ modifiers: ['Shift'] });
-  await expect(page.locator('#diplomacy-meeting[data-occasion="firstMeet"]')).toHaveCount(0);
-
   expect(errors).toEqual([]);
 });

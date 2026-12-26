@@ -8,7 +8,7 @@ import { viewIsRivalUnit } from '../core/rivals.ts';
 
 /**
  * Extra attack score against a wild Pokémon that this hit (its minimum damage) leaves exhausted — not knocked out, at most the threshold —
- * while the civilization can throw a ball (domestication and a ball in stock) with an own Pokémon within 2 tiles. 0 before v27.
+ * while the civilization can throw a ball (domestication and a ball in stock) with an own Pokémon within 2 tiles.
  */
 export function exhaustAttackBonus(view: PlayerView, target: MapUnit, minDamage: number, content: Content): number {
   if (target.ownerId !== null || target.kind !== 'pokemon' || target.exhaustedUntilRound !== undefined

@@ -12,8 +12,8 @@ import { isMapUnit } from '../../src/core/model.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
 /** Gameplay v25 rule fixes from docs/design/balance/gate-v24-ai.md ("needs a rule change"); v24 keeps the old behaviour. */
-const setup = (gameplayVersion: 27): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-  gameplayVersion, players: [
+const setup = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
+  gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'misty' },
     { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
   ] });
@@ -34,7 +34,7 @@ function inlandCapital(state: GameState) {
 }
 
 test('fix 1: queueing a water-only species in an inland city is refused', () => {
-  const state = createGame(setup(27)), city = inlandCapital(state), player = state.players[0];
+  const state = createGame(setup()), city = inlandCapital(state), player = state.players[0];
   player.registeredSpeciesIds.push('magikarp'); player.research.unlockedIds.push('seafaring');
   const result = act(state, 0, { type: 'SetProductionQueue', cityId: city.id, orders: [{ item: { kind: 'pokemon', defId: 'magikarp' } }] });
   expect(result.ok).toBe(false);
@@ -43,7 +43,7 @@ test('fix 1: queueing a water-only species in an inland city is refused', () => 
 });
 
 test('fix 2: new units avoid the tiles beside a striking wild Pokémon when another tile is free', () => {
-  const state = createGame(setup(27)), city = inlandCapital(state), content = contentFor(state.setup);
+  const state = createGame(setup()), city = inlandCapital(state), content = contentFor(state.setup);
   const free = neighbors(city.position, state.map).sort((a, b) => hexToIndex(a, state.map)! - hexToIndex(b, state.map)!);
   const beside = neighbors(free[0], state.map).find(hex => hexDistance(hex, city.position, state.map) === 2)!;
   state.units[900] = createMapUnit({ kind: 'pokemon', speciesId: 'geodude' }, 900, null, beside, content);
@@ -56,8 +56,8 @@ test('fix 2: new units avoid the tiles beside a striking wild Pokémon when anot
   expect(hexDistance(position, beside, state.map)).toBeGreaterThan(1);
 });
 
-function faithTable(version: 27): GameState {
-  const state = createGame(setup(version));
+function faithTable(): GameState {
+  const state = createGame(setup());
   const civ = state.expansion!.civilization.players[0];
   civ.lifetimeOfferings = FAITH_RULES.foundLifetime; civ.offeringPoints = FAITH_RULES.foundCost + 100;
   const result = act(state, 0, { type: 'FoundFaith', legend: 'lugia', tenets: ['missionaries', 'shrineGold'] });
@@ -69,13 +69,13 @@ function faithTable(version: 27): GameState {
   for (let i = 0; i < 3; i++) { next.cities[970 + i] = createCity(970 + i, 1, { q: hq.position.q + 2 + i, r: hq.position.r + 6 }, false); next.cities[970 + i].ownerId = null; }
   return next;
 }
-test('fix 3: v27 faith victory counts neutral cities, so an elimination no longer lowers the bar', () => {
-  const v27 = faithTable(27);
-  expect(faithCities(v27)).toHaveLength(10);
-  resolveFaithRound(v27, GAME_CONTENT);
-  expect(v27.outcome).toBeNull();
+test('fix 3: v30 faith victory counts neutral cities, so an elimination no longer lowers the bar', () => {
+  const v30 = faithTable();
+  expect(faithCities(v30)).toHaveLength(10);
+  resolveFaithRound(v30, GAME_CONTENT);
+  expect(v30.outcome).toBeNull();
   // Neutral cities that kept following the faith still count for it.
-  const following = faithTable(27);
+  const following = faithTable();
   for (const id of [970, 971, 972]) following.expansion!.faith!.cityFaith[id] = 0;
   resolveFaithRound(following, GAME_CONTENT);
   expect(following.outcome).toMatchObject({ kind: 'faith', winners: [0] });

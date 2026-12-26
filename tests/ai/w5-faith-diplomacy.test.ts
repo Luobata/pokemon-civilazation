@@ -15,7 +15,7 @@ import type { RuleQueries } from '../../src/ai/query.ts';
 import type { RejectedCitySite } from '../../src/ai/memory.ts';
 import { AI_THRESHOLDS } from '../../src/ai/thresholds.ts';
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
-import type { EraProgression, GameplayVersion } from '../../src/content/eras.ts';
+import type { EraProgression } from '../../src/content/eras.ts';
 import type { TenetId } from '../../src/content/faith-legends.ts';
 import { OBJECTIVE_IDS } from '../../src/content/opening.ts';
 import { FAITH_V30_TUNING } from '../../src/content/pace-v30.ts';
@@ -389,7 +389,6 @@ function computeStepDiff(
 }
 
 function makeSetup(
-  gameplayVersion: GameplayVersion = 30,
   personalities: AiPersonality[] = ['aggressive', 'expansion', 'conservative'],
   eraProgression: EraProgression = 'simple-v1',
   seed = 2027,
@@ -402,7 +401,7 @@ function makeSetup(
     roundLimit: 100,
     expansionVersion: 1,
     eraProgression,
-    gameplayVersion,
+    gameplayVersion: 30 as const,
     players: personalities.map((personality, id) => ({
       id,
       controller: 'ai' as const,
@@ -569,7 +568,7 @@ function planFaithVerified(
       actorId: view.playerId,
       commandSeq: view.commandSeq,
       personality: view.economy.player.personality,
-      route: (view.gameplayVersion ?? 0) >= 30 ? 'B' : 'legacy-lt-v30',
+      route: 'B',
       mainEqualsTrace,
       progressSources: null,
       round1Restriction: null,
@@ -621,7 +620,7 @@ function execFaithPlanned(
       actorId: view.playerId,
       commandSeq: view.commandSeq,
       personality: view.economy.player.personality,
-      route: (view.gameplayVersion ?? 0) >= 30 ? 'B' : 'legacy-lt-v30',
+      route: 'B',
       mainEqualsTrace,
       progressSources: null,
       round1Restriction: null,
@@ -911,7 +910,7 @@ function makeCompetitionFixture(options: {
     watchRoute = 'pokedex',
   } = options;
 
-  const state = createGame(makeSetup(30, [personality, 'expansion', 'conservative'], eraProgression, 2027));
+  const state = createGame(makeSetup([personality, 'expansion', 'conservative'], eraProgression, 2027));
   const content = contentFor(state.setup);
   state.round = 2;
   state.activePlayerId = 0;
@@ -989,7 +988,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   // =========================================================================
 
   test('F1: multi-faith purify aggregation uses single-faith max >= 50 (C3-1); 30+20 and 49+49 skip, 50+1 purifies even when unfounded', () => {
-    const state = createGame(makeSetup(30));
+    const state = createGame(makeSetup());
     const content = contentFor(state.setup);
     state.round = 2;
     const hq0 = state.players[0].headquartersCityId;
@@ -1034,7 +1033,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('F2: purify gold reserve (39/40/69/70), 3-round cooldown (R+2 vs R+3), and detach boundary (84->49 vs 85->50)', () => {
-    const state = createGame(makeSetup(30));
+    const state = createGame(makeSetup());
     const content = contentFor(state.setup);
     state.round = 5;
     const hq0 = state.players[0].headquartersCityId;
@@ -1089,7 +1088,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('F3: faith >=75% city priority, multi-city gold 70/109/110, mixed-founder non-stitching, pokedex-only control, permutation stability', () => {
-    const state = createGame(makeSetup(30));
+    const state = createGame(makeSetup());
     const content = contentFor(state.setup);
     state.round = 3;
     const hq0 = state.players[0].headquartersCityId;
@@ -1167,7 +1166,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('F4: foreign city spread stops at pressureCap 150 (149 kept), skips to secondary city, and never leaks hidden foreign pressure', () => {
-    const state = createGame(makeSetup(30));
+    const state = createGame(makeSetup());
     const content = contentFor(state.setup);
     state.round = 3;
     const hq0 = state.players[0].headquartersCityId;
@@ -1222,7 +1221,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('F5: own city at cap 150 — tie stops, purify->115 enables convert-now, smaller non-current founder blocks, empty row converts, missing key reports insufficient-data', () => {
-    const state = createGame(makeSetup(30));
+    const state = createGame(makeSetup());
     const content = contentFor(state.setup);
     state.round = 3;
     const hq0 = state.players[0].headquartersCityId;
@@ -1307,7 +1306,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('F6: spread legality negatives (unfounded, neutral, own faith, remembered-only, explored-only, dist 8/9, age 0/1, repeat, other target, purify cooldown isolation)', () => {
-    const state = createGame(makeSetup(30));
+    const state = createGame(makeSetup());
     const content = contentFor(state.setup);
     state.round = 4;
     const hq0 = state.players[0].headquartersCityId;
@@ -1400,7 +1399,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(planFaithVerified(observe(spreadFirst.state, 0, content), { subcase: 'second-spread-621-no-repeat' })).toEqual({ type: 'SpreadFaith', cityId: 621 });
 
     // Purify cooldown on city A does not block purifying city B
-    const sPur = createGame(makeSetup(30));
+    const sPur = createGame(makeSetup());
     sPur.round = 4;
     const cA = sPur.players[0].headquartersCityId;
     const cB = 625;
@@ -1422,7 +1421,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
       ['normal', ['shrineGold', 'harmony'] as [TenetId, TenetId], 20, 30, 40],
       ['missionaries', ['missionaries', 'shrineGold'] as [TenetId, TenetId], 15, 23, 50],
     ] as const) {
-      const state = createGame(makeSetup(30));
+      const state = createGame(makeSetup());
       const content = contentFor(state.setup);
       state.round = 3;
       const hq0 = state.players[0].headquartersCityId;
@@ -1562,7 +1561,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('D1: threat table excludes self/eliminated, tracks 74->75->84->85->74, never sums 40+40, prefers realtime faithProgress (incl. 0 conflict vs watch 85)', () => {
-    const state = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative']));
+    const state = createGame(makeSetup(['aggressive', 'expansion', 'conservative']));
     const content = contentFor(state.setup);
     state.round = 5;
     quietExpansionForActor(state, 0);
@@ -1640,7 +1639,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('D2: three-player threat alliance block (A=75%, B=74%) rejects A, allows B, leaves outbound/existing alliance and trade intact', () => {
-    const state = createGame(makeSetup(30, ['expansion', 'expansion', 'conservative']));
+    const state = createGame(makeSetup(['expansion', 'expansion', 'conservative']));
     const content = contentFor(state.setup);
     state.round = 3;
     // Keep only 1 own combat unit so era strategicAllianceBlock (< 2 combat) does not fire.
@@ -1707,7 +1706,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('D3: aggressive R1 by-handling-round (C4-4) blocks ProposeAlliance & rejects inbound, leaves trade untouched, unlocks R2 (or R12 after R1 reject), spares other personalities', () => {
-    const baseState = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative']));
+    const baseState = createGame(makeSetup(['aggressive', 'expansion', 'conservative']));
     const content = contentFor(baseState.setup);
     baseState.round = 1;
     // 1 combat unit each to avoid era strategicAllianceBlock.
@@ -1908,7 +1907,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('D6: W6 CallToArms takes precedence over Steps 3–8 (incl. 70g purify), triangular alliance join without betrayal gold, all 3 personalities ratio/trust/league boundaries, 2 simultaneous valid CTAs in array order & next-command after invalidation', () => {
-    let state = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative']));
+    let state = createGame(makeSetup(['aggressive', 'expansion', 'conservative']));
     const content = contentFor(state.setup);
     state.round = 2;
     // Triangular alliance: actor 2 allied with both 0 (aggressor) and 1 (defender).
@@ -2033,7 +2032,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
     // 7. TWO SIMULTANEOUSLY VALID CallToArms requests (4-player real DeclareWar chain):
     //    Actor 3 allied with both defenders 1 and 2; aggressor 0 declares war on 1 (reqA) and on 2 (reqB).
-    let sTwo = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative', 'expansion']));
+    let sTwo = createGame(makeSetup(['aggressive', 'expansion', 'conservative', 'expansion']));
     const cTwo = contentFor(sTwo.setup);
     sTwo.round = 2;
     sTwo.expansion!.civilization.relations[relationKey(1, 3)].allianceSinceRound = 1;
@@ -2239,17 +2238,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(rCool.trace.cities[dCool.cityCId]?.purify?.viewStatus).toMatchObject({ ok: false, reason: 'purify-cooldown' });
   });
 
-  test('X1: missing expansion, v27/v28/v29 legacy chain, entry guards (outcome/inactive/eliminated), hidden-state invariance', () => {
-    // 1. v27, v28, v29 never evaluate v30 Steps 3–5
-    for (const version of [27, 28, 29] as const) {
-      const s = createGame(makeSetup(version));
-      const v = observe(s, 0, contentFor(s.setup));
-      const { trace } = planVerified(v, queryFor(s));
-      expect(trace.context.isV30).toBe(false);
-      expect(trace.stages.v30Purify).toBe('not-evaluated');
-      expect(trace.stages.v30AllianceReject).toBe('not-evaluated');
-      expect(trace.stages.v30UrgentWar).toBe('not-evaluated');
-    }
+  test('X1: missing expansion, entry guards (outcome/inactive/eliminated), hidden-state invariance', () => {
 
     // 2. v30 without expansion skips Steps 3–5 cleanly
     const sNoExp = createGame({
@@ -2461,7 +2450,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
   test('N7: W6 reparations demand recomputes after Step 3 Purify (70->30g -> maxPay 18: accepts 18, rejects 19 & 31; control without purify accepts all three)', () => {
     const buildReparationState = (withPurify: boolean, demandGold: number) => {
-      const state = createGame(makeSetup(30, ['expansion', 'aggressive', 'conservative']));
+      const state = createGame(makeSetup(['expansion', 'aggressive', 'conservative']));
       const content = contentFor(state.setup);
       state.round = 6;
       const hq0 = state.players[0].headquartersCityId;
@@ -2515,7 +2504,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     //         with distinct targets (CTA defender=3/aggressor=1 vs blocked alliance proposer=2 vs urgent war=1),
     //         stepped sequentially via real `step()` + `observe()` (strictly incrementing commandSeq, ZERO view patching!).
     // -----------------------------------------------------------------------
-    let sChain = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative', 'expansion']));
+    let sChain = createGame(makeSetup(['aggressive', 'expansion', 'conservative', 'expansion']));
     const cChain = contentFor(sChain.setup);
     sChain.round = 2;
     const hq0 = sChain.players[0].headquartersCityId;
@@ -2900,7 +2889,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     }> = [];
 
     // 1. D1 conflict (0 vs 85)
-    const sD1 = createGame(makeSetup(30));
+    const sD1 = createGame(makeSetup());
     sD1.round = 3;
     quietExpansionForActor(sD1, 0);
     const vD1 = observe(sD1, 0, contentFor(sD1.setup));
@@ -2917,7 +2906,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     });
 
     // 2. F5 missing key & empty row
-    const sF5 = createGame(makeSetup(30));
+    const sF5 = createGame(makeSetup());
     sF5.round = 3;
     const hq0 = sF5.players[0].headquartersCityId;
     const posA = findTileAtExactDistance(sF5, sF5.cities[hq0].position, 2);
@@ -2949,7 +2938,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     });
 
     // 3. Active CallToArms early exit
-    let sCta = createGame(makeSetup(30));
+    let sCta = createGame(makeSetup());
     sCta.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     sCta = ok(sCta, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
     sCta.activePlayerId = 2;
@@ -3133,7 +3122,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
   test('N11: same-round next-seq urgent war after legacy 2-player dissolve or CTA refusal (with cooldown & still-allied controls)', () => {
     // Part A: 2-player era endgame legacy dissolve -> same-round next commandSeq urgent declares war!
-    const s2p = createGame(makeSetup(30, ['aggressive', 'expansion']));
+    const s2p = createGame(makeSetup(['aggressive', 'expansion']));
     const content2 = contentFor(s2p.setup);
     s2p.round = 3;
     const hq0 = s2p.players[0].headquartersCityId;
@@ -3170,7 +3159,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(planVerified(v2pCool, queryFor(s2pAfter)).command.action.type).not.toBe('DeclareWar');
 
     // Part B: 3-player CTA refusal (trust 19) dissolves alliance -> same-round next commandSeq urgent declares war on former ally!
-    let s3p = createGame(makeSetup(30, ['aggressive', 'expansion', 'conservative']));
+    let s3p = createGame(makeSetup(['aggressive', 'expansion', 'conservative']));
     const content3 = contentFor(s3p.setup);
     s3p.round = 3;
     const p0Hq = s3p.players[0].headquartersCityId;
@@ -3204,7 +3193,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('N12: 2-player alliance policy merge — simple-v1 cap 0 allows legacy dissolve; synthetic no-era keeps greatPeople cap 2 or fallback max(1, livingOpponents) >= 1 (incl. 0 opponents)', () => {
-    const state = createGame(makeSetup(30, ['expansion', 'conservative']));
+    const state = createGame(makeSetup(['expansion', 'conservative']));
     const content = contentFor(state.setup);
     state.round = 3;
     state.expansion!.civilization.relations[relationKey(0, 1)].allianceSinceRound = 1;
@@ -3218,33 +3207,16 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(rEra.command.action).toEqual({ type: 'DissolveAlliance', targetPlayerId: 1 });
     expect(rEra.trace.alliancePolicy?.mergedMaximumAllies).toBe(0);
 
-    // 2. Synthetic no-era WITH greatPeople wrapper -> cap 2, does NOT dissolve existing alliance!
-    const vNoEraGp = structuredClone(vEra);
-    delete (vNoEraGp as PlayerView & { eraProgression?: EraProgression }).eraProgression;
-    vNoEraGp.expansion!.greatPeople = {
-      owned: [],
-      current: { scientist: null, engineer: null, merchant: null, general: null, artist: null },
-      points: { scientist: 0, engineer: 0, merchant: 0, general: 0, artist: 0 },
-      passed: {},
-      claimed: [],
-    } as unknown as NonNullable<PlayerView['expansion']>['greatPeople'];
-    const rGp = planVerified(vNoEraGp, queryFor(state));
-    expect(rGp.command.action.type).not.toBe('DissolveAlliance');
-    expect(rGp.trace.alliancePolicy?.mergedMaximumAllies).toBe(2);
-    expect(rGp.trace.alliancePolicy?.mergedBlockedTargetPlayerIds).toEqual([1]);
-
-    // 3. Synthetic no-era WITHOUT greatPeople wrapper -> fallback max(1, 1) = 1, does NOT dissolve existing alliance!
     const vNoEraPlain = structuredClone(vEra);
     delete (vNoEraPlain as PlayerView & { eraProgression?: EraProgression }).eraProgression;
-    delete vNoEraPlain.expansion!.greatPeople;
     const rPlain = planVerified(vNoEraPlain, queryFor(state));
     expect(rPlain.command.action.type).not.toBe('DissolveAlliance');
     expect(rPlain.trace.alliancePolicy?.mergedMaximumAllies).toBe(1);
     expect(rPlain.trace.alliancePolicy?.mergedBlockedTargetPlayerIds).toEqual([1]);
 
     // 4. 0 living opponents: merge helper never yields 0 when constructing fallback, and with no new blocks passes undefined without fabricating actions.
-    const mergeEmpty = mergeCivilizationAlliancePolicy(undefined, [], 0, false, false, false);
-    const mergeOneBlock = mergeCivilizationAlliancePolicy(undefined, [1], 0, false, false, false);
+    const mergeEmpty = mergeCivilizationAlliancePolicy(undefined, [], 0, false, false);
+    const mergeOneBlock = mergeCivilizationAlliancePolicy(undefined, [1], 0, false, false);
     expect(mergeEmpty.policy).toBeUndefined();
     expect(mergeOneBlock.policy?.maximumAllies).toBe(1);
     if (auditEnabled) {
@@ -3280,7 +3252,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
   test('N13: R1 seat-order asymmetry under C4-4 recommended (first-mover aggressive accepts in R2 vs second-mover rejects in R1 locking until R12) + cap-full & strategic-block controls', () => {
     const buildR1 = (personalities: AiPersonality[]) => {
-      const s = createGame(makeSetup(30, personalities));
+      const s = createGame(makeSetup(personalities));
       const content = contentFor(s.setup);
       s.round = 1;
       s.units = {};
@@ -3349,7 +3321,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
   test('N14: pokedex jump <75%->100% unregistered skips new alarm (registered refreshes to 100 keeping round) + bidirectional diplomacy/civ peace mismatch blocks RespondAlliance in Step 4 and Step 7 without mutating view', () => {
     // Part A: Pokedex jump from <75% straight to 100% (visitor species, regional dex not won)
-    const sDex = createGame(makeSetup(30));
+    const sDex = createGame(makeSetup());
     const content = contentFor(sDex.setup);
     sDex.round = 4;
     const target = sDex.expansion!.world.victory!.targetDocumentedSpecies;
@@ -3374,7 +3346,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(planVerified(vReg, queryFor(sDex)).trace.threats[1]).toMatchObject({ maxPercent: 100, allianceBlockedByThreat: true, atUrgent85: true });
 
     // Part B: Bidirectional peace mismatch blocks RespondAlliance in BOTH Step 4 and Step 7 without mutating input view!
-    const sMis = createGame(makeSetup(30, ['expansion', 'expansion', 'conservative']));
+    const sMis = createGame(makeSetup(['expansion', 'expansion', 'conservative']));
     const cMis = contentFor(sMis.setup);
     sMis.round = 3;
     quietExpansionForActor(sMis, 0, { allowRelations: true });
@@ -3414,7 +3386,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
 
   test('N15: both offering entry points & caps — shrine city (0 sanctuaries, cap 60, food>=20/gold>=80) vs sanctuary path (1 sanctuary, cap 80, food>=10/gold>=120, 4 phantoms summoned per §5.2)', () => {
     // Group 1: planFaithAction shrine path (0 sanctuaries -> cap 60)
-    const s1 = createGame(makeSetup(30));
+    const s1 = createGame(makeSetup());
     const c1 = contentFor(s1.setup);
     s1.round = 3;
     const hq0 = s1.players[0].headquartersCityId;
@@ -3449,7 +3421,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
     expect(planVerified(observe(s1, 0, c1), queryFor(s1)).command.action).toEqual({ type: 'MakeOffering', cityId: hq0, resource: 'gold' });
 
     // Group 2: planOfferingOrPhantom sanctuary path (1 sanctuary -> cap 80; 4 of 5 phantoms summoned so next summon costs 90 > 80 and allPhantomsSummoned is false!)
-    const s2 = createGame(makeSetup(30));
+    const s2 = createGame(makeSetup());
     const c2 = contentFor(s2.setup);
     s2.round = 3;
     const hq2 = s2.players[0].headquartersCityId;
@@ -3488,7 +3460,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('N16: 2-player endgame stale callToArms — synthetic view retains stale entry blocking legacy DissolveAlliance, while real observe() filters it and dissolves', () => {
-    const state = createGame(makeSetup(30, ['expansion', 'conservative', 'aggressive']));
+    const state = createGame(makeSetup(['expansion', 'conservative', 'aggressive']));
     const content = contentFor(state.setup);
     state.round = 3;
     state.expansion!.civilization.relations[relationKey(0, 1)].allianceSinceRound = 1;
@@ -3515,7 +3487,7 @@ describe('W5 second batch (v30 A3/A4 Route B): all 32 scenarios (F1–F7, D1–D
   });
 
   test('N17: step() wraps UnitRemoved(deficitDisbanded) inside event.payload (explaining why baseline-run.mts disband=0 cannot prove zero disbands)', () => {
-    const state = createGame(makeSetup(30, ['expansion', 'aggressive']));
+    const state = createGame(makeSetup(['expansion', 'aggressive']));
     const content = contentFor(state.setup);
     // Put seat 0 on its 2nd consecutive deficit round with negative gold and 2 pokemon -> resolveEconomy disbands 1 unit!
     const hq0Pos = state.cities[state.players[0].headquartersCityId].position;

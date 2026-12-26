@@ -5,7 +5,7 @@ import type { BiomeId } from '../../src/content/rules.ts';
 import type { SpeciesId } from '../../src/content/species.ts';
 import type { StarterId } from '../../src/content/units.ts';
 import type { Hex } from '../../src/core/hex.ts';
-import type { AiPersonality, Command, DisasterFrequency, GameOutcome, ProductionItem, Score, VisionOcclusion } from '../../src/core/model.ts';
+import type { AiPersonality, Command, GameOutcome, ProductionItem, Score, VisionOcclusion } from '../../src/core/model.ts';
 import type { VictoryRoute, VictoryWatchAlarm } from '../../src/core/victory-watch.ts';
 
 export type ArenaStyleId = 'conquest' | 'science' | 'faith' | 'economy' | 'diplomacy';
@@ -70,7 +70,6 @@ export type MatchConfigInput = {
   gameplayVersion?: GameplayVersion;
   eraProgression?: EraProgression;
   visionOcclusion?: VisionOcclusion;
-  disasters?: DisasterFrequency;
   seats: SeatSpec[];
 };
 
@@ -89,7 +88,6 @@ export type MatchMeta = {
   gameplayVersion: GameplayVersion;
   eraProgression: EraProgression;
   visionOcclusion?: VisionOcclusion;
-  disasters?: DisasterFrequency;
   seats: SeatSpec[];
   eliminatedSeatIds?: number[];
   saveSha256: string;
@@ -282,7 +280,6 @@ export type LegalCityActions = {
   rushProduction: LegalActionEntry | null;
   weather: LegalActionEntry[];
   reclaim: LegalActionEntry | null;
-  governors: LegalActionEntry[];
   leaderCityActions: LegalActionEntry[];
 };
 
@@ -580,7 +577,6 @@ export type ProjectedMatchMeta = {
   gameplayVersion: GameplayVersion;
   eraProgression: EraProgression;
   visionOcclusion?: VisionOcclusion;
-  disasters?: DisasterFrequency;
   seats: PublicSeatInfo[];
   commandSeq: number;
   round: number;

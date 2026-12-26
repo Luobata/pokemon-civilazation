@@ -26,14 +26,14 @@ export function evolutionOptions(content: Content, speciesId: SpeciesId): Evolut
   if (!species?.evolution) return [];
   return [{ ...species.evolution, ...species.evolutionCondition }, ...(species.branches ?? [])];
 }
-/** Active stone alternative for `option` at `gameplayVersion`, or null when none applies. */
-export function activeStoneAlternative(option: EvolutionOption, gameplayVersion?: number): StoneId | null {
+/** Active stone alternative for `option`, or null when none applies. */
+export function activeStoneAlternative(option: EvolutionOption): StoneId | null {
   const alt = option.stoneAlternative;
-  return alt && (gameplayVersion ?? 0) >= alt.since ? alt.stoneId : null;
+  return alt?.stoneId ?? null;
 }
-/** True when `option` allows skipping its day/night or biome condition with `stoneId` at `gameplayVersion`. */
-export function stoneAlternativeMatches(option: EvolutionOption, stoneId: StoneId, gameplayVersion?: number): boolean {
-  return activeStoneAlternative(option, gameplayVersion) === stoneId;
+/** True when `option` allows skipping its day/night or biome condition with `stoneId`. */
+export function stoneAlternativeMatches(option: EvolutionOption, stoneId: StoneId): boolean {
+  return activeStoneAlternative(option) === stoneId;
 }
 export type EvolutionContext = { generation: number; round: number; biome: BiomeId | null };
 /** Why an option is unavailable right now (null = conditions met); XP, gold and tech are checked by the caller. */

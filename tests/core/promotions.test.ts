@@ -3,7 +3,6 @@ import { GAME_CONTENT, contentFor } from '../../src/content/units.ts';
 import type { SpeciesId } from '../../src/content/units.ts';
 import { PROMOTION_RULES } from '../../src/content/promotions.ts';
 import type { PromotionTrait } from '../../src/content/promotions.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { planNext } from '../../src/ai/plan.ts';
 import { rememberCityRejection } from '../../src/ai/memory.ts';
@@ -24,12 +23,12 @@ import { pendingPromotions, promotionsEarned, recordPromotions } from '../../src
 import { parseAuditAction } from '../../src/audit/commands.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
-const duel = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'oak' }] });
 const act = (state: GameState, action: Command['action']) => step(state, { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action });
 /** Two Pokémon facing each other on open grassland at war; unit 9000 (player 0) attacks 9001 (player 1). */
-function arena(attacker: SpeciesId, defender: SpeciesId, version: GameplayVersion = 27): GameState {
-  const state = createGame(duel(version), GAME_CONTENT);
+function arena(attacker: SpeciesId, defender: SpeciesId): GameState {
+  const state = createGame(duel(), GAME_CONTENT);
   state.map.tiles.fill('grassland'); state.units = {};
   state.diplomacy[0].status = 'war';
   state.cities[state.players[0].headquartersCityId].position = { q: 3, r: 3 };
@@ -49,9 +48,9 @@ const preview = (state: GameState, target: { kind: 'unit' | 'city'; id: number }
   return result;
 };
 
-test('promotions initialize on v27; the command parses strictly', () => {
-  expect(createGame(duel(27), GAME_CONTENT).expansion!.promotions).toEqual({ units: {} });
-  expect(gameVersions({ gameplayVersion: 27 })).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
+test('promotions initialize on v30; the command parses strictly', () => {
+  expect(createGame(duel(), GAME_CONTENT).expansion!.promotions).toEqual({ units: {} });
+  expect(gameVersions()).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
   expect(parseAuditAction({ type: 'PromoteUnit', unitId: 3, trait: 'swift' })).toEqual({ type: 'PromoteUnit', unitId: 3, trait: 'swift' });
   expect(() => parseAuditAction({ type: 'PromoteUnit', unitId: 3, trait: 'flying' })).toThrow();
   expect([0, 5, 6, 13, 14, 24, 99].map(promotionsEarned)).toEqual([0, 0, 1, 1, 2, 3, 3]);
@@ -152,8 +151,8 @@ test('疾行 adds one movement and 再生 heals 5 HP outside territory', () => {
   expect(heal(['regenerate']) - heal([])).toBe(PROMOTION_RULES.regenerateHealing);
 });
 
-test('a real v27 AI game promotes veterans and replays exactly', () => {
-  const setup: GameSetup = { seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27, players: [
+test('a real AI game promotes veterans and replays exactly', () => {
+  const setup: GameSetup = { seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30, players: [
     { id: 0, controller: 'ai', personality: 'aggressive', leaderId: 'lance' }, { id: 1, controller: 'ai', personality: 'aggressive', leaderId: 'giovanni' },
     { id: 2, controller: 'ai', personality: 'expansion', leaderId: 'oak' }] };
   const content = contentFor(setup);
@@ -178,7 +177,7 @@ test('a real v27 AI game promotes veterans and replays exactly', () => {
     expect(record.traits.length).toBeLessThanOrEqual(promotionsEarned(record.merit));
     expect(new Set(record.traits).size).toBe(record.traits.length);
   }
-  const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+  const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
   expect(state.schemaVersion).toBe(22);
   expect(canonicalSerialize(replay(log))).toBe(canonicalSerialize(state));
 }, 120_000);

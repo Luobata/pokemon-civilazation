@@ -9,7 +9,6 @@ import { PACE_V27_SECTIONS } from './pace-v27.ts';
 import { PACE_ECONOMY_SECTIONS } from './pace-economy.ts';
 import { PACE_EVENT_SECTIONS } from './pace-events.ts';
 import { LEAGUE_TRAINER_SECTIONS } from './league-trainers.ts';
-import { V28_SECTIONS } from './v28.ts';
 import { BUILD_GRAPH_SECTION } from './build-graph/section.ts';
 
 export type GuideSection = { id: string; group: string; title: string; badge?: string; html: string };
@@ -74,7 +73,7 @@ const CHAPTERS: readonly GuideSection[] = [
     ${T.biomeTable()}
     <ul>
       <li><strong>移动</strong>：飞行只是允许通过某些地形，不降低消耗。大多数陆地宝可梦和开拓队能走草原、森林、山地、荒漠、雪原，但<strong>不能进入火山和海洋</strong>；火系的小火龙一系和小火马一系可以进火山；杰尼龟一系可以下海；鲤鱼王、暴鲤龙、乘龙只能在海里；喷火龙、快龙和波波一系可以去任何地形。</li>
-      <li><strong>战斗地形</strong>：防守方站在森林或山地时战斗力 +5；攻击方站在山地（且防守方不在森林/山地）时战斗力 +5（旧版对局分别是受伤 ×0.8、伤害 ×1.2）。</li>
+      <li><strong>战斗地形</strong>：防守方站在森林或山地时战斗力 +5；攻击方站在山地（且防守方不在森林/山地）时战斗力 +5。</li>
       <li><strong>地图上的其他东西</strong>：进化石矿脉、普通树果丛、稀有树果、野生宝可梦巢穴、霸主（稀有宝可梦营地）、圣所。详见「世界系统」。</li>
     </ul>
     <h3>东西环绕（v22 新增）</h3>
@@ -83,7 +82,6 @@ const CHAPTERS: readonly GuideSection[] = [
       <li><strong>所有规则都按环绕计算</strong>：移动与寻路、视野、射程、控制区、夹击、领土、城市间距（建城至少隔 4 格）、商路距离，以及巢穴、资源、道具球、圣所、传说踪迹的摆放和 AI 的判断。例如最东一列的单位能看到、也能打到最西一列 2 格内的敌人。</li>
       <li><strong>极地</strong>：最北、最南一行全是雪原（原本是海洋的仍是海洋），次外一行大多也是雪原；火山仍在地图边缘（现在只有南北两端）成簇出现。出生点离南北两端至少 2 格，东西方向不受限制，彼此距离按环绕后的最短距离算。</li>
       <li><strong>镜头</strong>：左右拖动可以一直平移，接缝处无缝衔接（画出相邻的地图副本）；点击、悬停、攻击目标、移动范围、城市标签在接缝两侧都正常。按 F 仍然居中显示整张地图。</li>
-      <li>v21 及更早的存档和回放仍是原来的平面地图，规则不变。</li>
     </ul>
     <h3>大陆与地形（v24 新增）</h3>
     <p>v24 新局用新的生成器：陆地约占 56%，<strong>每块大陆住两个文明</strong>（2 人图 1 块，3 人图 2 + 1，4 人图 2 + 2），大陆之间至少隔 3 格海，中间有“浅海 + 小岛”的岛链，学会近海航行后所有文明都能互相到达。气候按纬度分带（赤道多森林与草原，亚热带有荒漠，寒带与极地是雪原），最外一行是极地冰海。山脊上有不可通行的高山，河流从内陆高地流到海或湖，平地里约 13% 是丘陵。出生点都在本大陆、3 格内有海岸，3 格内可用陆地差距很小。</p>
@@ -129,22 +127,17 @@ const CHAPTERS: readonly GuideSection[] = [
       <li><strong>图鉴发现「初次交手」</strong>：驯化的发现改为“己方单位第一次攻击野生宝可梦”（原来要先捕捉，而捕捉本身需要驯化）。</li>
       <li><strong>巢穴暴走预告</strong>：下一轮就会暴走的巢穴在地图上标红色“!”，点格子也会写出来。</li>
       <li><strong>城市更耐打</strong>：城市 HP 100（原来 50；被占领后 50），每轮恢复 ${T.openingRules.cityHealing}。<strong>城墙</strong>：每 ${T.openingRules.wallRounds} 轮城市防守战斗力 +${T.openingRules.wallStep}，最多 +${T.openingRules.wallMax}；首都再 +${T.openingRules.capitalDefense}。攻击预览的防守栏会列出“城墙”。</li>
-      <li><strong>胜利门槛随轮上限变化</strong>：200 轮的对局比 100 轮要求更多（100 轮与旧版相同）。</li>
+      <li><strong>胜利门槛随轮上限变化</strong>：200 轮的对局比 100 轮要求更多。</li>
     </ul>
-    ${T.victoryTargetTable()}
-    <p class="note">旧版对局（v≤20）没有开局目标、道具球与城墙，胜利门槛固定（按 100 轮一行）。</p>` },
+    ${T.victoryTargetTable()}` },
 
   { id: 'techs', group: '世界', title: '科技与世代', badge: 'v22 科技树', html: `
-    <h3>v22 新增：分支科技树</h3>
-    <p>gameplay v22 的新对局使用一棵<strong>带指定前置的科技树</strong>（同《文明 6》的机制，内容是宝可梦自己的）：30 项科技排成 6 列，分成捕捉、育成与进化、属性与科研、建造与城市、探索与航行、联盟与外交 6 条路线。每项科技列出 1–2 个前置，<strong>全部完成</strong>才能研究；路线之间有交叉（例如特训法要先学伤药调配和属性研究），需要规划路线。原来的 12 项保留（重新接线、按列定价），新增 18 项，每项都解锁具体内容：建筑、设施区、秘传、各城招募、属性道馆、华丽大赛会馆、最终形态训练、工匠次数、城市产出或捕捉加成。</p>
+    <h3>分支科技树</h3>
+    <p>对局使用一棵<strong>带指定前置的科技树</strong>（同《文明 6》的机制，内容是宝可梦自己的）：30 项科技排成 6 列，分成捕捉、育成与进化、属性与科研、建造与城市、探索与航行、联盟与外交 6 条路线。每项科技列出 1–2 个前置，<strong>全部完成</strong>才能研究；路线之间有交叉（例如特训法要先学伤药调配和属性研究），需要规划路线。原来的 12 项保留（重新接线、按列定价），新增 18 项，每项都解锁具体内容：建筑、设施区、秘传、各城招募、属性道馆、华丽大赛会馆、最终形态训练、工匠次数、城市产出或捕捉加成。</p>
     <p>研究页面是横向滚动的节点树：连线表示前置，节点显示花费与大约几轮完成、解锁小图标（效＝效果，建＝建筑，区＝设施区，秘＝秘传，招＝招募）；悬停或选中一项会高亮它的前置链，右侧详情里点「研究此项」。滚轮、触控板或 ←/→ 键左右浏览。每项新科技也有图鉴发现。下表中<strong>粗体</strong>是 v22 新增的科技。</p>
     ${T.techTreeDiagram()}
     ${T.techTreeTable()}
-    <p>v22 的世代按完成科技数推进，门槛按 30 项科技重新设定（世代顺序不变）：</p>
-    ${T.treeEraTable()}
-    <h3>旧版（v≤21）：三层科技</h3>
-    <p>科技分 3 层，研究某一层需要先完成上一层的任意一项。每项科技都有一个<strong>图鉴发现</strong>：达成条件时立刻获得该科技花费 40% 的进度（每项只触发一次）。</p>
-    ${T.techTable()}
+    <p>世代按完成科技数推进。</p>
     <h3>世代</h3>
     <p>完成的科技数量决定你所在的世代（金银世代、宝石世代……，以宝可梦原作命名）。世代会解锁世代能力，并切换领袖的世代方针（前期 / 中期 / 后期）。精简进程每个世代对应一个阶段；完整进程把 9 个世代平均分成三段。</p>
     <p><strong>用词：</strong>“世代”是你的进度阶段（第 N 世代，按宝可梦正作世代命名：初代 → 金银 → 宝石……），相当于《文明 6》的时代；“时代”只用于黄金 / 普通 / 黑暗 / 英雄时代和时代分，与《文明 6》的黄金时代 / 黑暗时代、时代得分同名；“原作世代”是宝可梦初登场的作品。</p>
@@ -163,8 +156,7 @@ const CHAPTERS: readonly GuideSection[] = [
       <li>还没选时可以照常结束回合（Shift+点击），选择会一直等到你选为止（下一次进入新世代时被新的选择替换）；没选之前承诺不得分、黄金效果不生效。AI 会在自己的回合一开始就选好。</li>
       <li>所选献礼只有自己看得到，对手的世代页不会显示。</li>
     </ul>
-    ${T.dedicationTable()}
-    <p class="note">旧版对局（v≤21）没有时代献礼，黄金时代保持固定效果。</p>` },
+    ${T.dedicationTable()}` },
 
   { id: 'classes', group: '宝可梦与战斗', title: '兵种与属性契合', badge: 'v19 新增', html: `
     <p><strong>属性管“克谁”，兵种管“怎么打”。</strong>属性克制（×2、×½、×0）仍然是战斗的主轴；兵种（近战、远程、快速、侦察、攻城、飞行、水面）是战场打法，只做小幅修正。两者叠乘，攻击预览会写出每一项。</p>
@@ -240,7 +232,6 @@ const CHAPTERS: readonly GuideSection[] = [
     <h3>战斗力（v20 起，同《文明 6》）</h3>
     <p>每只宝可梦有一个<strong>战斗力</strong>：攻击时用“攻”，防守时用“防”（表中的数值就是战斗力），所有宝可梦都是 <strong>100 HP</strong>。每个加成都是<strong>直接加减战斗力</strong>，攻击预览会一条条列出来。伤害只看双方战斗力的<strong>差</strong>：相等时约 15 点（掷骰 85%–100%），<strong>每高 5 点约多 20%</strong>，每低 5 点约少 18%。反击不掷骰，伤害减半。被攻击的宝可梦如果攻击者在自己射程内，会立即反击。</p>
     ${T.strengthTable()}
-    <p class="note">旧版对局（v≤19）用乘法公式：伤害 ≈ 10 × 攻击 ÷ 防御 × 属性倍率 × 地形倍率 × 随机 × 各种加成。下面列表里的 ×倍率 也按旧版说明；新局里它们换算成上表的战斗力加减。</p>
     <ul>
       <li><strong>属性倍率</strong>：双属性防守方两个倍率相乘。研究<strong>属性研究</strong>后，每个“效果拔群”从 ×2 变为 ×2.2。</li>
       <li><strong>夹击</strong>：目标每与一只你的其他宝可梦相邻，伤害 +10%，最多 +30%。只对主动攻击宝可梦生效，攻城和反击不吃夹击。</li>
@@ -275,7 +266,7 @@ const CHAPTERS: readonly GuideSection[] = [
     ${T.researchSpecialTable()}
     ${T.researchRewardTable()}
     <p>单位面板里有当前物种的调查卡（选择攻击或捕捉目标时显示目标物种的卡），扩展面板「图鉴与探索胜利」里有全部调查卡。完成一项时左侧通知栏会出现一条提示，后来的提示替换前一条，不会堆积。</p>
-    <p class="note">进度和奖励只有你自己知道；“看到”只算你真正看见的。读取 v≤23 存档时没有调查卡。</p>
+    <p class="note">进度和奖励只有你自己知道；“看到”只算你真正看见的。</p>
     ${tip('早期最快的笔记来自“看到 + 击倒 2 只”：附近的野生宝可梦打两只就有科研 +4。想要捕捉率加成，就去收服还没收服过的物种，并留意在它的栖息地里扔球。')}` },
 
   { id: 'leaders', group: '领袖', title: '领袖', badge: '9 位', html: `
@@ -300,7 +291,6 @@ const CHAPTERS: readonly GuideSection[] = [
 
   { id: 'improvements', group: '文明发展', title: '地块改良', html: `
     <p><strong>新局（v18 起）</strong>：只有<strong>工匠</strong>（搬运小匠）能修改良。工匠站到己方领地内的地块上，<strong>一次行动就建好一处</strong>；每个工匠能建 ${T.builderCharges} 处，用完后离开。渔场建在近岸海洋，工匠站在相邻陆地施工即可。</p>
-    <p class="note">旧版对局（v≤17）：任何宝可梦都可以施工，每次 1 点，对应属性的“熟练工” 2 点，满 ${T.improvementWork.required} 点完成；小刚和方针卡「工匠联盟」每次再 +1。</p>
     ${T.improvementTable()}
     <h3>v23 新增：资源改良、掠夺与修复、工匠随行</h3>
     <p><strong>资源改良</strong>：地图上的树果丛、进化石矿脉、稀有树果只能建对应的改良——树果林、进化石矿场、种植园——不能再建树果田或矿坑。树果林被耕作时这种树果算已开发，每种每轮满意度 +${T.improvementRulesV23.groveSatisfactionPerKind}；进化石矿场建成时拿到矿脉里的进化石，之后被耕作期间每 ${T.improvementRulesV23.quarryInterval} 轮再得 1 颗；种植园被耕作时这种稀有树果算 ${T.improvementRulesV23.plantationCopies} 份（多出的可以赠送）。另有三种新改良：牧场（草原）、甜蜜蜂巢（森林）、珍珠贝场（近岸海洋）。新改良都要先研究对应科技。</p>
@@ -418,8 +408,6 @@ const CHAPTERS: readonly GuideSection[] = [
   ...PACE_EVENT_SECTIONS,
   // v27 ⑥ league trainers (src/guide/league-trainers.ts).
   ...LEAGUE_TRAINER_SECTIONS,
-  // v28 opt-in mechanics (src/guide/v28.ts).
-  ...V28_SECTIONS,
   BUILD_GRAPH_SECTION,
   ...SYSTEM_SECTIONS,
 ];

@@ -11,8 +11,8 @@ const archetypes = `<div class="table-wrap"><table><thead><tr><th>头像</th><th
   + `<td>${archetype.types.map(type => TYPE_NAMES[type]).join('、')}</td><td>${archetype.roles.map(role => ROLE_NAMES[role]).join('、')}</td><td>${archetype.names.join('、')}</td></tr>`).join('')}</tbody></table></div>`;
 
 export const LEAGUE_TRAINER_SECTIONS: readonly GuideSection[] = [
-  { id: 'league-trainers', group: '宝可梦与战斗', title: '联盟训练家：名册、招牌宝可梦与宿敌', badge: 'v27', html: `
-    <p>从 v27 起，联盟大会的 NPC 不再每届重抽：每局开局就定下 <strong>${T.rosterSize} 位原创训练家</strong>，整局不变。每位来自一种职业，有自己的名字、性格、像素头像和台词；在对阵表、大会结果卡、选阵界面的对手栏和世界页的「联盟名册」里，把鼠标移到头像上（或用键盘聚焦）就能看到他的资料卡：主 / 副属性、招牌宝可梦、冠军头衔和对你的战绩。</p>
+  { id: 'league-trainers', group: '宝可梦与战斗', title: '联盟训练家：名册、招牌宝可梦与宿敌', html: `
+    <p>联盟大会的 NPC 名册在每局开局时确定，共有 <strong>${T.rosterSize} 位原创训练家</strong>，整局不变。每位来自一种职业，有自己的名字、性格、像素头像和台词；在对阵表、大会结果卡、选阵界面的对手栏和世界页的「联盟名册」里，把鼠标移到头像上（或用键盘聚焦）就能看到他的资料卡：主 / 副属性、招牌宝可梦、冠军头衔和对你的战绩。</p>
     ${archetypes}
     <ul>
       <li><strong>主题</strong>：主属性在 ${T.rosterSize} 位之间互不相同，优先从职业偏好的属性里、在本局地区图鉴有三阶宝可梦的属性中抽；本图鉴没有时换成别的属性（资料卡写的是实际属性）。</li>

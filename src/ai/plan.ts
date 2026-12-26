@@ -1,9 +1,6 @@
 import { candyGold, classTrainingBlocker, viewBadges } from '../core/unit-classes.ts';
-import { usesBuilders } from '../core/improvements.ts';
 import { pickBuilderEscort, pickEscort, traderPlan, wantsTrader } from './network-plan.ts';
 import { viewPillage } from '../core/pillage.ts';
-import { ROAD_RULES } from '../core/roads.ts';
-import { DISASTER_AI, dangerTiles, siteDisasterBonus } from './disaster-plan.ts';
 import { itemBallTargets, legendTraceTargets, planLegendWonder } from './legend-plan.ts';
 import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
 import { classTrainingBonus, nemesisTrainingBonus, rosterEvolution, typeCounterBonus } from './roster-plan.ts';
@@ -17,8 +14,6 @@ import type { Command, MapUnit, PlayerView, ProductionItem } from '../core/model
 import { hexDistance, hexToIndex, indexToHex } from '../core/hex.ts';
 import { workRadius } from '../core/city.ts';
 import { sightFrom } from '../core/vision-query.ts';
-import { usesV28 } from '../core/v28.ts';
-import { shouldFortify } from './stance-plan.ts';
 import { GAME_CONTENT, unitDefinition, contentForView } from '../content/units.ts';
 import type { BallId, BuildingId, TechId } from '../content/economy.ts';
 import { knownCities, RULE_QUERIES } from './query.ts';
@@ -32,17 +27,12 @@ import type { AiThresholds } from './thresholds.ts';
 import { seekUnknownHeadquarters } from './targets.ts';
 import { AI_STRATEGIES } from './strategies.ts';
 import { activeViewCallToArms } from '../core/alliances.ts';
-import { DIPLOMACY_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { DIPLOMACY_V30_TUNING } from '../content/pace-v30.ts';
 import { campaignPlan, eraCivilizationPolicy, hasEraProgression, visibleOrRememberedCombatCount } from './war-plan.ts';
 import { captureRoleBonus, recruitResearchBonus, roleTrainingBonus, treeResearchBenefit } from './role-plan.ts';
 import { trainableSpeciesIds } from '../core/role-tactics.ts';
 import { designatedWorkers, improvementSuggestions, wantsBuilder } from './improvement-plan.ts';
-import { usesTactics } from '../core/tactics.ts';
 import { planPolicyAction } from './policy-plan.ts';
-import { planGovernorAction } from './governor-plan.ts';
-import { planGreatPeopleAction } from './great-people-plan.ts';
-import { planNestApproach } from './nest-plan.ts';
-import { preferredAllies, warStep, wearyOfWar } from './grievance-plan.ts';
 import { planEssenceAction, siteEssenceBonus } from './essence-plan.ts';
 import { planEraAbilityAction } from './era-ability-plan.ts';
 import { planPromotionAction } from './promotion-plan.ts';
@@ -162,13 +152,8 @@ export function siegeObjectives(view: PlayerView, ai: AiThresholds = AI_THRESHOL
     && (strategy.siege.kind === 'minimum' ? canSiege(view, null, ai) : enemies.some(enemy => canSiege(view, enemy, ai)));
   return { hqs, searching };
 }
-/** v28 §1-E: alliance targets at war with a civilization we hold a strong grievance against come first (no change without any). */
-function withPreferredAllies<P extends { maximumAllies: number; blockedAllianceTargetPlayerIds: readonly number[] }>(policy: P | undefined, preferred: readonly number[]): P | undefined {
-  return policy && preferred.length ? { ...policy, preferredAllianceTargetPlayerIds: preferred } : policy;
-}
 /** W6 (v30+): view-only decision for any active pending defensive call-to-arms addressed to `view.playerId`. */
 function planCallToArmsAction(view: PlayerView, ai: AiThresholds): Command['action'] | null {
-  if (!isV30(view)) return null;
   const req = activeViewCallToArms(view)[0];
   if (!req) return null;
 
@@ -190,7 +175,6 @@ export type { PlanTrace } from './faith-diplomacy-plan.ts';
 function runPlan(view: PlayerView, query: RuleQueries, memory: readonly RejectedCitySite[], trace: PlanTrace | null): Command {
   const actorId = view.playerId, player = view.economy.player, content = query.content === GAME_CONTENT ? contentForView(view) : query.content, ai = query.ai ?? AI_THRESHOLDS;
   const strategy = AI_STRATEGIES[player.personality], declaration = strategy.declareWar;
-  const v30 = isV30(view);
   const citySite = (position: MapUnit['position']) => !rejectedCitySite(memory, view, position) && query.citySite(view, position, content);
   const result = (action: Command['action']): Command => ({ actorId, expectedSeq: view.commandSeq, action });
   const pick = (stage: PlanStageKey, source: PlanSelectedSource, action: Command['action'], goal?: Goal): Command => {
@@ -222,10 +206,10 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
   checkedNone('promotion');
 
   // W5 second batch (v30+): Steps 3–5 (A3 purify, A4 blocked alliance reject, A4 Route B urgent war).
-  // Recomputed from PlayerView on every command; skipped cleanly before v30 or when expansion is absent.
+  // Recomputed from PlayerView on every command; skipped when expansion is absent.
   let v30Threats: Record<number, OpponentThreatTrace> | null = null;
   let v30Round1: Round1RestrictionTrace | null = null;
-  if (v30 && view.expansion) {
+  if (view.expansion) {
     v30Threats = evaluateVictoryThreats(view);
     v30Round1 = evaluateRound1Restriction(view);
     if (trace) {
@@ -268,14 +252,6 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
   if (policyAction) return pick('policy', 'policy', policyAction);
   checkedNone('policy');
 
-  const governorAction = planGovernorAction(view); // v28 §1-D (null otherwise)
-  if (governorAction) return pick('governor', 'governor', governorAction);
-  checkedNone('governor');
-
-  const greatPersonAction = planGreatPeopleAction(view); // v28 phase 4 (null otherwise)
-  if (greatPersonAction) return pick('greatPeople', 'great-people', greatPersonAction);
-  checkedNone('greatPeople');
-
   const essenceAction = planEssenceAction(view, content);
   if (essenceAction) return pick('essence', 'essence', essenceAction);
   checkedNone('essence');
@@ -305,7 +281,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
   if (goldSinkAction) return pick('goldSink', 'gold-sink', goldSinkAction);
   checkedNone('goldSink');
 
-  // v27 ⑤: the den Dynamax (null before v27).
+  // v27 ⑤: the den Dynamax.
   const maxRaidAction = planMaxRaidAction(view, content);
   if (maxRaidAction) return pick('maxRaid', 'max-raid', maxRaidAction);
   checkedNone('maxRaid');
@@ -342,7 +318,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
 
   const visible = new Set(view.visibleTileIds);
   const civView = deriveConsistentCivilizationView(view);
-  const baseCivPolicy = withPreferredAllies(eraCivilizationPolicy(view), preferredAllies(view));
+  const baseCivPolicy = eraCivilizationPolicy(view);
   const newBlockedAllianceIds = v30Threats !== null && v30Round1 !== null
     ? Object.values(v30Threats)
       .filter(entry => entry.allianceBlockedByThreat || v30Round1!.active)
@@ -353,7 +329,6 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     baseCivPolicy,
     newBlockedAllianceIds,
     livingOpponents,
-    Boolean(view.expansion?.greatPeople),
     hasEraProgression(view),
     Boolean(v30Round1?.active),
   );
@@ -426,15 +401,13 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     if (view.civilizations.find(civ => civ.id === enemy)?.eliminated) continue;
     const lost = pair.citiesLostSinceWar[actorId] ?? 0;
     const relationCampaign = eraCampaign?.target.ownerId === enemy ? eraCampaign : null;
-    // v28 §1-E: a weary AI makes peace without having lost a city (wearyOfWar is false otherwise).
-    const weary = wearyOfWar(view);
-    const enemyCombat = v30 ? visibleOrRememberedCombatCount(view, enemy) : 0;
-    const disadvantaged = v30 && enemyCombat > 0
+    const enemyCombat = visibleOrRememberedCombatCount(view, enemy);
+    const disadvantaged = enemyCombat > 0
       && combat.length * 1000 < enemyCombat * ai.peaceReparationsOfferRatio
       && lost >= ai.peaceReparationsOfferLostCities;
     if (pair.proposal?.recipientId === actorId) {
       let accept: boolean;
-      if (v30 && pair.proposal.reparations) {
+      if (pair.proposal.reparations) {
         const rep = pair.proposal.reparations;
         if (rep.payerId === actorId) {
           const maxPay = Math.floor(player.gold * ai.peaceReparationsAcceptPayGoldPercent / 100);
@@ -448,34 +421,30 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
           accept = rep.gold >= minGold || thirdPartyAlarm;
         }
       } else {
-        accept = relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary);
+        accept = relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost]);
       }
       add({ type: 'RespondPeace', targetPlayerId: enemy, accept }, 'diplomacy', 1000, actorId, enemy);
     } else if (pair.status === 'war' && !pair.proposal && view.round - pair.changedAtRound >= 5
       && (pair.rejectedAtRound[actorId] === undefined || view.round - pair.rejectedAtRound[actorId] >= 5)) {
-      const offerGold = v30 && disadvantaged && player.personality !== 'aggressive'
+      const offerGold = disadvantaged && player.personality !== 'aggressive'
         ? Math.min(ai.peaceReparationsOfferMaxGold, Math.floor(player.gold * ai.peaceReparationsOfferGoldPercent / 100))
         : 0;
-      if (v30 && offerGold >= DIPLOMACY_V30_TUNING.reparationsMinGold
+      if (offerGold >= DIPLOMACY_V30_TUNING.reparationsMinGold
         && offerGold <= DIPLOMACY_V30_TUNING.reparationsMaxGold && player.gold >= offerGold) {
         add({ type: 'MakePeace', targetPlayerId: enemy, reparations: { payerId: actorId, gold: offerGold } }, 'diplomacy', 100, actorId, enemy);
-      } else if (relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost] || weary)) {
+      } else if (relationCampaign === null && (strategy.peaceCitiesLost === null || lost >= ai[strategy.peaceCitiesLost])) {
         add({ type: 'MakePeace', targetPlayerId: enemy }, 'diplomacy', 100, actorId, enemy);
       }
     } else if (pair.status === 'peace' && !view.expansion?.civilization?.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null) && view.round >= pair.cooldownUntilRound && declaration !== null && (declaration.enabled === null || ai[declaration.enabled])
       && combat.length * 1000 >= knownCombatCount(view, enemy) * ai[declaration.strength]
       && known.some(city => city.ownerId === enemy && units.some(unit => hexDistance(unit.position, city.position, view.map) <= ai[declaration.borderDistance]))) {
-      // v28 §1-E: denounce first when the war would have no cause (always a plain declaration in v27).
-      const step = warStep(view, enemy);
-      if (step) add(step, 'diplomacy', 10, actorId, enemy);
+      add({ type: 'DeclareWar', targetPlayerId: enemy }, 'diplomacy', 10, actorId, enemy);
     } else if (pair.status === 'peace' && !view.expansion?.civilization?.relations.some(relation => relation.targetPlayerId === enemy && relation.allianceSinceRound !== null)
       && hasEraProgression(view) && declaration === null && player.personality === 'expansion'
       && view.round >= pair.cooldownUntilRound
       && combat.length * 1000 >= ai.expansionSiegeStrength * knownCombatCount(view, enemy)
       && known.some(city => city.ownerId === enemy && units.some(unit => hexDistance(unit.position, city.position, view.map) <= ai.expansionBorderDistance))) {
-      // v28 §1-E: denounce first when the war would have no cause (always a plain declaration in v27).
-      const step = warStep(view, enemy);
-      if (step) add(step, 'diplomacy', 10, actorId, enemy);
+      add({ type: 'DeclareWar', targetPlayerId: enemy }, 'diplomacy', 10, actorId, enemy);
     }
   }
   if (player.research.techId === null) for (const [i, techId] of (Object.keys(content.techs) as TechId[]).entries()) {
@@ -519,25 +488,25 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
       queue({ kind: 'building', defId: id }, 'economy', (y.food + y.production * 2 + y.gold * 2 + y.research * 2) * 100 - building.cost
         + (id === 'trainingGround' && bondThreatened.has(city.id) ? 1000 : 0), i);
     }
-    if (!(isV30(view) && player.bankrupt) && combat.length < Math.max(4, cities.length * 2) && (income > upkeep || player.gold >= 80)) {
+    if (!(player.bankrupt) && combat.length < Math.max(4, cities.length * 2) && (income > upkeep || player.gold >= 80)) {
       const badges = viewBadges(view);
-      for (const [i, id] of trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression).entries()) {
+      for (const [i, id] of trainableSpeciesIds(player, content, view.eraProgression).entries()) {
         const species = content.species[id];
         if (species.role === 'fast' && !player.research.unlockedIds.includes('riding')) continue;
-        if (classTrainingBlocker(view, player, view.eraProgression, badges, id, content)) continue;
+        if (classTrainingBlocker(player, view.eraProgression, badges, id, content)) continue;
         // v24 AI / v30 naval: never a species with no legal deployment tile next to the city (inland or lake-only for naval).
-        if (v24Ai && !deploymentTileExists(view.map, city.position, { kind: 'pokemon', speciesId: id }, content, view)) continue;
+        if (v24Ai && !deploymentTileExists(view.map, city.position, { kind: 'pokemon', speciesId: id }, content)) continue;
         queue({ kind: 'pokemon', defId: id }, 'military', species.attack + species.defense - species.trainCost
           + (preparingSiege && species.role === 'siege' && strategy.siegeTrainingBonus !== null ? ai[strategy.siegeTrainingBonus] : 0)
           + roleTrainingBonus(view, id, content, preparingSiege) + typeCounterBonus(view, id, content) + classTrainingBonus(view, id, content) + rivalTrainingBonus(view, id, content) + nemesisTrainingBonus(view, id, content), i);
       }
     }
-    // v27 ③: a city project for a city that would otherwise idle ([] before v27).
+    // v27 ③: a city project for a city that would otherwise idle.
     if (!offered) for (const [i, candidate] of cityProjectCandidates(view, city.id, content).entries()) queue(candidate.item, 'economy', candidate.benefit, i);
   }
   const wild = view.units.filter(unit => unit.ownerId === null && unit.kind === 'pokemon');
   if (cities.length && wild.some(target => canCaptureByPersonality(view, target, query)
-    && (!v30 || qualifiesForCaptureBallV30(view, target, 'pokeBall', query, content, combat))
+    && (qualifiesForCaptureBallV30(view, target, 'pokeBall', query, content, combat))
     && combat.some(unit => hexDistance(unit.position, target.position, view.map) <= 2))
     && player.ballInventory.pokeBall + player.ballInventory.greatBall === 0 && player.research.unlockedIds.includes('domestication') && player.gold >= content.balls.pokeBall.goldCost) {
     add({ type: 'BuyBall', cityId: cities[0].id, ballId: 'pokeBall', quantity: 1 }, 'capture', 20, cities[0].id);
@@ -546,7 +515,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
   // v24: the polar sea rows hold nothing to find; exploring them only strands units on the ice.
   const polarRow = (tile: number) => view.map.features !== undefined && (Math.floor(tile / view.map.width) < 2 || Math.floor(tile / view.map.width) >= view.map.height - 2);
   const atWar = view.diplomacy.some(pair => pair.status === 'war' && (pair.a === actorId || pair.b === actorId));
-  const workers = designatedWorkers(view, content, atWar || campaignActive || preparingSiege);
+  const workers = designatedWorkers(view);
   const traceTargets = legendTraceTargets(view, content), ballTargets = itemBallTargets(view), gymTargets = gymMoveTargets(view, content), rivalHunters = ownRivalHunters(view);
   // v26 D: raid dens (empty before v26).
   const raidTargets = raidMoveTargets(view), contestTargets = contestMoveTargets(view, content);
@@ -572,7 +541,6 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
   const strikers = v24Ai ? view.units.filter(other => other.kind === 'pokemon' && (other.ownerId === null ? !wanderers.includes(other.speciesId) && !viewIsRivalUnit(view, other.id)
     && !isExhausted(other, view.round) : warEnemies.has(other.ownerId))) : [];
   const exposed = (position: MapUnit['position']) => strikers.some(other => hexDistance(other.position, position, view.map) <= (other.ownerId === null ? 1 : 3));
-  const danger = dangerTiles(view); // v28 §1-C (empty otherwise)
   // v24 AI (rival chasing): a response team — favourable matchups only, at most half of the Pokémon, none from another front (an enemy
   // at war within 3), escorts and the sanctuary team stay — goes after the own rival's Pokémon, under the personality's first of
   // economy / military so capture, garrison and gym moves do not pull it away. Empty before v24.
@@ -587,7 +555,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
   // v30 A1xA5: any combat unit able to legally clear a visible capital wild from its current tile is also busy for escorting,
   // even when capitalClearTeam already hit its rally responder cap.
   const canClearCapitalWildHere = (unit: MapUnit): boolean => {
-    if (!v30 || capital === undefined || !capitalWilds.length || unit.kind !== 'pokemon' || unit.actionLeft !== 1) return false;
+    if (capital === undefined || !capitalWilds.length || unit.kind !== 'pokemon' || unit.actionLeft !== 1) return false;
     return capitalWilds.some(target => {
       const exhaustedTarget = isExhausted(target, view.round) || !viewFirstBallUsed(view);
       let catchable = false;
@@ -612,7 +580,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     view,
     content,
     escortBusy,
-    v30 ? escortFallbackBusy : undefined,
+    escortFallbackBusy,
   );
   const foundGoalRank = strategy.priorities.indexOf('found');
   const militaryBeatsFound = strategy.priorities.indexOf('military') < foundGoalRank;
@@ -624,7 +592,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
       const evolution = content.roster ? rosterEvolution(view, escortUnit, content) : content.species[escortUnit.speciesId].evolution;
       const needsStone = view.expansion && !content.roster && WORLD_DEFINITIONS.stoneEvolutions.some(p => p.fromSpeciesId === escortUnit.speciesId);
       const candy = evolution && escortUnit.xp < evolution.xp
-        ? candyGold(view, player, view.eraProgression, content.species[escortUnit.speciesId].stage, evolution.gold)
+        ? candyGold(player, view.eraProgression, content.species[escortUnit.speciesId].stage, evolution.gold)
         : null;
       if (evolution && !needsStone
         && (escortUnit.xp >= evolution.xp ? player.gold >= evolution.gold : candy !== null && player.gold >= candy + 60)
@@ -673,7 +641,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
   const canTryCapture = player.research.unlockedIds.includes('domestication') && player.ballInventory.pokeBall + player.ballInventory.greatBall > 0;
   const catchableWild = canTryCapture
     ? wild.filter(target => canCaptureByPersonality(view, target, query)
-      && (!v30 || (['pokeBall', 'greatBall'] as BallId[]).some(ballId => player.ballInventory[ballId] > 0 && qualifiesForCaptureBallV30(view, target, ballId, query, content, combat))))
+      && ((['pokeBall', 'greatBall'] as BallId[]).some(ballId => player.ballInventory[ballId] > 0 && qualifiesForCaptureBallV30(view, target, ballId, query, content, combat))))
     : [];
   const mapWidth = view.map.width, mapHeight = view.map.height, mapWrap = Boolean(view.map.wrap);
   const occlusion = view.visionOcclusion;
@@ -729,7 +697,6 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     }
     return indices;
   };
-  const tacticActive = usesTactics(view);
   const planUnitCandidates = (unit: MapUnit, escort: StackEscort | undefined) => {
     currentPlanningUnitId = unit.id;
     try {
@@ -741,12 +708,12 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
       const evolution = content.roster ? rosterEvolution(view, unit, content) : content.species[unit.speciesId].evolution;
       const needsStone = view.expansion && !content.roster && WORLD_DEFINITIONS.stoneEvolutions.some(path => path.fromSpeciesId === unit.speciesId);
       // v19 Rare Candy when rich: the candy price (computed before leader discounts) is an upper bound of the real cost.
-      const candy = evolution && unit.xp < evolution.xp ? candyGold(view, player, view.eraProgression, content.species[unit.speciesId].stage, evolution.gold) : null;
+      const candy = evolution && unit.xp < evolution.xp ? candyGold(player, view.eraProgression, content.species[unit.speciesId].stage, evolution.gold) : null;
       if (evolution && !needsStone && (unit.xp >= evolution.xp ? player.gold >= evolution.gold : candy !== null && player.gold >= candy + 60) && (!evolution.requiresTraining || player.research.unlockedIds.includes('training'))) add({ type: 'Evolve', unitId: unit.id, intoSpeciesId: evolution.speciesId }, 'military', 200, unit.id);
       for (const target of view.units.filter(target => target.ownerId !== actorId).sort((a, b) => a.id - b.id)) {
         // v27 ② (pace-v27 §3.3, §13.4): an exhausted target (it lasts 2 rounds) or the certain first ball is caught now, under the personality's first goal.
         const exhaustedTarget = target.ownerId === null && (isExhausted(target, view.round) || !viewFirstBallUsed(view));
-        const isCapitalWild = v30 && capital !== undefined && capitalWildIds.has(target.id);
+        const isCapitalWild = capital !== undefined && capitalWildIds.has(target.id);
         let catchable = false;
         if (canCaptureByPersonality(view, target, query)) for (const ballId of ['pokeBall', 'greatBall'] as BallId[]) {
           const preview = query.capture(view, unit.id, target.id, ballId, content);
@@ -778,14 +745,13 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
             + exhaustAttackBonus(view, target, preview.damage.min, content), unit.id, target.id);
         if (rival && rivalTeam.has(unit.id) && preview.ok && preview.damage.min > 0) add({ type: 'Attack', unitId: unit.id, target: { kind: 'unit', id: target.id } }, rivalGoal,
           400 + preview.damage.min - preview.counter.damage, unit.id, target.id);
-        // v27 ⑤: a Max raid boss is military work for every personality (null before v27).
+        // v27 ⑤: a Max raid boss is military work for every personality.
         const maxRaid = maxRaidAttackScore(view, unit, target, preview, content);
         if (maxRaid !== null) add({ type: 'Attack', unitId: unit.id, target: { kind: 'unit', id: target.id } }, 'military', maxRaid, unit.id, target.id);
       }
       // v23: pillage an enemy improvement the unit already stands on (attacks score higher and win).
       const pillage = viewPillage(view, unit.id);
-      // v28 §1-B: tearing up an enemy road scores below pillaging an improvement.
-      if (pillage) add({ type: 'PillageImprovement', unitId: unit.id }, 'military', pillage.kind === 'road' ? ROAD_RULES.pillageScore : 180 + Math.floor(pillage.reward.amount / 5), unit.id, pillage.tileIndex);
+      if (pillage) add({ type: 'PillageImprovement', unitId: unit.id }, 'military', 180 + Math.floor(pillage.reward.amount / 5), unit.id, pillage.tileIndex);
       for (const city of view.cities) if (city.ownerId !== actorId && canSiege(view, city.ownerId, ai)) {
         const preview = query.attack(view, unit.id, { kind: 'city', id: city.id }, content);
         if (preview.ok) add({ type: 'Attack', unitId: unit.id, target: { kind: 'city', id: city.id } }, 'military', 300 + preview.damage.min - preview.counter.damage + (eraCampaign?.target.id === city.id ? 200 : 0), unit.id, city.id);
@@ -799,19 +765,18 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     // v24: a settler with a site reachable over land walks there (it never waits at the shore for a sea route it may not take).
     const settlerLand = seaPlans && sites.length > 0 && walkerTravel(view, unit, unit.position, sites, content) < Infinity;
     // v30 A5: same-tile combat departure coordination & full-route visible active nest radius-2 avoidance.
-    const sameTileCombat = v30 && isSettler
+    const sameTileCombat = isSettler
       ? combat.find(other => hexDistance(other.position, unit.position, view.map) === 0
         && !isEmbarked(other, view.map, content) && content.species[other.speciesId].role !== 'naval')
       : undefined;
-    const inDanger = danger.size > 0 && danger.has(hexToIndex(unit.position, view.map)!);
-    const warExposedHere = v30 && isSettler && strikers.some(other => other.ownerId !== null && hexDistance(other.position, unit.position, view.map) <= 3);
+    const warExposedHere = isSettler && strikers.some(other => other.ownerId !== null && hexDistance(other.position, unit.position, view.map) <= 3);
     // When a non-busy land combat escort is already on the settler's tile with 0 actions left (e.g. just stepped onto the tile to meet up),
     // hold position this turn (unless facing a disaster or war enemy) so both depart together on the same tile next turn.
-    if (v30 && isSettler && sameTileCombat && sameTileCombat.actionLeft === 0 && !escortFallbackBusy(sameTileCombat) && !inDanger && !warExposedHere) return;
+    if (isSettler && sameTileCombat && sameTileCombat.actionLeft === 0 && !escortFallbackBusy(sameTileCombat) && !warExposedHere) return;
     // A same-tile combat unit only counts as a followable escort if it has actionLeft === 1, is not busy elsewhere,
     // is not evacuating a disaster tile (which can preempt following), and has no higher-priority in-place action.
-    const settlerFollowableEscort = v30 && isSettler && sameTileCombat
-      && sameTileCombat.actionLeft === 1 && !inDanger && !escortBusy(sameTileCombat) && !escortHasCompetingAction(sameTileCombat)
+    const settlerFollowableEscort = isSettler && sameTileCombat
+      && sameTileCombat.actionLeft === 1 && !escortBusy(sameTileCombat) && !escortHasCompetingAction(sameTileCombat)
       ? sameTileCombat
       : undefined;
     const escortReachable = new Set<number>();
@@ -820,7 +785,6 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
       for (const [eIdxText, ePath] of Object.entries(query.paths(view, settlerFollowableEscort.id, content))) {
         if (!ePath.every(pos => visible.has(hexToIndex(pos, view.map)!))) continue;
         const eIdx = Number(eIdxText), eTo = indexToHex(eIdx, view.map);
-        if (danger.has(eIdx)) continue;
         if (isBoarding(view, settlerFollowableEscort, eTo, content) && !safeToBoard(view, settlerFollowableEscort, eTo, content)) continue;
         if (escortLands && view.map.tiles[eIdx] === 'ocean' && seaThreat(eTo)) continue;
         escortReachable.add(eIdx);
@@ -843,9 +807,9 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
       return assigned;
     };
     const settlerHasReadyEscort = Boolean(settlerFollowableEscort && escortReachable.size > 0);
-    const settlerStartsInNestZone = Boolean(v30 && isSettler && activeNests.length > 0 && nestHazards.has(hexToIndex(unit.position, view.map)!));
+    const settlerStartsInNestZone = Boolean(isSettler && activeNests.length > 0 && nestHazards.has(hexToIndex(unit.position, view.map)!));
     const settlerStartMinNestDist = settlerStartsInNestZone ? nearestNestDistance(view, unit.position, activeNests) : Infinity;
-    const safeSiteField = v30 && isSettler && activeNests.length > 0 && !settlerHasReadyEscort && sites.length > 0
+    const safeSiteField = isSettler && activeNests.length > 0 && !settlerHasReadyEscort && sites.length > 0
       ? avoidingTravelField(view, unit, sites, nestHazards, settlerLand, content)
       : null;
     const siteTravel = (from: MapUnit['position']) => safeSiteField
@@ -857,7 +821,6 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
       for (const [idxText, p] of Object.entries(paths)) {
         if (!p.every(pos => visible.has(hexToIndex(pos, view.map)!))) continue;
         const idx = Number(idxText), dest = indexToHex(idx, view.map);
-        if (danger.has(idx)) continue;
         if (isBoarding(view, unit, dest, content) && !safeToBoard(view, unit, dest, content)) continue;
         if (lands && view.map.tiles[idx] === 'ocean' && seaThreat(dest)) continue;
         if (strikers.length && exposed(dest) && !(citySite(dest) || escortedStep(unit.id, dest))) continue;
@@ -871,7 +834,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     }
     // v24 A2: progress is measured on the unit's travel field (water, peaks, hills); before v24 it is the straight hex distance.
     const far = (from: MapUnit['position'], target: MapUnit['position']) => travelDistance(view, unit, from, target);
-    const capitalClearTarget = v30 && capitalClearTeam.has(unit.id) && capitalWilds.length > 0
+    const capitalClearTarget = capitalClearTeam.has(unit.id) && capitalWilds.length > 0
       ? [...capitalWilds].sort((a, b) => far(unit.position, a.position) - far(unit.position, b.position) || a.id - b.id)[0]
       : undefined;
     const capitalClearBefore = capitalClearTarget ? far(unit.position, capitalClearTarget.position) : Infinity;
@@ -881,7 +844,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     const homes = isEmbarked(unit, view.map, content) && !crowded && !escortTargets.has(unit.id) ? cities.map(city => city.position) : [], homeBefore = homes.length ? nearestTravel(view, unit, unit.position, homes) : Infinity;
     const siteBefore = unit.kind === 'logistics' && sites.length ? siteTravel(unit.position) : Infinity;
     const traderBefore = trader.destination ? far(unit.position, trader.destination) : Infinity;
-    const targetHqBefore = (unit.kind === 'pokemon' || !usesBuilders(view)) && targetHq ? far(unit.position, targetHq.position) : Infinity;
+    const targetHqBefore = (unit.kind === 'pokemon') && targetHq ? far(unit.position, targetHq.position) : Infinity;
     const trace = traceTargets.get(unit.id), traceBefore = trace ? far(unit.position, trace) : Infinity;
     const ball = ballTargets.get(unit.id), ballBefore = ball ? far(unit.position, ball) : Infinity;
     const gym = gymTargets.get(unit.id);
@@ -902,13 +865,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     const warTargetBefore = unit.kind === 'pokemon' ? warTargets.map(target => far(unit.position, target.position)) : [];
     const wildBefore = unit.kind === 'pokemon' ? catchableWild.map(target => far(unit.position, target.position)) : [];
     const unitExposed = unit.kind === 'logistics' && strikers.length > 0 && exposed(unit.position);
-    // v28 §1-C: leave an announced disaster area or a storm; never step into one (inDanger computed above for v30 settler hold check).
     const baseVision = unitDefinition(unit, content).vision;
-    // v28 phase 4: march nearby combat Pokémon toward growing nests near own cities.
-    if (unit.kind === 'pokemon') {
-      const nestStep = planNestApproach(view, unit, paths, visible, danger, content);
-      if (nestStep) add({ type: 'Move', unitId: unit.id, to: nestStep.to }, 'military', nestStep.benefit, unit.id, nestStep.nestId);
-    }
     for (const [indexText, path] of Object.entries(paths)) {
       // A visible route cannot hit a hidden first-step blocker and be rejected.
       if (!path.every(position => visible.has(hexToIndex(position, view.map)!))) continue;
@@ -917,11 +874,9 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
       const boarding = isBoarding(view, unit, to, content);
       if (boarding && !safeToBoard(view, unit, to, content)) continue;
       if (unit.kind === 'logistics' && strikers.length && exposed(to) && !(unit.role === 'settler' && (citySite(to) || escortedStep(unit.id, to)))) continue;
-      if (danger.has(index)) continue;
-      if (inDanger) add(action, unit.kind === 'pokemon' ? 'military' : unit.role === 'settler' ? 'found' : 'economy', DISASTER_AI.evacuate, unit.id, index);
       if (escort) {
         const before = hexDistance(unit.position, escort.position, view.map), after = hexDistance(to, escort.position, view.map);
-        if (after === 0) add(action, 'found', v30 ? 215 : 95, unit.id, index);
+        if (after === 0) add(action, 'found', 215, unit.id, index);
         else if (after < before) add(action, 'found', 50 - after, unit.id, index);
         continue;
       }
@@ -930,8 +885,8 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
       // (path.slice(1)) avoidance of visible active nests (dist <= 2), including when sameTileCombat has actionLeft === 0 under
       // war/danger threat or actionLeft === 1 but cannot reach/follow onto `to`.
       let accompaniedHere = false;
-      if (v30 && isSettler) {
-        if (settlerFollowableEscort && (settlerFollowableEscort.movesSpent ?? 0) > 0 && !escortCanFollowTo(index, to) && !inDanger && !warExposedHere) continue;
+      if (isSettler) {
+        if (settlerFollowableEscort && (settlerFollowableEscort.movesSpent ?? 0) > 0 && !escortCanFollowTo(index, to) && !warExposedHere) continue;
         if (activeNests.length > 0) {
           const stepMinDist = pathMinNestDistance(view, path, activeNests);
           const destDist = nearestNestDistance(view, to, activeNests);
@@ -966,12 +921,12 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
           let bonus = 0;
           if (citySite(to)) {
             const nearIndices = ringTilesNear(to);
-            bonus = siteEssenceBonus(view, content, nearIndices.map(tile => view.map.tiles[tile])) + siteRareBerryBonus(view, new Set(nearIndices)) + siteDisasterBonus(view, nearIndices);
+            bonus = siteEssenceBonus(view, content, nearIndices.map(tile => view.map.tiles[tile])) + siteRareBerryBonus(view, new Set(nearIndices));
           }
           if (accompaniedHere) bonus += 20;
           add(action, 'found', 100 - after + bonus, unit.id, index);
         }
-      } else if ((unit.kind === 'pokemon' || !usesBuilders(view)) && targetHq) {
+      } else if ((unit.kind === 'pokemon') && targetHq) {
         const d = far(to, targetHq.position);
         if (d < targetHqBefore) add(action, 'military', 100 - d, unit.id, index);
       }
@@ -1002,7 +957,7 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
         const target = warTargets[t];
         const d = far(to, target.position);
         if (d < warTargetBefore[t]) add(action, 'military', 150 - d
-          + (tacticActive && hexDistance(to, target.position, view.map) === 1 ? 5 * units.filter(own => own.id !== unit.id && hexDistance(own.position, target.position, view.map) === 1).length : 0), unit.id, index);
+          + (hexDistance(to, target.position, view.map) === 1 ? 5 * units.filter(own => own.id !== unit.id && hexDistance(own.position, target.position, view.map) === 1).length : 0), unit.id, index);
       }
       // v24: escort a settler bound across water (stay next to it; it boards once an escort is within 2).
       if (escorted && escortedBefore > 1) {
@@ -1034,23 +989,17 @@ function runPlan(view: PlayerView, query: RuleQueries, memory: readonly Rejected
     // v26 C2: an escort on its settler's tile waits until the settler has moved, then follows it.
     const escort = stackEscort.get(unit.id);
     if (escort?.joined && escort.settlerReady) {
-      if (v30) deferredJoinedEscorts.push({ unit, settlerId: escort.settlerId });
+      deferredJoinedEscorts.push({ unit, settlerId: escort.settlerId });
       continue;
     }
     planUnitCandidates(unit, escort);
   }
   // v30 A1xA5: if a ready settler sharing the tile offered no legal candidate action (e.g. 0 reachable moves
   // or all routes filtered), release the stacked combat unit so it is not frozen into EndTurn.
-  if (v30 && deferredJoinedEscorts.length) {
+  if (deferredJoinedEscorts.length) {
     for (const { unit, settlerId } of deferredJoinedEscorts) {
       if (!unitsWithOffers.has(settlerId)) planUnitCandidates(unit, undefined);
     }
-  }
-  // v28 §1-A: units left without any candidate dig in where that pays (same priority as ending the turn, just ahead of it).
-  if (usesV28(view)) for (const unit of view.units) {
-    if (unit.ownerId !== actorId || !shouldFortify(view, unit, warEnemies)) continue;
-    if ([...candidates.values()].some(group => group.some(candidate => candidate.ownId === unit.id))) continue;
-    add({ type: 'SetStance', unitId: unit.id, stance: 'fortify' }, 'end', 1, unit.id);
   }
   add({ type: 'EndTurn' }, 'end');
   const priority = strategy.priorities;

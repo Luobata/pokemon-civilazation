@@ -17,7 +17,7 @@ import { hexDistance, hexToIndex, indexToHex, neighbors, offsetToHex } from '../
 import { leaderEffects } from '../../src/content/leaders.ts';
 import { viewLegendCost } from '../../src/core/legend-favor.ts';
 import type { PlayerView, ProductionItem } from '../../src/core/model.ts';
-import { movementBudget, usesMovementPoints } from '../../src/core/movement.ts';
+import { movementBudget } from '../../src/core/movement.ts';
 import { viewPolicyEffects } from '../../src/core/policies.ts';
 import { viewProjectsDone } from '../../src/core/city-projects.ts';
 import { viewIsRaidUnit } from '../../src/core/raids.ts';
@@ -180,7 +180,7 @@ export function buildAgentStatePacket(
   const ownUnitsCompact = ownUnits.map(unit => {
     const def = unitDefinition(unit, content);
     const budget = movementBudget(view, unit, content);
-    const movesLeft = unit.actionLeft ? (usesMovementPoints(view) ? Math.max(0, budget - (unit.movesSpent ?? 0)) : 1) : 0;
+    const movesLeft = unit.actionLeft ? (Math.max(0, budget - (unit.movesSpent ?? 0))) : 0;
     const tileIndex = hexToIndex(unit.position, view.map);
     const biome = tileIndex === null ? null : view.map.tiles[tileIndex] ?? null;
     const species = unit.kind === 'pokemon' ? content.species[unit.speciesId] : null;
@@ -202,7 +202,6 @@ export function buildAgentStatePacket(
       ...(unit.charges !== undefined ? { charges: unit.charges } : {}),
       ...(isEmbarked(unit, view.map, content) ? { embarked: true } : {}),
       ...(unit.enraged ? { enraged: true } : {}),
-      ...(unit.stance ? { stance: unit.stance } : {}),
     };
   });
 
@@ -569,7 +568,7 @@ export function buildAgentStatePacket(
     visibleEnemiesAndWild,
     knownForeignCities,
     pointsOfInterest: {
-      nests: (exp?.world.nests ?? []).map(n => ({ id: n.id, pos: n.position, hp: n.hp, maxHp: n.maxHp, ...(n.tier !== undefined ? { tier: n.tier } : {}) })),
+      nests: (exp?.world.nests ?? []).map(n => ({ id: n.id, pos: n.position, hp: n.hp, maxHp: n.maxHp })),
       overlords: (exp?.world.overlords ?? []).map(o => ({ id: o.id, speciesId: o.speciesId, pos: o.position, bond: o.bond, offeredThisRound: o.lastOfferRound === view.round })),
       resources: (exp?.world.resources ?? []).filter(r => r.remaining > 0).map(r => ({ tileIndex: r.tileIndex, kind: r.kind, defId: r.definitionId, pos: r.position, remaining: r.remaining })),
       sanctuaries: (exp?.civilization.sanctuaries ?? []).map(s => ({ id: s.id, name: s.name, pos: s.position, ownerId: s.ownerId, guardianDefeated: s.guardianDefeated, challengePower: s.challengePower })),

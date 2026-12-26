@@ -36,8 +36,7 @@ export function victoryProgress(state: GameState, playerId: number, content?: Co
     championship: percent(titles, victoryTargets(state.setup).championshipTitles),
     contest: contests ? percent(appeal, contestTarget) : 0,
     // Legacy warnings are serialized and influence the AI. Preserve the original denominator.
-    faith: !faith ? 0 : (state.setup.gameplayVersion ?? 0) >= 29 ? faith.percent
-      : percent(faith.followers, Math.max(faith.minimum, faith.target)),
+    faith: !faith ? 0 : faith.percent,
   };
 }
 /** No flag of its own: it comes with the late-game lanes (the v26 content sets them all). */

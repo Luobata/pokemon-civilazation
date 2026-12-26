@@ -69,7 +69,7 @@ function collectCatalogActions(catalog: LegalActionCatalog): Command['action'][]
   }
   for (const c of catalog.cities) {
     for (const p of c.productionOptions) out.push(p.sampleAction);
-    for (const e of [...c.buyBalls, ...c.buildGyms, ...c.offerings, ...c.overlordOfferings, ...c.weather, ...c.governors, ...c.leaderCityActions]) {
+    for (const e of [...c.buyBalls, ...c.buildGyms, ...c.offerings, ...c.overlordOfferings, ...c.weather, ...c.leaderCityActions]) {
       out.push(e.action);
     }
     if (c.buildContestHall) out.push(c.buildContestHall.action);
@@ -83,10 +83,10 @@ function collectCatalogActions(catalog: LegalActionCatalog): Command['action'][]
 }
 
 describe('agent-arena styles and seat specs', () => {
-  test('all 5 style configs load cleanly and reference valid v29 content IDs', () => {
+  test('all 5 style configs load cleanly and reference valid v30 content IDs', () => {
     const styles = loadAllStyles();
     const content = contentFor({
-      seed: 1, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 29,
+      seed: 1, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
       players: [{}, {}],
     });
     expect(ARENA_STYLE_IDS).toEqual(['conquest', 'science', 'faith', 'economy', 'diplomacy']);
@@ -134,11 +134,11 @@ describe('agent-arena fog-of-war, legal actions, and error handling', () => {
     const created = await createMatch(dir, {
       seed: 77,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 30,
     });
     expect(created.meta.mode).toBe('pvp');
-    expect(created.meta.gameplayVersion).toBe(29);
+    expect(created.meta.gameplayVersion).toBe(30);
 
     const { packet, view } = await getSeatState(dir, 0, { token: created.tokens.seats[0] });
     const serialized = JSON.stringify(packet);
@@ -162,7 +162,7 @@ describe('agent-arena fog-of-war, legal actions, and error handling', () => {
     const created = await createMatch(dir, {
       seed: 108,
       seats: parseSeatSpecs('agent:economy,ai:conservative'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -196,7 +196,7 @@ describe('agent-arena fog-of-war, legal actions, and error handling', () => {
     const created = await createMatch(dir, {
       seed: 42,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const { view } = await getSeatState(dir, 0, { token: created.tokens.seats[0] });
@@ -254,7 +254,7 @@ describe('agent-arena fog-of-war, legal actions, and error handling', () => {
     const created = await createMatch(dir, {
       seed: 19,
       seats: parseSeatSpecs('agent:conquest,agent:diplomacy'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -292,7 +292,7 @@ describe('agent-arena fog-of-war, legal actions, and error handling', () => {
     const created = await createMatch(dir, {
       seed: 23,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 15,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -328,7 +328,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
       matchId: 'protected-match',
       seed: 31,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 15,
     });
     const origTokensRaw = await readFile(path.join(localDir, 'tokens.json'), 'utf8');
@@ -361,7 +361,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
       matchId: 'single-live',
       seed: 44,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 15,
     });
     const singleOrigTokens = await readFile(path.join(singleDir, 'tokens.json'), 'utf8');
@@ -429,7 +429,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
       matchId: 'm2-match',
       seed: 42,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -521,7 +521,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
     const created = await createMatch(dir, {
       seed: 17,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 10,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -562,7 +562,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
     const created = await createMatch(dir, {
       seed: 88,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 10,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -601,7 +601,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
     const created = await createMatch(dir, {
       seed: 51,
       seats: parseSeatSpecs('agent:conquest,agent:faith'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 10,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -674,7 +674,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
     const created = await createMatch(dir, {
       seed: 42,
       seats: parseSeatSpecs('agent:conquest,ai:aggressive'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 10,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -713,7 +713,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
     const created = await createMatch(dir, {
       seed: 131,
       seats: parseSeatSpecs('agent:science,ai:expansion,ai:aggressive'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 12,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -766,7 +766,7 @@ describe('agent-arena M1/M2/S1/S2/S4/S6/S7 security, concurrency, lifecycle, and
       matchId: 'http-pvp',
       seed: 63,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 15,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -883,7 +883,7 @@ describe('agent-arena end-to-end scripted fake-agent PvP (HTTP & local), PvE, an
       matchId: 'test-http-pvp',
       seed: 42,
       seats: parseSeatSpecs('agent:conquest,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 6,
     });
     const { server } = createArenaHttpServer({ rootDir: dir, singleMatchDir: true });
@@ -933,7 +933,7 @@ describe('agent-arena end-to-end scripted fake-agent PvP (HTTP & local), PvE, an
       matchId: 'test-pve-e2e',
       seed: 42,
       seats: parseSeatSpecs('agent:faith,ai:aggressive'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 6,
     });
 
@@ -1048,7 +1048,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     const created = await createMatch(dir, {
       seed: 42,
       seats: parseSeatSpecs('agent:science,agent:economy,ai:expansion'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 40,
     });
     const { view, meta } = await getSeatState(dir, 0, { token: created.tokens.seats[0] });
@@ -1106,7 +1106,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     const created = await createMatch(dir, {
       seed: 42,
       seats: parseSeatSpecs('agent:economy,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 40,
     });
     const { packet, view, meta } = await getSeatState(dir, 0, { token: created.tokens.seats[0] });
@@ -1161,7 +1161,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     const created = await createMatch(dir, {
       seed: 42,
       seats: parseSeatSpecs('agent:economy,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -1196,7 +1196,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
       matchId: 'compact-batch',
       seed: 42,
       seats: parseSeatSpecs('agent:economy,agent:science'),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -1305,7 +1305,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
       matchId: 'm4-oracle',
       seed: 42,
       seats: parseSeatSpecs('agent:conquest,agent:science', { seed: 42 }),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -1456,7 +1456,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     const created = await createMatch(dir, {
       seed: 42,
       seats: parseSeatSpecs('agent:conquest,agent:science,agent:diplomacy', { seed: 42 }),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 40,
     });
     const { view, meta } = await getSeatState(dir, 2, { token: created.tokens.seats[2] });
@@ -1488,7 +1488,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
       matchId: 'end-turn-warn',
       seed: 42,
       seats: parseSeatSpecs('agent:conquest,agent:science', { seed: 42 }),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -1540,7 +1540,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     const created = await createMatch(dir, {
       seed: 42,
       seats: parseSeatSpecs('agent:conquest,agent:science', { seed: 42 }),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -1628,7 +1628,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     const created = await createMatch(dir, {
       seed: 42,
       seats: parseSeatSpecs('agent:economy,agent:science', { seed: 42 }),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 20,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -1664,7 +1664,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
       matchId: 'm5-gate',
       seed: 42,
       seats: parseSeatSpecs('agent:faith,agent:science', { seed: 42 }),
-      gameplayVersion: 29,
+      gameplayVersion: 30,
       roundCap: 40,
     });
     const tok0 = created.tokens.seats[0]!;
@@ -1710,7 +1710,7 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     expect(fogOutOfRangePos).not.toBeNull();
 
     // Inject synthetic cities cleanly into state.cities:
-    // 1) fogEnemyId: unseen enemy city within 5 hexes (core step() WOULD succeed on SpreadFaith!)
+    // 1) fogEnemyId: unseen enemy city within 5 hexes (F8 rejects the unseen target)
     const fogEnemyId = 901;
     state.cities[fogEnemyId] = {
       ...hq1,
@@ -1774,9 +1774,9 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
     delete state.knowledge[0]!.lastKnownCities[fogEnemyId];
     delete state.knowledge[0]!.lastKnownCities[fogNeutralId];
 
-    // Confirm raw core `step()` WOULD succeed on both unseen targets (proving test genuinely exercises M5 precheck!)
+    // F8 also rejects unseen spread targets in core. ReclaimCity still needs the arena guard.
     const rawSpread = step(state, { actorId: 0, expectedSeq: 0, action: { type: 'SpreadFaith', cityId: fogEnemyId } }, content);
-    expect(rawSpread.ok).toBe(true);
+    expect(rawSpread).toMatchObject({ ok: false, reason: 'invalid-command' });
     const rawReclaim = step(state, { actorId: 0, expectedSeq: 0, action: { type: 'ReclaimCity', cityId: fogNeutralId } }, content);
     expect(rawReclaim.ok).toBe(true);
 
@@ -1866,15 +1866,15 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
         { type: 'ReclaimCity', cityId: 999999 },
       ], 'reclaim-city-unseen');
 
-      // S18: Remembered out-of-range enemy city surfaces `spread-range` (since seat already knows its position)
+      // S18: A remembered, fogged city reveals no range information.
       const knownFarRes = await submitSeatAction(dir, 0, { type: 'SpreadFaith', cityId: rememberedOutOfRangeId }, {
         token: tok0,
         expectedSeq: 0,
         reason: 's18-known-far',
       });
-      expect(knownFarRes).toMatchObject({ ok: false, code: 'spread-range' });
+      expect(knownFarRes).toMatchObject({ ok: false, code: 'invalid-command' });
 
-      // Positive control 1: Once fogEnemyId is known in lastKnownCities (with ownerId: 1), SpreadFaith succeeds!
+      // Positive control 1: F8 requires current visibility and F1 requires a mature faith source.
       const knownSave = JSON.parse(await readFile(path.join(dir, 'save.json'), 'utf8')) as { state: GameState; log: typeof save.log };
       knownSave.state.knowledge[0]!.lastKnownCities[fogEnemyId] = {
         ownerId: 1,
@@ -1885,6 +1885,12 @@ describe('agent-arena swarm-r1 fixes (events, championship filter, context, reje
       // Positive control 2: Place own unit on fogNeutralPos so fogNeutralId becomes currently visible -> ReclaimCity succeeds!
       const ownUnit0 = Object.values(knownSave.state.units).find(u => u.ownerId === 0 && isMapUnit(u))!;
       ownUnit0.position = { ...fogNeutralPos! };
+      const scout = Object.values(knownSave.state.units).find(u => u.ownerId === 0 && isMapUnit(u) && u.id !== ownUnit0.id)!;
+      scout.position = { ...fogInRangePos! };
+      knownSave.state.round = 2;
+      const faith = knownSave.state.expansion!.faith!;
+      faith.cityFaith[hq0.id] = 0;
+      faith.convertedAtRound = { [hq0.id]: 1 };
       await writeFile(path.join(dir, 'save.json'), serializeSave(knownSave.state, knownSave.log), 'utf8');
 
       const spreadOk = await submitSeatAction(dir, 0, { type: 'SpreadFaith', cityId: fogEnemyId }, {

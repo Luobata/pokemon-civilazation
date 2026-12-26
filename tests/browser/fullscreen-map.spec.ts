@@ -324,8 +324,10 @@ test('fullscreen map: the fog remembers other civilizations\' units and cities w
   });
   await page.goto('/?theme=painted&seed=1');
   await page.locator('#animate').uncheck();
-  await page.locator('#import-save').setInputFiles({ name: 'memory.json', mimeType: 'application/json', buffer: Buffer.from(aiGameAt(5, 45).save) });
+  await page.locator('#import-save').setInputFiles({ name: 'memory.json', mimeType: 'application/json', buffer: Buffer.from(aiGameAt(5, 18).save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 240_000 });
+  // Defer the round-18 alliance request before interacting with the map.
+  await page.locator('#cta-defer').click();
   const memory = await page.evaluate(async () => {
     const { session } = await import('/src/browser/main.ts' as string), { rememberedUnits, rememberedCities } = await import('/src/browser/fog-memory.ts' as string);
     const view = session.getView();

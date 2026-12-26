@@ -43,7 +43,7 @@ export function victoryPaths(view: PlayerView): Path[] {
   const eliteFour = exp.gymCircuit ? `；集齐 ${GYM_RULES_V24.gymCount} 枚徽章后战胜四天王 +1，但四天王最多算 1 个` : '';
   paths.push({ id: 'championship', name: '冠军（联盟大会）', value: titles[view.playerId] ?? 0, target: titleTarget(view),
     detail: `下一届第 ${civ.championship.nextRound} 轮 · 对手最多 ${Math.max(0, ...rivals.map(rival => titles[rival.id] ?? 0))}`, hint: '和平时报名六只宝可梦参加联盟大会。', nav: '#expansion-panel',
-    why: `${(view.gameplayVersion ?? 0) >= 21 ? `${view.roundLimit} 轮对局的冠军头衔目标（100 轮 2 届，每多 100 轮 +1）。` : '固定 2 届（v21 以前的规则）。'}每届联盟大会冠军 +1${eliteFour}。` });
+    why: `${`${view.roundLimit} 轮对局的冠军头衔目标（100 轮 2 届，每多 100 轮 +1）。`}每届联盟大会冠军 +1${eliteFour}。` });
   if (exp.contests) {
     const top = Math.max(0, ...exp.contests.rivals.map(rival => rival.appeal));
     paths.push({ id: 'contest', name: '华丽大赛（文化）', value: exp.contests.own.appeal, target: Math.max(exp.contests.target, Math.ceil(top * 1.5)),
@@ -54,7 +54,7 @@ export function victoryPaths(view: PlayerView): Path[] {
     const mine = exp.faith.faiths.find(item => item.founderId === view.playerId);
     const top = [...exp.faith.faiths].filter(item => item.founderId !== view.playerId).sort((a, b) => b.followers - a.followers)[0];
     const { totalCities, winSharePercent, victory } = exp.faith;
-    const requirements = '每个在场对手至少 1 城皈依' + ((view.gameplayVersion ?? 0) >= 29 ? '，每个出局对手的旧首都也要皈依（不论归属）' : '');
+    const requirements = '每个在场对手至少 1 城皈依' + ('，每个出局对手的旧首都也要皈依（不论归属）');
     const missing = victory.opponents.filter(civ => !civ.converted).map(civ => civName(view, civ.id) + (civ.eliminated ? '的旧首都' : ''));
     const detail = [mine ? LEGENDS[mine.legend].name + '信仰' : '尚未创立', `全图含中立城 ${totalCities}/${victory.minimum} 座`,
       top && `对手最多 ${top.followers} 城（${LEGENDS[top.legend].name}）`, missing.length && '未皈依：' + missing.join('、')].filter(Boolean).join(' · ');
@@ -65,7 +65,7 @@ export function victoryPaths(view: PlayerView): Path[] {
   }
   return paths;
 }
-const titleTarget = (view: PlayerView) => (view.gameplayVersion ?? 0) >= 21 ? victoryTargets(view).championshipTitles : CIVILIZATION_CONTENT.championship.titlesNeededForVictory;
+const titleTarget = (view: PlayerView) => victoryTargets(view).championshipTitles;
 // ---------- route maps (depth-v26 §6.3): milestones as named icons, done / reached / ahead ----------
 
 type Node = { icon: string; label: string; state: 'done' | 'next' | 'todo' };

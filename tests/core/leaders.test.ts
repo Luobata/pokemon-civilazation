@@ -35,7 +35,7 @@ test('every leader pairs with every starter without changing map, spawns or RNG'
 
 test.each([...LEADER_IDS, undefined])('leader %s survives save/load and exact AI command replay', leaderId => {
   const classic = leaderId === undefined || (CLASSIC_LEADER_IDS as readonly string[]).includes(leaderId);
-  const chosen: GameSetup = structuredClone(classic ? setup : { ...setup, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27 });
+  const chosen: GameSetup = structuredClone(classic ? setup : { ...setup, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30 });
   if (leaderId !== undefined) {
     const roster = classic ? CLASSIC_LEADER_IDS : LEADER_IDS;
     chosen.players[0].leaderId = leaderId;
@@ -91,7 +91,7 @@ test('Oak research is settled, benefits laboratories and respects captured/neutr
   expect(cityYield(state, city).research).toBe(0);
 });
 
-test.each([[29, 5], [undefined, 8]] as const)('Lance on %s: preview matches resolution without boosting counters or XP', (version, counter) => {
+test.each([[undefined, 8]] as const)('Lance on %s: preview matches resolution without boosting counters or XP', (version, counter) => {
   const base = combatFixture(version);
   pokemon(base, 10, 'charmeleon'); pokemon(base, 11, 'ivysaur', null, 4);
   refreshKnowledge(base);
@@ -175,7 +175,7 @@ test.each([false, true])('Joy reduces recovery only on knockout, wildPhase=%s', 
   if (!wildPhase) expect(state.units[11]).toMatchObject({ roundsLeft: 1, hp: 1 });
 });
 
-test('newer leaders pair with every starter on the v27 baseline', () => {
+test('newer leaders pair with every starter on the v30 baseline', () => {
   for (const leaderId of LEADER_IDS.filter(id => !(CLASSIC_LEADER_IDS as readonly string[]).includes(id))) {
     for (const starterId of STARTER_IDS) {
       const game = createGame({ ...setup, players: [{ id: 0, controller: 'human', starterId, leaderId }, setup.players[1]] });

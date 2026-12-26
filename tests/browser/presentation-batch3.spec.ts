@@ -6,7 +6,7 @@ import { aiCaptureFixture } from './fixtures/combat-presentation.ts';
 import { verifyImportedReplay } from './fixtures/reachable.ts';
 import type { Hex } from '../../src/core/hex.ts';
 
-// Presentation batch 3 (docs/design/review-2026-11/3-audio-visual.md V8–V11, A3, A5): real v23 AI games (full era
+// Presentation batch 3 (docs/design/review-2026-11/3-audio-visual.md V8–V11, A3, A5): real AI games (full era
 // progression) and a real v22 city capture, real input (end turn with Shift+click), audio through spies on the audio API.
 // Effect screenshots go to the combat screenshot folder of the test output, never into docs/.
 const shots = `${process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots'}/combat`;
@@ -340,6 +340,9 @@ test('V8: founding a city pulses on its tile in the owner colour; the pulse does
   await importSave(page, fixture.save);
   await page.locator('#unit-select').selectOption(String(fixture.unitId));
   await focusOn(page, fixture.position, 6);
+  // At the centre a zero-distance drag can select the settler's escort.
+  await page.locator('#unit-select').selectOption(String(fixture.unitId));
+  await expect(page.locator('#found-city')).toBeEnabled();
   const clip = await prepareShot(page, fixture.position);
   const frames = await sampleFrames(page, 60);
   const finishCapture = await armCaptureMoments(
@@ -457,6 +460,8 @@ test('V10: an own wonder off screen — the camera glides to the city, the gold 
   expect(sampled.filter(sample => sample.frame.effects.some(effect => effect.kind === 'pillar')).length).toBeLessThanOrEqual(Math.ceil(.8 * 60) + 6);
   // One horn, with the pillar; the card comes after the pillar.
   expect((await audioLog(page)).play.filter(id => id === 'wonder').length).toBe(1);
+  // This wonder finishes on an era boundary. Dismiss the review above its card.
+  await page.locator('#era-review-close').click();
   // Closing the card puts the player's view back.
   await page.locator('#legend-arrival-close').click();
   await expect.poll(() => cameraNow(page)).toBe(home);

@@ -2,7 +2,7 @@
  * Route B Step 3 — Monotonic ("only decrease, never increase") ratchet guard for hardcoded content-ID
  * and rules-version branches in `pokemon-civilazation`.
  *
- * New leader abilities, species quirks, tech/building behaviors, and v28 mechanics belong in data tables
+ * New leader abilities, species quirks, tech/building behaviors, and mechanics belong in data tables
  * (`src/content/`) driven by generic rule primitives, not scattered `leaderId === '…'` / `*Id === '…'`
  * checks in `src/core/` or `src/ai/`.
  *
@@ -35,7 +35,6 @@ export interface IdBranchCounts {
   leaderIdSwitchCases: BranchHit[];
   ruleContentIdComparisons: BranchHit[];
   ruleContentIdSwitchCases: BranchHit[];
-  usesV28Calls: BranchHit[];
 }
 
 /**
@@ -50,8 +49,6 @@ export const ID_BRANCH_CEILINGS = {
   ruleContentIdComparisons: 94,
   /** `switch (id | *Id) { case '...': }` string cases in `src/core/` and `src/ai/`. */
   ruleContentIdSwitchCases: 26,
-  /** `usesV28(...)` call sites across `src/` (excluding vendored modules). */
-  usesV28Calls: 28,
 } as const;
 
 function collectTsFiles(dir: string, prefix = ''): string[] {
@@ -90,7 +87,6 @@ export function scanSourceForIdBranches(file: string, sourceText: string): IdBra
     leaderIdSwitchCases: [],
     ruleContentIdComparisons: [],
     ruleContentIdSwitchCases: [],
-    usesV28Calls: [],
   };
 
   const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
@@ -131,17 +127,6 @@ export function scanSourceForIdBranches(file: string, sourceText: string): IdBra
           }
         }
       }
-    } else if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'usesV28'
-    ) {
-      out.usesV28Calls.push({
-        file,
-        line: lineOf(node),
-        prop: 'usesV28',
-        snippet: node.getText(sf).replace(/\s+/g, ' ').trim(),
-      });
     }
     ts.forEachChild(node, visit);
   };
@@ -156,7 +141,6 @@ function scanRepoIdBranches(): IdBranchCounts {
     leaderIdSwitchCases: [],
     ruleContentIdComparisons: [],
     ruleContentIdSwitchCases: [],
-    usesV28Calls: [],
   };
   for (const rel of collectTsFiles(SRC_DIR)) {
     const file = `src/${rel}`;
@@ -165,7 +149,6 @@ function scanRepoIdBranches(): IdBranchCounts {
     total.leaderIdSwitchCases.push(...found.leaderIdSwitchCases);
     total.ruleContentIdComparisons.push(...found.ruleContentIdComparisons);
     total.ruleContentIdSwitchCases.push(...found.ruleContentIdSwitchCases);
-    total.usesV28Calls.push(...found.usesV28Calls);
   }
   return total;
 }
@@ -189,14 +172,12 @@ describe('ID-branch ratchet guard (only decrease, never increase)', () => {
         default: break;
       }
       if (techId === 'seafaring' || order.defId !== 'settler') {}
-      if (usesV28(state)) {}
     `;
     const result = scanSourceForIdBranches('src/core/synthetic.ts', sample);
     expect(result.leaderIdComparisons).toHaveLength(2);
     expect(result.leaderIdSwitchCases).toHaveLength(2);
     expect(result.ruleContentIdComparisons).toHaveLength(4);
     expect(result.ruleContentIdSwitchCases).toHaveLength(2);
-    expect(result.usesV28Calls).toHaveLength(1);
   });
 
   test('repo counts stay at or below every ratchet ceiling', () => {
@@ -221,10 +202,5 @@ describe('ID-branch ratchet guard (only decrease, never increase)', () => {
       counts.ruleContentIdSwitchCases.length,
       formatHits('ruleContentIdSwitchCases', counts.ruleContentIdSwitchCases, ID_BRANCH_CEILINGS.ruleContentIdSwitchCases),
     ).toBeLessThanOrEqual(ID_BRANCH_CEILINGS.ruleContentIdSwitchCases);
-
-    expect(
-      counts.usesV28Calls.length,
-      formatHits('usesV28Calls', counts.usesV28Calls, ID_BRANCH_CEILINGS.usesV28Calls),
-    ).toBeLessThanOrEqual(ID_BRANCH_CEILINGS.usesV28Calls);
   });
 });

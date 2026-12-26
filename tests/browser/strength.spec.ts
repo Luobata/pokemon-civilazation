@@ -12,9 +12,10 @@ async function importSave(page: Page, save: string) {
 async function clickUnit(page: Page, unitId: number) {
   const point = await page.evaluate(async id => {
     const mainPath = '/src/browser/main.ts', cameraPath = '/src/browser/camera.ts';
-    const { session, camera } = await import(mainPath), { hexToWorld, toScreen } = await import(cameraPath);
+    const { session, camera } = await import(mainPath), { tileToScreen } = await import(cameraPath);
     const unit = session.getView().units.find((item: { id: number }) => item.id === id);
-    const screen = toScreen(hexToWorld(unit.position), camera), rect = document.querySelector('#map')!.getBoundingClientRect();
+    const rect = document.querySelector('#map')!.getBoundingClientRect();
+    const screen = tileToScreen(unit.position, camera, session.getView().map, rect.width);
     return { x: rect.x + screen.x, y: rect.y + screen.y };
   }, unitId);
   await page.mouse.click(point.x, point.y);

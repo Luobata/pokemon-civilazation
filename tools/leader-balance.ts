@@ -162,9 +162,9 @@ export type ProgressionSeatResult = {
   eraArrivalRounds: Record<number, number>;
 };
 
-/** Classic four for older rules; all leaders from gameplay v4. */
-export function leaderRoster(config: Pick<LeaderBalanceConfig, 'gameplayVersion'>): readonly LeaderId[] {
-  return (config.gameplayVersion ?? 0) >= 4 ? LEADER_IDS : CLASSIC_LEADER_IDS;
+/** All current leaders take part in the rotation. */
+export function leaderRoster(): readonly LeaderId[] {
+  return LEADER_IDS;
 }
 export function leaderBalanceCases(config: LeaderBalanceConfig): LeaderBalanceCase[] {
   const cases: LeaderBalanceCase[] = [];
@@ -172,7 +172,7 @@ export function leaderBalanceCases(config: LeaderBalanceConfig): LeaderBalanceCa
   for (let seed = seedStart; seed < seedStart + config.seeds; seed++) {
     for (const personality of PERSONALITIES) {
       // Cyclic design: table r seats roster[r..r+3]; every leader plays every seat exactly once.
-      const roster = leaderRoster(config);
+      const roster = leaderRoster();
       for (let rotation = 0; rotation < roster.length; rotation++) {
         const leaderBySeat = Object.fromEntries([0, 1, 2, 3].map(seat => [seat, roster[(seat + rotation) % roster.length]])) as Record<number, LeaderId>;
         cases.push({
@@ -365,18 +365,18 @@ export function simulateLeaderCase(match: LeaderBalanceCase, onState?: (state: G
       };
     }),
     eraProgression: eraCliValue(match.setup.eraProgression),
-    ...((match.setup.gameplayVersion ?? 0) >= 10 ? { districtCompletions } : {}),
-    ...((match.setup.gameplayVersion ?? 0) >= 11 ? { governmentAdoptions } : {}),
-    ...((match.setup.gameplayVersion ?? 0) >= 12 ? { eraAges } : {}),
-    ...((match.setup.gameplayVersion ?? 0) >= 13 ? { promotions } : {}),
-    ...((match.setup.gameplayVersion ?? 0) >= 22 ? { dedications: { ...dedications, pendingAtEnd: Object.values(state.expansion?.eraHonors?.players ?? {}).filter(record => record.dedication?.pending).length } } : {}),
+    districtCompletions,
+    governmentAdoptions,
+    eraAges,
+    promotions,
+    dedications: { ...dedications, pendingAtEnd: Object.values(state.expansion?.eraHonors?.players ?? {}).filter(record => record.dedication?.pending).length },
     ...(state.expansion?.legends ? { legends: { clues: Object.values(state.expansion.legends.clues).reduce((sum, list) => sum + list.length, 0),
       wonders: Object.entries(state.expansion.legends.wonders).map(([legendId, record]) => ({ legendId, playerId: record!.builderId, round: record!.round })).sort((a, b) => a.round - b.round || (a.legendId < b.legendId ? -1 : 1)) } } : {}),
-    ...((match.setup.gameplayVersion ?? 0) >= 18 ? { improvementsBuilt: Object.keys(state.expansion?.improvements?.tiles ?? {}).length } : {}),
+    improvementsBuilt: Object.keys(state.expansion?.improvements?.tiles ?? {}).length,
     ...(state.expansion?.cityNetwork ? { cityNetwork: { routes: state.expansion.cityNetwork.routes.length, escorts } } : {}),
-    ...((match.setup.gameplayVersion ?? 0) >= 14 ? { finalSpecies: Object.fromEntries(Object.entries(Object.values(state.units)
+    finalSpecies: Object.fromEntries(Object.entries(Object.values(state.units)
       .reduce<Record<string, number>>((counts, unit) => { if (unit.ownerId !== null && unit.kind === 'pokemon') counts[unit.speciesId] = (counts[unit.speciesId] ?? 0) + 1; return counts; }, {}))
-      .sort(([a], [b]) => a < b ? -1 : 1)) } : {}),
+      .sort(([a], [b]) => a < b ? -1 : 1)),
   };
 }
 
@@ -740,7 +740,7 @@ export function runLeaderBalance(config: LeaderBalanceConfig, context?: { comman
     aggregate,
     acceptance: evaluateLeaderBalanceAcceptance(aggregate, matches.length),
     warnings: [
-      `样本仅 ${config.seeds} 个地图种子 × ${PERSONALITIES.length} 种性格 × ${leaderRoster(config).length} 个座位轮换，不能推断校准完成或长期平衡。`,
+      `样本仅 ${config.seeds} 个地图种子 × ${PERSONALITIES.length} 种性格 × ${leaderRoster().length} 个座位轮换，不能推断校准完成或长期平衡。`,
       '同一种子与性格的四局共享地形、初始位置和初始随机流；胜负观测不是互相独立的地图样本。',
       '本工具只诊断现有规则，不调整任何数值，也不覆盖不同人类操作、多人网络局或主动技能路线。',
       ...(config.eraProgression === undefined ? [] : [`本批显式选择时代进度：${eraCliValue(config.eraProgression)}；时间分段基于科技完成数量，不等同于完整时代规则。`]),
@@ -755,7 +755,7 @@ export function parseLeaderBalanceArgs(args: string[]): { config: LeaderBalanceC
     const key = args[index];
     if (!['--seeds', '--seed-start', '--expansion', '--eras', '--gameplay', '--round-limit', '--out'].includes(key)
       || !args[index + 1] || args[index + 1].startsWith('--') || Object.hasOwn(flags, key)) {
-      throw new Error(`Usage: node tools/leader-balance.ts --seeds <1..100> [--seed-start <1..>] [--expansion <true|false>] [--eras <none|simple|full>] [--gameplay <0..27>] --round-limit <100|200|300> [--out <file.json>]`);
+      throw new Error(`Usage: node tools/leader-balance.ts --seeds <1..100> [--seed-start <1..>] [--expansion <true|false>] [--eras <none|simple|full>] [--gameplay <30>] --round-limit <100|200|300> [--out <file.json>]`);
     }
     flags[key] = args[index + 1];
   }
@@ -768,12 +768,12 @@ export function parseLeaderBalanceArgs(args: string[]): { config: LeaderBalanceC
   }
   if (expansion === 'false' && era !== 'none') throw new Error('--eras simple|full requires --expansion true');
   const eraProgression = eraProgressionValue(era as 'none' | 'simple' | 'full');
-  const gameplay = Number(flags['--gameplay'] ?? (eraProgression === null ? 0 : LATEST_GAMEPLAY_VERSION));
-  if (!Number.isSafeInteger(gameplay) || gameplay < 0 || (gameplay !== 0 && !isGameplayVersion(gameplay)) || (gameplay > 0 && eraProgression === null)) throw new Error('--gameplay 1.. requires --eras simple|full');
+  const gameplay = Number(flags['--gameplay'] ?? LATEST_GAMEPLAY_VERSION);
+  if (!isGameplayVersion(gameplay)) throw new Error('--gameplay 30');
   return {
     config: {
       seeds, seedStart, ...(expansion === 'true' ? { expansionVersion: 1 as const } : {}),
-      ...(eraProgression === null ? {} : { eraProgression }), ...(gameplay > 0 ? { gameplayVersion: gameplay as GameplayVersion } : {}), roundLimit: roundLimit as RoundLimit, width: 24, height: 16,
+      ...(eraProgression === null ? {} : { eraProgression }), gameplayVersion: gameplay, roundLimit: roundLimit as RoundLimit, width: 24, height: 16,
     },
     output: flags['--out'],
   };

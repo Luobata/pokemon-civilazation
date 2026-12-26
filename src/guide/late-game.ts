@@ -13,7 +13,7 @@ export const LATE_GAME_SECTIONS: readonly GuideSection[] = [
   { id: 'gold-sinks', group: '文明发展', title: '金币出口：加急、宝可梦中心、特训、学习器', badge: 'v26 新增', html: `
     <p>后期金币不再只是堆着。四种花法都只动你自己的国库和单位，按钮旁直接写价格；不能用时悬停说明原因。</p>
     <ul>
-      <li><strong>加急采购</strong>（城市面板生产队列下方）：当前生产项剩余的生产 × ${L.rushBuildingGold} 金（建筑）/ × ${L.rushUnitGold} 金（宝可梦、职能单位），本轮末与正常生产同时完成，本轮的生产照常流到下一项。传说奇观、设施区不能买（v27 的城市计划可以买，单价同建筑）；每城每轮 1 次。</li>
+      <li><strong>加急采购</strong>（城市面板生产队列下方）：当前生产项剩余的生产 × ${L.rushBuildingGold} 金（建筑）/ × ${L.rushUnitGold} 金（宝可梦、职能单位），本轮末与正常生产同时完成，本轮的生产照常流到下一项。传说奇观、设施区不能买（城市计划可以买，单价同建筑）；每城每轮 1 次。</li>
       <li><strong>宝可梦中心</strong>（城市面板）：休养中的宝可梦立刻在城旁归队，每剩 1 轮休养 ${L.recoveryGold} 金（最多 ${L.recoveryMaxGold} 金），HP 同正常归队（25%），本轮不能再行动。</li>
       <li><strong>特训</strong>（世界页「训练与学习器」）：站在有宝可梦中心的己方城市里或旁边，${L.trainingGold} 金换 ${L.trainingXp} 经验，花掉行动；每只每 ${L.trainingCooldown} 轮 1 次。</li>
       <li><strong>招式学习器</strong>：给一只宝可梦加 1 个只在对战层（道馆、大会、劲敌对决）和华丽大赛季里用的属性。属性要属于你持有徽章的精华；一、二阶 ${L.tmGold} 金，三阶 ${L.tmFinalGold} 金，可以花全价替换。<strong>每赢一枚巡回徽章送 1 张该道馆属性的学习器</strong>（免费）。</li>
@@ -34,7 +34,7 @@ export const LATE_GAME_SECTIONS: readonly GuideSection[] = [
   { id: 'tile-sharing', group: '宝可梦与战斗', title: '同格护送与开局礼物', badge: 'v26 新增', html: `
     <ul>
       <li><strong>同格</strong>：一格最多 1 只宝可梦 + 1 个职能单位（开拓队、工匠、商队），必须同一主人。单位可以穿过任何己方单位，只能停在自己那一层空着的格子上；同格的职能单位画成格子右下角的小徽记，再点一次同一格可以切换选中。</li>
-      <li><strong>护送</strong>：职能单位与己方宝可梦同格时<strong>不能被选为攻击目标</strong>，会出手的野生宝可梦和极巨巢穴也只打宝可梦；宝可梦被击倒后，职能单位就又暴露了。新单位也可以出生在“另一层”空着的格子上。AI 在不足 ${L.escortMaxCities} 座城时给出城的开拓队派一只宝可梦护送。</li>
+      <li><strong>护送</strong>：职能单位与己方宝可梦同格时<strong>不能被选为攻击目标</strong>，会出手的野生宝可梦和极巨巢穴也只打宝可梦；宝可梦被击倒后，职能单位就又暴露了。新单位也可以出生在“另一层”空着的格子上。AI 会优先从附近的陆地宝可梦中为开拓队选择护卫。</li>
       <li><strong>大木博士的礼物</strong>：研究完「驯化」时送 ${L.giftBalls} 个精灵球，第一次捕捉不用先回城买球。</li>
       <li><strong>进化目标</strong>：神奇糖果进化的时代分从 +2 减为 +1；每条进化线第一次进化出最终形态 +1 时代分（每世代最多 3 次）。</li>
     </ul>` },

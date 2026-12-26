@@ -26,17 +26,17 @@ test('regional-dex tool: 50 seeds, every constraint met, gaps and single-candida
 }, 120_000);
 
 test('balance-run --dex-mode rotation gives every seed × rotation its own dexSeed', () => {
-  const parsed = parseBalanceArgs(['--gameplay', '27', '--dex-mode', 'rotation', '--out', '/tmp/x'], 64);
+  const parsed = parseBalanceArgs(['--gameplay', '30', '--dex-mode', 'rotation', '--out', '/tmp/x'], 64);
   expect(parsed.config.dexMode).toBe('rotation');
-  const cases = balanceCases({ ...PRESETS.gate, gameplay: 27, dexMode: 'rotation' });
+  const cases = balanceCases({ ...PRESETS.gate, gameplay: 30, dexMode: 'rotation' });
   expect(cases).toHaveLength(216);
   expect(cases[0].setup.dexSeed).toBe(stableSeed(31, 0, 'gate-dex'));
   expect(new Set(cases.map(item => item.setup.dexSeed)).size).toBe(72);
-  expect(balanceCases({ ...PRESETS.gate, gameplay: 27 })[0].setup.dexSeed).toBeUndefined();
+  expect(balanceCases({ ...PRESETS.gate, gameplay: 30 })[0].setup.dexSeed).toBeUndefined();
 });
 
-test('a v27 game record carries the regional Pokédex, species peaks and appeal; metrics read them', () => {
-  const tiny: BalanceConfig = { ...PRESETS.gate, gameplay: 27, width: 16, height: 12, rounds: 100, players: 2, seeds: [1], dexMode: 'rotation' };
+test('a v30 game record carries the regional Pokédex, species peaks and appeal; metrics read them', () => {
+  const tiny: BalanceConfig = { ...PRESETS.gate, gameplay: 30, width: 16, height: 12, rounds: 100, players: 2, seeds: [1], dexMode: 'rotation' };
   const job = balanceCases(tiny).find(item => item.id === 's1-aggressive-r0')!;
   const file = join(scratch, 'v25.json');
   expect(playJob({ case: job, patch: null, file }).status).toBe('completed');
@@ -52,5 +52,5 @@ test('a v27 game record carries the regional Pokédex, species peaks and appeal;
   expect(lineWinDeltas([metrics], [{ id: 'bulbasaur', speciesIds: ['bulbasaur'] }])[0].outSeats).toBe(0);
   expect(estimate([metrics], 'topSpeciesShare').value).toBeGreaterThan(0);
   // v24 observers record no species data.
-  expect(createObserver(contentFor({ ...job.setup, gameplayVersion: 27, dexSeed: undefined })).roster25()).toBeUndefined();
+  expect(createObserver(contentFor({ ...job.setup, gameplayVersion: 30, dexSeed: undefined })).roster25()).toBeUndefined();
 }, 300_000);

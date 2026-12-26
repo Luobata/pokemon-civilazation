@@ -35,7 +35,7 @@ const WORLD = ['world-ui.spec.ts', 'gym-circuit.spec.ts', 'rivals.spec.ts', 'lat
 const NOTICES = ['turn-feedback.spec.ts', 'interaction-review.spec.ts', 'presentation-batch3.spec.ts', 'playtest-fixes-2.spec.ts'];
 const NETWORK = ['entrypoints.spec.ts', 'expansion.spec.ts', 'eras.spec.ts', 'map-25d.spec.ts', 'crossenv.spec.ts'];
 const GUIDE = ['guide.spec.ts', 'civ-glossary.spec.ts', 'roles.spec.ts', 'unit-classes.spec.ts'];
-/** Gameplay v27 (pace-v27): opening safety and wild encounters, city projects and legend favour, Max raids and the contest circuit, league trainers. */
+/** Features introduced in pace-v27: opening safety and wild encounters, city projects and legend favour, Max raids and the contest circuit, league trainers. */
 const PACE_V27 = ['pace-v27-opening.spec.ts', 'pace-v27-economy.spec.ts', 'pace-v27-events.spec.ts', 'league-trainers.spec.ts'];
 
 export type SpecRule = { files: string[]; specs: string[]; why: string };
@@ -67,24 +67,18 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/research-panel.ts', 'src/browser/research-card.ts', 'src/browser/tech-tree-panel.ts', 'src/browser/tech-info.ts',
     'src/browser/tree-links.ts', 'src/browser/unlock-icons.ts', 'src/browser/era-panel.ts', 'src/browser/policy-panel.ts'], specs: RESEARCH,
     why: 'research, eras and charters' },
-  { files: ['src/browser/diplomacy-panel.ts', 'src/browser/diplomacy-scene.ts', 'src/browser/leader-panel.ts', 'src/browser/civ-names.ts', 'src/browser/civ-hint.ts'], specs: DIPLOMACY,
+  { files: ['src/browser/diplomacy-panel.ts', 'src/browser/leader-panel.ts', 'src/browser/civ-names.ts', 'src/browser/civ-hint.ts'], specs: DIPLOMACY,
     why: 'diplomacy, leaders, meeting scenes and civ hints' },
-  { files: ['src/browser/city-names.ts', 'src/content/city-names.ts', 'src/core/city-names.ts'], specs: [...CITY, 'turn-and-rail.spec.ts', 'fullscreen-map.spec.ts', 'phase3-character.spec.ts'],
-    why: 'city display names and v28 city renaming (art-gameplay-next phase 3)' },
+  { files: ['src/browser/city-names.ts', 'src/content/city-names.ts'], specs: [...CITY, 'turn-and-rail.spec.ts', 'fullscreen-map.spec.ts', 'phase3-character.spec.ts'],
+    why: 'city display names (art-gameplay-next phase 3)' },
   { files: ['src/browser/chronicle.ts', 'src/browser/chronicle-art.ts'], specs: ['phase3-character.spec.ts', 'turn-feedback.spec.ts'],
     why: 'illustrated chronicle timeline and era review (art-gameplay-next phase 3)' },
-  { files: ['src/content/leader-agendas.ts', 'src/core/leader-agendas.ts', 'src/content/diplomacy-dialogue.ts'], specs: ['v28-grievances.spec.ts', 'phase3-character.spec.ts'],
-    why: 'v28 leader agendas and diplomacy meeting dialogue (art-gameplay-next phase 3)' },
   { files: ['src/browser/world-cards.ts', 'src/browser/gym-panel.ts', 'src/browser/league-*.ts', 'src/browser/rival-tracker.ts', 'src/browser/late-game-ui.ts',
     'src/browser/legend-panel.ts', 'src/browser/challenge-card.ts', 'src/browser/event-tracks.ts', 'src/browser/neutral-panel.ts', 'src/browser/victory-*.ts',
     'src/browser/outcome-panel.ts', 'src/browser/regional-dex-panel.ts', 'src/browser/strength-panel.ts'], specs: WORLD, why: 'world, league and late-game panels' },
   { files: ['src/browser/notification-rail.ts', 'src/browser/notifications.ts', 'src/browser/turn-button.ts'], specs: NOTICES, why: 'turn flow and notifications' },
   { files: ['src/browser/ui-icons.ts', 'src/browser/effect-icons.ts', 'src/browser/ui-tip.ts'], specs: ['ui-icons.spec.ts', 'ui-painted.spec.ts', 'tile-info.spec.ts'],
     why: 'icons and tooltips' },
-  // docs/design/civ-mechanics-v28.md: the v28 mechanics (rules, AI and their page).
-  { files: ['src/core/v28.ts', 'src/core/stances.ts', 'src/core/roads.ts', 'src/core/disasters.ts', 'src/core/governors.ts', 'src/content/governors.ts', 'src/ai/governor-plan.ts', 'src/core/grievances.ts', 'src/ai/grievance-plan.ts', 'src/ai/disaster-plan.ts', 'src/ai/stance-plan.ts', 'src/guide/v28.ts'], specs: ['v28-*.spec.ts', 'phase4-v28-systems.spec.ts'], why: 'v28 mechanics' },
-  { files: ['src/content/great-people.ts', 'src/core/great-people.ts', 'src/core/nest-growth.ts', 'src/ai/great-people-plan.ts', 'src/ai/nest-plan.ts', 'src/browser/great-people-art.ts', 'src/browser/great-people-panel.ts'], specs: ['phase4-v28-systems.spec.ts', 'world-ui.spec.ts'],
-    why: 'v28 phase 4 nest growth and named Great People (art-gameplay-next G5)' },
   { files: ['src/browser/audit.ts', 'src/audit/**', 'audit.html', 'src/audit.css'], specs: ['audit.spec.ts'], why: 'audit page' },
   { files: ['src/browser/editor.ts', 'src/browser/editor-model.ts', 'src/editor/**', 'editor.html', 'src/editor.css'], specs: ['entrypoints.spec.ts', 'expansion.spec.ts', 'editor.spec.ts'], why: 'editor page' },
   { files: ['src/browser/multiplayer.ts', 'src/network/**', 'server/**', 'multiplayer.html', 'src/multiplayer.css'], specs: [...NETWORK, 'mobile-client.spec.ts'], why: 'multiplayer page and server' },
@@ -116,7 +110,7 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/city-projects-ui.ts', 'src/browser/encounter-ui.ts', 'src/browser/max-raid-ui.ts', 'src/browser/trainer-card.ts', 'src/browser/league-*.ts',
     'src/content/pace-v27.ts', 'src/content/conference.ts', 'src/core/city-projects.ts', 'src/core/contest-circuit.ts', 'src/core/league-roster.ts',
     'src/core/legend-favor.ts', 'src/core/max-raids.ts', 'src/core/raids.ts', 'src/core/opening-safety.ts', 'src/core/wild-encounters.ts', 'public/trainers/**'],
-  specs: PACE_V27, why: 'gameplay v27 panels and the numbers they show' },
+  specs: PACE_V27, why: 'opening and late-game panels and the numbers they show' },
   { files: ['src/browser/render/**'], specs: ['pace-v27-events.spec.ts'], why: 'Max raid aura and shield pips in flat, 2.5D and painted' },
   { files: ['src/content/faith-legends.ts', 'src/content/pace-v30.ts', 'src/core/faith-legends.ts', 'src/core/offerings-phantoms.ts', 'src/ai/faith-plan.ts'],
     specs: ['faith-v30.spec.ts', 'expansion.spec.ts'], why: 'gameplay v30 faith anti-rush rules, pressure bars, purification and spread targets' },
@@ -127,7 +121,7 @@ export const SPEC_RULES: SpecRule[] = [
 export const PROD_TRIGGERS = ['src/*.css', '*.html', 'src/browser/screens.ts', 'src/browser/main.ts', 'src/browser/shell/**', 'src/browser/*-panel.ts', 'src/browser/notification-rail.ts',
   'src/browser/unit-action-bar.ts', 'src/browser/battle-viewer.ts', 'src/browser/lineup-picker.ts', 'src/browser/late-game-ui.ts', 'src/browser/world-cards.ts'];
 
-/** Any of these changed → the whole full gate (build, lint, every vitest file, every spec, prod e2e, v27 smoke). */
+/** Any of these changed → the whole full gate (build, lint, every vitest file, every spec, prod e2e, v30 smoke). */
 export const FULL_TRIGGERS = ['package.json', 'package-lock.json', 'tsconfig*.json', 'eslint.config.js', 'vite.config.ts', 'vitest.config.*', 'playwright*.config.ts',
   'tools/test-plan.ts', 'tools/test-plan-map.ts', 'tools/smoke-parallel.ts', '.npmrc', '.nvmrc'];
 
@@ -137,7 +131,7 @@ export const DOC_FILES = ['docs/**', '**/*.md', 'LICENSE*', '.gitignore', '.clau
 /**
  * Tests that read source text with fs (not an import): the graph cannot see these edges.
  * civ-glossary.test scans every src/browser/*.ts for civHint('…') calls;
- * id-branch-ratchet.test scans src/ TypeScript files for hardcoded content-ID and usesV28() branches.
+ * id-branch-ratchet.test scans src/ TypeScript files for hardcoded content-ID branches.
  */
 export const VITEST_TEXT_DEPENDENCIES: { files: string[]; tests: string[] }[] = [
   { files: ['src/browser/*.ts'], tests: ['tests/core/civ-glossary.test.ts'] },
@@ -162,7 +156,7 @@ export const COST = {
   vitestHeavy: {
     'tests/tools/leader-balance.test.ts': 100, 'tests/ai/memory.test.ts': 74, 'tests/tools/district-preview-check.test.ts': 60,
     'tests/core/improvements-v23-ai.test.ts': 56, 'tests/core/regional-dex-game.test.ts': 54, 'tests/ai/city-site.test.ts': 48,
-    'tests/core/faith-audit.test.ts': 45, 'tests/tools/balance-run.test.ts': 39, 'tests/core/w3-battle-league-economy.test.ts': 31,
+    'tests/tools/balance-run.test.ts': 39, 'tests/core/w3-battle-league-economy.test.ts': 31,
     'tests/core/era-honors.test.ts': 31, 'tests/core/roster.test.ts': 28, 'tests/core/legends.test.ts': 23,
     'tests/core/city-network.test.ts': 22, 'tests/core/dedications.test.ts': 21, 'tests/core/render-scene.test.ts': 20,
     'tests/core/promotions.test.ts': 20, 'tests/core/tile-info.test.ts': 18, 'tests/tools/simulate.test.ts': 17,

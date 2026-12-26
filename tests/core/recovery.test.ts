@@ -13,7 +13,7 @@ import * as rng from '../../src/core/rng.ts';
 afterEach(() => vi.restoreAllMocks());
 
 test('action knockout count3 decrements this round; stage6 count2 waits until next stage5', () => {
-  const state = combatFixture(); state.round = 31; // past v27 round-30 wild newbie protection
+  const state = combatFixture(); state.round = 31; // past v30 round-30 wild newbie protection
   pokemon(state, 10, 'charmander', 0, 3, 3); pokemon(state, 11, 'bulbasaur', 1, 4, 3).hp = 1;
   vi.spyOn(rng, 'randomBelow').mockReturnValue(15);
   resolveAttack(state, 10, { kind: 'unit', id: 11 }); expect(state.units[11]).toMatchObject({ roundsLeft: 3, hp: 1 });
@@ -25,7 +25,7 @@ test('action knockout count3 decrements this round; stage6 count2 waits until ne
 });
 
 test('EndTurn executes stage5 before stage6 and never restores recovering AP', () => {
-  const state = combatFixture(); state.round = 31; state.activePlayerId = 1; // past v27 round-30 wild newbie protection
+  const state = combatFixture(); state.round = 31; state.activePlayerId = 1; // past v30 round-30 wild newbie protection
   state.units[11] = { ...pokemon(state, 11, 'bulbasaur', 0), location: 'recovering', position: null, cityId: 1, roundsLeft: 3, hp: 1, actionLeft: 0 };
   pokemon(state, 20, 'charmander', null, 5, 5); pokemon(state, 21, 'bulbasaur', 0, 6, 5).hp = 1;
   vi.spyOn(rng, 'randomBelow').mockImplementation((_rng, bound) => bound === 100 ? 99 : bound - 1);

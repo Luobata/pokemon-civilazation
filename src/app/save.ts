@@ -1,3 +1,4 @@
+import { isGameplayVersion } from '../content/eras.ts';
 import { gameVersions } from '../core/versions.ts';
 import { createGame } from '../core/game.ts';
 import { step } from '../core/step.ts';
@@ -23,8 +24,13 @@ export function serializeSave(state: GameState, log: CommandLog): string {
   return JSON.stringify({ formatVersion: 1, schemaVersion: state.schemaVersion, rulesVersion: state.rulesVersion,
     contentVersion: state.contentVersion, state, log } satisfies SaveFile, null, 2);
 }
+export const UNSUPPORTED_SAVE_MESSAGE = '存档版本不匹配，仅支持 v30 存档。旧版存档无法导入或迁移，请重新开局。';
+export function supportsSaveRules(save: SaveFile): boolean {
+  return isGameplayVersion(save?.state?.setup?.gameplayVersion) && isGameplayVersion(save?.log?.setup?.gameplayVersion);
+}
 export function deserializeSave(text: string, content?: Content, observer?: ReplayStepObserver): SaveFile {
   const save = JSON.parse(text) as SaveFile;
+  if (!supportsSaveRules(save)) throw new Error(UNSUPPORTED_SAVE_MESSAGE);
   let derived: Content | undefined;
   try { derived = save?.state?.setup ? contentFor(save.state.setup) : undefined; } catch { derived = undefined; }
   const activeContent = content ?? (derived?.version === save?.contentVersion ? derived : GAME_CONTENT);
@@ -38,7 +44,7 @@ export function deserializeSave(text: string, content?: Content, observer?: Repl
   if (!Array.isArray(save.log.commands) || !Number.isSafeInteger(state.commandSeq) || state.commandSeq < 0 || state.commandSeq > save.log.commands.length
     || canonicalSerialize(state.setup) !== canonicalSerialize(save.log.setup)) throw new Error('存档状态与命令日志不匹配。');
   if (state.setup.expansionVersion !== 1 || state.expansion?.version !== 1 || save.log.commands.length > 100_000) throw new Error('扩展规则版本或日志大小无效。');
-  let verified = createGame(save.log.setup, activeContent, { replay: true });
+  let verified = createGame(save.log.setup, activeContent);
   observer?.onStart?.(verified, activeContent);
   const limit = state.commandSeq;
   for (let i = 0; i < limit; i++) {

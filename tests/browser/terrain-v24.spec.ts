@@ -24,7 +24,7 @@ test('hills, peaks, rivers, deep water and landmarks are drawn; the tile inspect
   const unlocks = await page.evaluate(async () => {
     const infoPath = '/src/browser/tech-info.ts', unitsPath = '/src/content/units.ts';
     const { techUnlocks } = await import(infoPath), { contentFor } = await import(unitsPath);
-    return techUnlocks('seafaring', contentFor({ expansionVersion: 1, gameplayVersion: 27 })).map((item: { text: string }) => item.text).join(' ');
+    return techUnlocks('seafaring', contentFor({ expansionVersion: 1, gameplayVersion: 30 })).map((item: { text: string }) => item.text).join(' ');
   });
   expect(unlocks).toContain('乘浪');
 });

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 
-test('v21: new games show the opening objectives card and visible item balls; v20 games do not', async ({ page }) => {
+test('new games show the opening objectives card and visible item balls', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
   // Seed 4: an item ball is already in sight on round 1 of the default (v24) world (seed 10 was the v23 choice; its v24 map has none in sight).

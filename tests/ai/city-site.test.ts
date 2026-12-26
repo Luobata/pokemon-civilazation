@@ -14,7 +14,7 @@ test('undiscovered tiles within radius 2 block remote sites; discovered or remem
   state.cities[2].position = { q: 9, r: 2 }; refreshKnowledge(state);
   const view = observe(state, 0), position = { q: 6, r: 2 };
   expect(knownCities(view).every(city => hexDistance(city.position, position, state.map) >= 4)).toBe(true);
-  // v27 opening safety uses aiSiteRadius = 2: tiles with unexplored land within radius 2 are excluded; ring-3 hidden cities rely on fog rejection memory.
+  // v30 opening safety uses aiSiteRadius = 2: tiles with unexplored land within radius 2 are excluded; ring-3 hidden cities rely on fog rejection memory.
   expect(isCitySite(view, { q: 7, r: 2 })).toBe(false);
   expect(isCitySite(view, position)).toBe(true);
   // Moving the city can now visibly change territory (D39); hidden HP still must not affect the view.

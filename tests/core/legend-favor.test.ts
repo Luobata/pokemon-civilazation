@@ -1,4 +1,4 @@
-// Gameplay v27 ④ (docs/design/pace-v27.md §5): legend favour — +15% legend cost per legend owned (read every round, follows the
+// Gameplay v30 ④ (docs/design/pace-v27.md §5): legend favour — +15% legend cost per legend owned (read every round, follows the
 // city), the view mirror, the race stage against the builder's own cost, the legend trail of a lost race, and v26 neutrality.
 import { describe, expect, test } from 'vitest';
 import { contentFor } from '../../src/content/units.ts';
@@ -12,18 +12,18 @@ import { observe } from '../../src/core/vision.ts';
 import { legendFavorCost, ownedLegends, viewLegendCost, viewLegendFavorPercent } from '../../src/core/legend-favor.ts';
 import { completeLegendWonder } from '../../src/core/legends.ts';
 
-const setup = (gameplayVersion: 27): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
-  eraProgression: 'simple-v1' as const, gameplayVersion, players: [
+const setup = (): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
+  eraProgression: 'simple-v1' as const, gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const }, { id: 1, controller: 'ai' as const },
   ] });
-const game = (version: 27 = 27) => { const state = createGame(setup(version)); return { state, content: contentFor(state.setup) }; };
+const game = () => { const state = createGame(setup()); return { state, content: contentFor(state.setup) }; };
 const order = (state: GameState, action: Command['action'], content: Content, actorId = 0) => step(state, { actorId, expectedSeq: state.commandSeq, action }, content);
 const ok = (result: ReturnType<typeof step>) => { if (!result.ok) throw new Error(result.reason); return result; };
 const capital = (state: GameState, playerId = 0) => state.cities[state.players[playerId].headquartersCityId];
 const [A, B, C] = LEGEND_WONDER_IDS;
 const own = (state: GameState, id: typeof A, playerId = 0) => { state.expansion!.legends!.wonders[id] = { cityId: capital(state, playerId).id, builderId: playerId, round: 1 }; };
 
-describe('v27 legend favour', () => {
+describe('v30 legend favour', () => {
   test('cost = stock × (100 + 15 × owned) / 100; owned follows the city; authority = view', () => {
     const { state, content } = game(), item = { kind: 'legend' as const, defId: C };
     expect(legendFavorCost(state, 0, item, legendCost(C), content)).toBe(legendCost(C));

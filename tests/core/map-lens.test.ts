@@ -16,9 +16,9 @@ import { buildScene } from '../../src/browser/render/scene.ts';
 import { citySiteSurvey, suggestCitySites } from '../../src/browser/city-sites.ts';
 import { improvableTiles, tilesNearSites, yieldFocusTiles } from '../../src/browser/yield-focus.ts';
 
-function played(version: 27 | 28, rounds: number, seed = 7): { state: GameState; content: Content } {
-  const setup: GameSetup = { seed, width: 30, height: 20, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: version,
-    ...(version === 28 ? { disasters: 'medium' as const } : {}), players: [
+function played(rounds: number, seed = 7): { state: GameState; content: Content } {
+  const setup: GameSetup = { seed, width: 30, height: 20, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
+    players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'brock' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'misty' },
       { id: 2, controller: 'ai', personality: 'aggressive', leaderId: 'lance' }] };
   const content = contentFor(setup);
@@ -38,12 +38,12 @@ function played(version: 27 | 28, rounds: number, seed = 7): { state: GameState;
   }
   return { state, content };
 }
-const v27 = played(27, 45), v28 = played(28, 45);
+const game = played(45);
 const views = (game: { state: GameState; content: Content }): PlayerView[] => game.state.turnOrder.map(id => observe(game.state, id, game.content));
 
 test('every lens washes and pins only tiles the viewer has explored, and depends on the view alone', () => {
   let washes = 0;
-  for (const game of [v27, v28]) for (const view of views(game)) for (const id of LENS_IDS) {
+  for (const view of views(game)) for (const id of LENS_IDS) {
     if (!lensAvailable(view, id)) continue;
     const lens = buildLens(view, id);
     for (const item of [...lens.washes, ...lens.pins]) expect(view.map.tiles[item.index], `${id} on unexplored tile ${item.index} for player ${view.playerId}`).not.toBeNull();
@@ -56,21 +56,8 @@ test('every lens washes and pins only tiles the viewer has explored, and depends
   expect(washes).toBeGreaterThan(200);
 }, 120_000);
 
-test('the disaster lens exists in v28 games only, and marks volcanoes, rivers and storms of the known map', () => {
-  const old = observe(v27.state, 0, v27.content), view = observe(v28.state, 0, v28.content);
-  expect(lensAvailable(old, 'disaster')).toBe(false);
-  expect(lensAvailable(view, 'disaster')).toBe(true);
-  const lens = buildLens(view, 'disaster');
-  expect(lens.washes.length).toBeGreaterThan(0);
-  for (const item of lens.washes) {
-    const biome = view.map.tiles[item.index];
-    if (item.tone === 'storm') expect(['snow', 'desert']).toContain(biome);
-    if (item.tone === 'flood') expect(view.map.features?.rivers).toContain(item.index);
-  }
-});
-
 test('the 建城 lens: near tiles are within 4 of a known city, sites keep their distance, and the best three are legal sites', () => {
-  const view = observe(v27.state, 0, v27.content), survey = citySiteSurvey(view);
+  const view = observe(game.state, 0, game.content), survey = citySiteSurvey(view);
   const cities = knownCities(view).map(city => city.position);
   for (const index of survey.near) expect(cities.some(city => hexDistance(city, indexToHex(index, view.map), view.map) < 4)).toBe(true);
   const sites = new Set(survey.tiles.map(tile => tile.index));
@@ -82,7 +69,7 @@ test('the 建城 lens: near tiles are within 4 of a known city, sites keep their
 });
 
 test('territory lens tiles belong to a known city of an owner the tile lists', () => {
-  for (const view of views(v28)) {
+  for (const view of views(game)) {
     const regions = cityRegions(view), known = knownCities(view), owners = new Map(known.map(city => [city.id, city.ownerId]));
     for (const [index, cityId] of regions) {
       const owner = owners.get(cityId);
@@ -97,7 +84,7 @@ test('territory lens tiles belong to a known city of an owner the tile lists', (
 
 test('the yields a selection asks for: around a settler\'s suggested sites, on a builder\'s improvable tiles, nothing for a Pokémon', () => {
   // The opening settler: its suggested sites when it has some, else its own tile stands in for one (the rule is the same).
-  const early = played(27, 2, 11), view = observe(early.state, 0, early.content);
+  const early = played(2, 11), view = observe(early.state, 0, early.content);
   const settler = view.units.find(unit => unit.ownerId === 0 && unit.kind === 'logistics' && unit.role !== 'builder' && unit.role !== 'trader');
   expect(settler).toBeDefined();
   const suggested = suggestCitySites(view, settler!.id).map(site => site.position), sites = suggested.length ? suggested : [settler!.position];
@@ -108,10 +95,10 @@ test('the yields a selection asks for: around a settler\'s suggested sites, on a
   const scene = buildScene({ view, layers: { yields: false }, yieldFocus: focus });
   expect(scene.yields.length).toBeGreaterThan(0);
   expect(scene.yields.every(row => row.inFocus && focus.includes(row.index))).toBe(true);
-  const later = observe(v27.state, 0, v27.content), pokemon = later.units.find(unit => unit.ownerId === 0 && unit.kind === 'pokemon');
+  const later = observe(game.state, 0, game.content), pokemon = later.units.find(unit => unit.ownerId === 0 && unit.kind === 'pokemon');
   if (pokemon) expect(yieldFocusTiles(later, pokemon.id, [])).toEqual([]);
   let builders = 0;
-  for (const game of [v27, v28]) for (const own of views(game)) for (const builder of own.units.filter(unit => unit.ownerId === own.playerId && unit.kind === 'logistics' && unit.role === 'builder')) {
+  for (const own of views(game)) for (const builder of own.units.filter(unit => unit.ownerId === own.playerId && unit.kind === 'logistics' && unit.role === 'builder')) {
     builders++;
     const tiles = improvableTiles(own, builder.id), improved = new Set((own.expansion?.improvements?.tiles ?? []).map(tile => tile.tileIndex));
     for (const index of tiles) {
@@ -125,7 +112,7 @@ test('the yields a selection asks for: around a settler\'s suggested sites, on a
 }, 60_000);
 
 test('with the yield layer off the 产出 lens still lists every known tile', () => {
-  const view = observe(v27.state, 0, v27.content);
+  const view = observe(game.state, 0, game.content);
   expect(buildScene({ view, layers: { yields: false } }).yields).toEqual([]);
   const lensed = buildScene({ view, layers: { yields: false, lens: 'yields' } });
   expect(lensed.lens?.id).toBe('yields');

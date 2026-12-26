@@ -1,4 +1,4 @@
-// ui-25d: saves of real v26 games where every seat (seat 0 included) is played by the shipped AI, stopped at the start of seat 0's
+// ui-25d: saves of real games where every seat (seat 0 included) is played by the shipped AI, stopped at the start of seat 0's
 // turn in a given round. Nothing is patched, so the saves replay exactly through the normal importer.
 import { contentFor } from '../../../src/content/units.ts';
 import { RULE_QUERIES } from '../../../src/ai/query.ts';
@@ -22,7 +22,7 @@ export function aiGameAt(seed: number, round: number, size: { width: 24 | 30 | 4
   const key = `${seed}:${size.width}`;
   let run = runs.get(key);
   if (!run || run.state.round > round && !run.saves.has(round)) {
-    const setup: GameSetup = { seed, ...size, roundLimit: 200, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+    const setup: GameSetup = { seed, ...size, roundLimit: 200, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
       players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality: 'expansion' as const }))] };
     run = { state: createGame(setup, contentFor(setup)), commands: [], memory: [], saves: new Map() };
     runs.set(key, run);
@@ -44,7 +44,7 @@ export function aiGameAt(seed: number, round: number, size: { width: 24 | 30 | 4
     state = result.state; run.commands.push(command);
   }
   run.state = state;
-  const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands: [...run.commands] };
+  const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands: [...run.commands] };
   const fixture = { state, save: serializeSave(state, log) };
   run.saves.set(round, fixture);
   return fixture;

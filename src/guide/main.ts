@@ -14,9 +14,9 @@ if (new URLSearchParams(location.search).get('embed') === '1') {
 const nav = document.querySelector<HTMLElement>('#guide-nav')!;
 const search = document.querySelector<HTMLInputElement>('#guide-search')!;
 
-document.querySelector('#guide-version')!.textContent = `对应游戏版本：玩法 v${LATEST_GAMEPLAY_VERSION}（新局默认）`;
+document.querySelector('#guide-version')!.textContent = `对应游戏版本：玩法 v${LATEST_GAMEPLAY_VERSION}`;
 main.innerHTML = `<header class="guide-hero"><h1>训练家手册</h1>
-  <p>宝可梦 × 文明的完整玩法说明与攻略。数值表直接读取游戏数据，规则描述针对新开对局（玩法 v${LATEST_GAMEPLAY_VERSION}）。读取旧版本存档时，部分系统可能不存在。</p></header>
+  <p>宝可梦 × 文明的完整玩法说明与攻略。数值表直接读取游戏数据，规则描述针对新开对局（玩法 v${LATEST_GAMEPLAY_VERSION}）。仅支持 v30 存档。</p></header>
   ${SECTIONS.map(section => `<section class="guide-section" id="${section.id}" data-group="${section.group}"><h2>${section.title}${section.badge ? `<small>${section.badge}</small>` : ''}</h2>${section.html}</section>`).join('')}
   <p class="no-results">没有找到匹配的章节。</p>`;
 

@@ -1,7 +1,6 @@
 // Gameplay v22 east-west wrap (docs/design/world-v22.md §A): geometry, rules across the seam, generation.
 import { describe, expect, it } from 'vitest';
 import { contentFor } from '../../src/content/units.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { createGame } from '../../src/core/game.ts';
 import { generateWorldMap } from '../../src/core/map-v24.ts';
 import { createMapUnit } from '../../src/core/unit.ts';
@@ -91,12 +90,12 @@ describe('wrapped geometry', () => {
   });
 });
 
-const duel = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const act = (state: GameState, action: Command['action']) => step(state, { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action });
 /** Open grassland; player 0's unit on the last column, player 1's two columns further east (across the seam). */
-function seam(version: GameplayVersion, attacker: 'ponyta' | 'charmander', defenderCol = 1): GameState {
-  const state = createGame(duel(version)), content = contentFor(state.setup);
+function seam(attacker: 'ponyta' | 'charmander', defenderCol = 1): GameState {
+  const state = createGame(duel()), content = contentFor(state.setup);
   state.map.tiles.fill('grassland'); state.units = {}; state.diplomacy[0].status = 'war';
   state.cities[state.players[0].headquartersCityId].position = at(12, 2);
   state.cities[state.players[1].headquartersCityId].position = at(12, 13);
@@ -107,15 +106,15 @@ function seam(version: GameplayVersion, attacker: 'ponyta' | 'charmander', defen
   return state;
 }
 
-describe('v27 rules across the seam', () => {
-  it('v27 games and their views carry wrap', () => {
-    const v27 = createGame(duel(27));
-    expect(v27.map.wrap).toBe(true);
-    expect(observe(v27, 0).map.wrap).toBe(true);
+describe('v30 rules across the seam', () => {
+  it('v30 games and their views carry wrap', () => {
+    const v30 = createGame(duel());
+    expect(v30.map.wrap).toBe(true);
+    expect(observe(v30, 0).map.wrap).toBe(true);
   });
 
   it('a unit walks east off the last column onto the first, paying each tile once', () => {
-    const state = seam(27, 'ponyta', 5);
+    const state = seam('ponyta', 5);
     const target = hexToIndex(at(1, 6), state.map)!;
     expect(reachablePaths(observe(state, 0), 9000)[target]).toEqual([at(23, 6), at(0, 6), at(1, 6)]);
     const moved = act(state, { type: 'Move', unitId: 9000, to: at(1, 6) });
@@ -126,7 +125,7 @@ describe('v27 rules across the seam', () => {
     const event = moved.events.find(item => item.payload.type === 'Moved');
     expect(event?.payload.type === 'Moved' && event.payload.path).toEqual([at(23, 6), at(0, 6), at(1, 6)]);
     // The tile across the seam costs its own biome: forest (2) on the first column.
-    const forest = seam(27, 'ponyta', 5);
+    const forest = seam('ponyta', 5);
     forest.map.tiles[hexToIndex(at(0, 6), forest.map)!] = 'forest';
     forest.knowledge[0].rememberedTiles[hexToIndex(at(0, 6), forest.map)!] = { biomeId: 'forest' };
     refreshKnowledge(forest);
@@ -134,16 +133,16 @@ describe('v27 rules across the seam', () => {
     expect(into.ok && into.state.units[9000].position).toEqual(at(0, 6));
     expect(into.ok && into.state.units[9000].movesSpent).toBe(2);
     // A command naming an off-canonical copy of the tile resolves to the canonical tile.
-    const copy = act(seam(27, 'ponyta', 5), { type: 'Move', unitId: 9000, to: at(25, 6) });
+    const copy = act(seam('ponyta', 5), { type: 'Move', unitId: 9000, to: at(25, 6) });
     expect(copy.ok && copy.state.units[9000].position).toEqual(at(1, 6));
     // On a flat map (no wrap): the same column is 22 steps away; the far side is unreachable.
-    const flat = seam(27, 'ponyta', 5);
+    const flat = seam('ponyta', 5);
     delete flat.map.wrap;
     expect(reachablePaths(observe(flat, 0), 9000)[target]).toBeUndefined();
   });
 
   it('vision and attack range reach across the seam; preview matches the authority', () => {
-    const state = seam(27, 'charmander');
+    const state = seam('charmander');
     expect(contentFor(state.setup).species.charmander.range).toBe(2);
     const visible = visibleTiles(state, 0);
     expect(visible.has(hexToIndex(at(0, 6), state.map)!)).toBe(true);
@@ -162,11 +161,11 @@ describe('v27 rules across the seam', () => {
     expect(dealt).toBeLessThanOrEqual(preview.damage.max);
     expect(attackerHp - attack.state.units[9000].hp).toBe(preview.counter.trigger === 'never' ? 0 : preview.counter.damage);
     // resolveAttack directly agrees too (same RNG draw as the command).
-    const again = seam(27, 'charmander');
+    const again = seam('charmander');
     resolveAttack(again, 9000, { kind: 'unit', id: 9001 });
     expect(again.units[9001].hp).toBe(attack.state.units[9001].hp);
     // On a flat map (no wrap): two columns apart is 22 tiles; out of sight and out of range.
-    const flat = seam(27, 'charmander');
+    const flat = seam('charmander');
     delete flat.map.wrap;
     refreshKnowledge(flat);
     expect(visibleTiles(flat, 0).has(hexToIndex(at(1, 6), flat.map)!)).toBe(false);
@@ -174,7 +173,7 @@ describe('v27 rules across the seam', () => {
   });
 
   it('zone of control and flanking count neighbours across the seam', () => {
-    const state = seam(27, 'ponyta', 1);
+    const state = seam('ponyta', 1);
     state.units[9002] = createMapUnit({ kind: 'pokemon', speciesId: 'machop' }, 9002, 1, at(0, 4), contentFor(state.setup), 0, 1);
     refreshKnowledge(state);
     // (0,5) touches machop's tile (0,4); entering it from (23,6) ends the move.

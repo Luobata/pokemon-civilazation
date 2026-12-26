@@ -1,12 +1,3 @@
-// Gameplay v30 tuning skeleton (swarm-r1/plan/module-plan.md §3.1, §3.5).
-// Work orders only populate their own section without editing other sections:
-// - faith: W2 (faith anti-rush rules)
-// - league: W3 (championship NPC scaling & exhibition rules) / W4 (leagueRules score multiplier)
-// - world: W3/W4 (combat, economy, world rules)
-// - diplomacy: W6 (reparations peace & optional call-to-arms)
-export { isV30 } from './eras.ts';
-export type { GameplayVersionSource } from './eras.ts';
-
 // ---------- Faith section (W2) ----------
 export type FaithV30Tuning = {
   /** F1: minimum rounds a city must have followed the actor's faith before acting as a spread source. */
@@ -63,7 +54,7 @@ export type WorldV30Tuning = {
   deficitGraceRounds: number;
   /** W3 (§2.5 E1): maximum units disbanded per round once past the grace buffer. */
   deficitMaxDisbandPerRound: number;
-  /** W4 (§2.3): leagueRules score multiplier permille (1080 = ×1.08; v27–v29 stay 1200 in balance.ts). */
+  /** W4 (§2.3): leagueRules score multiplier permille (1080 = ×1.08). */
   leagueScoreMultiplier: number;
 };
 export const WORLD_V30_TUNING: WorldV30Tuning = {

@@ -1,8 +1,9 @@
 // W5 second batch (v30+): A3 faith spread-cap / purification and A4 victory-watch diplomacy (Route B only).
 // Strictly view-only, recomputed on every command, zero side effects, shared single-source logic for
 // both `planNext` and the read-only diagnostic entry `planNextWithTrace`.
+import { LATEST_GAMEPLAY_VERSION } from '../content/eras.ts';
 import { FAITH_RULES } from '../content/faith-legends.ts';
-import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { FAITH_V30_TUNING } from '../content/pace-v30.ts';
 import type { CivilizationPlanningPolicy, CivilizationView } from '../core/civilization-model.ts';
 import { relationFor } from '../core/diplomacy.ts';
 import { viewOfferingCap, viewPurifyStatus, viewSpreadTargetStatus } from '../core/faith-legends.ts';
@@ -12,7 +13,6 @@ import type { Hex } from '../core/hex.ts';
 import type { AiPersonality, Command, PlayerView } from '../core/model.ts';
 import { VICTORY_ROUTES } from '../core/victory-watch.ts';
 import type { VictoryRoute } from '../core/victory-watch.ts';
-import { warStep } from './grievance-plan.ts';
 import { knownCities } from './query.ts';
 import { AI_STRATEGIES } from './strategies.ts';
 import type { Goal } from './strategies.ts';
@@ -35,8 +35,6 @@ export type PlanStageKey =
   | 'v30AllianceReject'
   | 'v30UrgentWar'
   | 'policy'
-  | 'governor'
-  | 'greatPeople'
   | 'essence'
   | 'eraAbility'
   | 'bond'
@@ -56,7 +54,6 @@ export type PlanStageKey =
 
 export type PlanTraceContext = {
   gameplayVersion: number;
-  isV30: boolean;
   round: number;
   actorId: number;
   commandSeq: number;
@@ -180,7 +177,6 @@ export type AllianceRejectTrace = {
 
 export type AlliancePolicyTrace = {
   hasEraProgression: boolean;
-  hasGreatPeopleWrapper: boolean;
   livingOpponents: number;
   baseMaximumAllies: number | null;
   mergedMaximumAllies: number | null;
@@ -248,8 +244,6 @@ export type PlanSelectedSource =
   | 'v30-alliance-reject-threat-and-aggressive-r1'
   | 'v30-urgent-war-legacy-promoted'
   | 'policy'
-  | 'governor'
-  | 'great-people'
   | 'essence'
   | 'era-ability'
   | 'bond'
@@ -277,7 +271,6 @@ export type PlanSelectedSource =
   | 'legacy-respond-peace'
   | 'legacy-make-peace'
   | 'legacy-declare-war'
-  | 'legacy-denounce'
   | 'legacy-pool-action'
   | 'legacy-end-turn';
 
@@ -310,8 +303,6 @@ const ALL_STAGE_KEYS: readonly PlanStageKey[] = [
   'v30AllianceReject',
   'v30UrgentWar',
   'policy',
-  'governor',
-  'greatPeople',
   'essence',
   'eraAbility',
   'bond',
@@ -333,7 +324,7 @@ const ALL_STAGE_KEYS: readonly PlanStageKey[] = [
 export function evaluateRound1Restriction(view: PlayerView): Round1RestrictionTrace {
   const personality = view.economy.player.personality;
   return {
-    active: isV30(view) && personality === 'aggressive' && view.round === 1,
+    active: personality === 'aggressive' && view.round === 1,
     round: view.round,
     personality,
     mode: 'by-handling-round',
@@ -344,8 +335,7 @@ export function createEmptyPlanTrace(view: PlayerView): PlanTrace {
   const stages = Object.fromEntries(ALL_STAGE_KEYS.map(key => [key, 'not-evaluated' as StageStatus])) as Record<PlanStageKey, StageStatus>;
   return {
     context: {
-      gameplayVersion: view.gameplayVersion ?? 0,
-      isV30: isV30(view),
+      gameplayVersion: LATEST_GAMEPLAY_VERSION,
       round: view.round,
       actorId: view.playerId,
       commandSeq: view.commandSeq,
@@ -453,7 +443,7 @@ export function planPurifyAction(
 } {
   const cities: Record<number, CityPurifyTrace> = {};
   const faith = view.expansion?.faith;
-  if (!isV30(view) || !faith) return { action: null, priorityKind: null, cities };
+  if (!faith) return { action: null, priorityKind: null, cities };
 
   const gold = view.economy.player.gold;
   const ownCities = [...view.economy.cities].sort((a, b) => a.id - b.id);
@@ -568,7 +558,7 @@ export function planBlockedAllianceRejectAction(
 } {
   const rejects: Record<number, AllianceRejectTrace> = {};
   const civ = view.expansion?.civilization;
-  if (!isV30(view) || !civ) return { action: null, source: null, rejects };
+  if (!civ) return { action: null, source: null, rejects };
 
   const livingOpponents = view.civilizations
     .filter(c => c.id !== view.playerId && !c.eliminated)
@@ -650,7 +640,6 @@ export function planBlockedAllianceRejectAction(
 export function deriveConsistentCivilizationView(view: PlayerView): CivilizationView | null {
   const civ = view.expansion?.civilization;
   if (!civ) return null;
-  if (!isV30(view)) return civ;
   const visible = new Set(view.visibleTileIds);
   const sanctuaries = civ.sanctuaries.filter(site => {
     const idx = hexToIndex(site.position, view.map);
@@ -665,17 +654,15 @@ export function deriveConsistentCivilizationView(view: PlayerView): Civilization
 }
 
 /**
- * Step 7 (§4.1 / N12): merge new v30 alliance blocks with existing era/greatPeople policy.
+ * Step 7 (§4.1 / N12): merge new v30 alliance blocks with existing era policy.
  * - Preserves era 2-player maximumAllies === 0 (for legacy endgame dissolve).
- * - Preserves greatPeople wrapper fallback maximumAllies === 2 and disablePhantoms === true.
- * - When no base policy and no greatPeople wrapper exist, only wraps when newBlockedIds is non-empty,
+ * - When no base policy exist, only wraps when newBlockedIds is non-empty,
  *   using `Math.max(1, livingOpponents)` (never 0) so existing alliances are never dissolved.
  */
 export function mergeCivilizationAlliancePolicy(
   basePolicy: CivilizationPlanningPolicy | undefined,
   newBlockedIds: readonly number[],
   livingOpponents: number,
-  hasGreatPeople: boolean,
   hasEra: boolean,
   aggressiveRound1Ban: boolean,
 ): { policy: CivilizationPlanningPolicy | undefined; trace: AlliancePolicyTrace } {
@@ -684,16 +671,7 @@ export function mergeCivilizationAlliancePolicy(
   const unionBlocked = [...new Set([...baseBlocked, ...sortedNew])].sort((a, b) => a - b);
 
   let policy: CivilizationPlanningPolicy | undefined;
-  if (hasGreatPeople) {
-    policy = {
-      maximumAllies: basePolicy?.maximumAllies ?? 2,
-      blockedAllianceTargetPlayerIds: unionBlocked,
-      ...(basePolicy?.preferredAllianceTargetPlayerIds
-        ? { preferredAllianceTargetPlayerIds: basePolicy.preferredAllianceTargetPlayerIds }
-        : {}),
-      disablePhantoms: true,
-    };
-  } else if (!sortedNew.length) {
+  if (!sortedNew.length) {
     policy = basePolicy;
   } else if (basePolicy !== undefined) {
     policy = {
@@ -711,7 +689,6 @@ export function mergeCivilizationAlliancePolicy(
     policy,
     trace: {
       hasEraProgression: hasEra,
-      hasGreatPeopleWrapper: hasGreatPeople,
       livingOpponents,
       baseMaximumAllies: basePolicy?.maximumAllies ?? null,
       mergedMaximumAllies: policy?.maximumAllies ?? null,
@@ -835,7 +812,7 @@ export function evaluateUrgentWarRouteB(
   wars: Record<number, UrgentWarTraceEntry>;
 } {
   const wars: Record<number, UrgentWarTraceEntry> = {};
-  if (!isV30(view) || !view.expansion) return { action: null, wars };
+  if (!view.expansion) return { action: null, wars };
 
   const actorId = view.playerId;
   const personality = view.economy.player.personality;
@@ -907,7 +884,7 @@ export function evaluateUrgentWarRouteB(
       && pair.status === 'peace'
       && !allied
       && peaceCooldownReady;
-    const stepAction = baseLegalityOk ? warStep(view, enemy) : null;
+    const stepAction = baseLegalityOk ? { type: 'DeclareWar' as const, targetPlayerId: enemy } : null;
     const stepIsDeclare = stepAction?.type === 'DeclareWar';
 
     // Exact match to legacy Step 8 `plan.ts:304-319` eligibility L:
@@ -1051,8 +1028,6 @@ export function legacyPoolActionSource(action: Command['action']): PlanSelectedS
       return 'legacy-make-peace';
     case 'DeclareWar':
       return 'legacy-declare-war';
-    case 'Denounce':
-      return 'legacy-denounce';
     case 'EndTurn':
       return 'legacy-end-turn';
     default:

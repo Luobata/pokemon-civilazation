@@ -19,14 +19,14 @@ import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { rememberCityRejection } from '../../src/ai/memory.ts';
 import type { RejectedCitySite } from '../../src/ai/memory.ts';
 
-const setup = (gameplayVersion: 27, seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion,
+const setup = (seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur' }, { id: 1, controller: 'ai' }, { id: 2, controller: 'ai' }] });
-const v26 = contentFor(setup(27));
+const v26 = contentFor(setup());
 const order = (state: GameState, action: Command['action'], content = v26) => step(state, { actorId: 0, expectedSeq: state.commandSeq, action }, content);
 
 /** A visit under way: rival Pokémon of `rivalSpecies` on free land tiles next to a free land tile, own Pokémon around them. */
-function duelScene(rivalSpecies: SpeciesId[], ownSpecies: SpeciesId[], content = v26, version: 27 = 27) {
-  const state = createGame(setup(version), content), rivals = state.expansion!.rivals!;
+function duelScene(rivalSpecies: SpeciesId[], ownSpecies: SpeciesId[], content = v26) {
+  const state = createGame(setup(), content), rivals = state.expansion!.rivals!;
   const land = (index: number) => state.map.tiles[index] !== 'ocean' && state.map.tiles[index] !== 'mountain';
   const capital = state.cities[state.players[0].headquartersCityId];
   // A land tile 3–4 from the capital with a ring of land around it.
@@ -101,7 +101,7 @@ describe('v26 ChallengeRival (§3.1)', () => {
     expect(result.state.units[lost.ownIds[0]]!.hp).toBeGreaterThanOrEqual(1);
   });
   test('the conference rival: after the three visits, from round 100, in the first season the civilization enters; beating it pays', () => {
-    const state = createGame(setup(27)), ledger = state.expansion!.rivals!.byPlayer[0];
+    const state = createGame(setup()), ledger = state.expansion!.rivals!.byPlayer[0];
     ledger.encounter = 3; ledger.outcomes = ['departed', 'departed', 'departed'];
     const power = (slot: number) => 1000 + slot;
     state.round = 99;
@@ -120,7 +120,7 @@ describe('v26 ChallengeRival (§3.1)', () => {
 });
 
 test('real AI v26 games: duels happen and no duel command is refused', () => {
-  let state = createGame({ ...setup(27, 33), players: [{ id: 0, controller: 'ai', personality: 'aggressive' }, { id: 1, controller: 'ai', personality: 'conservative' }, { id: 2, controller: 'ai', personality: 'expansion' }] });
+  let state = createGame({ ...setup(33), players: [{ id: 0, controller: 'ai', personality: 'aggressive' }, { id: 1, controller: 'ai', personality: 'conservative' }, { id: 2, controller: 'ai', personality: 'expansion' }] });
   const content = contentFor(state.setup), rejected: string[] = [], memory: RejectedCitySite[] = [];
   let duels = 0;
   while (!state.outcome && state.round <= 30) {
@@ -142,13 +142,13 @@ test('real AI v26 games: duels happen and no duel command is refused', () => {
 
 // gate-v26 fix 2: the first visit is beatable for a starter-only civilization — a species neutral to the starter both ways (the relay
 // battle's best-type rule); visits 2+ and every visit before v26 keep the counters.
-describe('v27 first rival visit', () => {
+describe('v30 first rival visit', () => {
   test('visit 1 is neutral to the starter; visits 2+ counter it', () => {
     // ×1 on the plain type chart both ways (the relay's research bonus turns a ×2 × ×0.5 dual matchup into ×1.1, for both sides alike).
     const types = (id: SpeciesId) => [v26.species[id].typeId, ...(v26.species[id].secondaryTypeId ? [v26.species[id].secondaryTypeId!] : [])];
     const best = (attack: SpeciesId, defense: SpeciesId) => Math.max(...types(attack).map(type => dualEffectiveness(type, types(defense))));
     for (const seed of [31, 32, 33, 34]) {
-      const state = createGame(setup(27, seed)), starter = state.players[0].starterId;
+      const state = createGame(setup(seed)), starter = state.players[0].starterId;
       const [first] = rivalTeam(state, 0, 0, v26);
       expect(rivalNeutrals(v26, starter)).toContain(first);
       expect([best(first, starter), best(starter, first)]).toEqual([100, 100]);

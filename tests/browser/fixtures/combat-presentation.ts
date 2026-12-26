@@ -11,11 +11,11 @@ import { previewAttack } from '../../../src/core/preview.ts';
 import type { AttackPreview } from '../../../src/core/preview.ts';
 import type { CombatTarget, GameSetup } from '../../../src/core/model.ts';
 
-// Real v22 games on the wrapping 24×16 map: the AI plays every seat (player 0 included) through the normal
+// real games on the wrapping 24×16 map: the AI plays every seat (player 0 included) through the normal
 // GameSession, so each save replays exactly; nothing is patched. A search stops at player 0's turn the first
 // time an attack situation is available, or keeps the save from just before an end turn whose AI turns
 // present battles (or a city capture) to player 0.
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'charmander', leaderId: 'oak' },
     { id: 1, controller: 'ai', personality: 'aggressive', leaderId: 'lance' }, { id: 2, controller: 'ai', personality: 'aggressive', leaderId: 'giovanni' }] });
 

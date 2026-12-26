@@ -19,9 +19,7 @@ export type MapFeatures = {
 };
 /** Any map-like value: the authoritative map or a player's view of it. */
 export type FeatureMap = GridSize & { tiles: readonly (BiomeId | null)[]; features?: MapFeatures };
-type VersionSource = { setup?: { gameplayVersion?: number }; gameplayVersion?: number };
 /** Gameplay v24 terrain rules (A1). */
-export const usesTerrainV24 = (_source?: VersionSource) => { void _source; return true; };
 
 const HILL = 1, PEAK = 2, RIVER = 4, LAKE = 8, DEEP = 16, LANDMARK = 32;
 const flagCache = new WeakMap<MapFeatures, Uint8Array>();
@@ -91,11 +89,6 @@ export function featureMoveExtra(map: FeatureMap, from: number, to: number, unit
   if (!map.features || (unit.kind === 'pokemon' && content.species[unit.speciesId].typeId === 'ghost')) return 0;
   return (isHill(map, to) ? TERRAIN_RULES_V24.hillMoveCost : 0)
     + (isRiver(map, to) && !isRiver(map, from) && map.tiles[from] !== 'ocean' ? TERRAIN_RULES_V24.riverCrossingCost : 0);
-}
-/** The river-crossing part of `featureMoveExtra` (roads of level 2 waive it, docs/design/civ-mechanics-v28.md §1-B). */
-export function riverCrossingExtra(map: FeatureMap, from: number, to: number, unit: UnitIdentity, content: Content): number {
-  if (!map.features || (unit.kind === 'pokemon' && content.species[unit.speciesId].typeId === 'ghost')) return 0;
-  return isRiver(map, to) && !isRiver(map, from) && map.tiles[from] !== 'ocean' ? TERRAIN_RULES_V24.riverCrossingCost : 0;
 }
 /** §2.2 vision: standing on a hill sees one tile further (as a mountain does). */
 export const featureVision = (map: FeatureMap, index: number) => isHill(map, index) ? TERRAIN_RULES_V24.hillVision : 0;

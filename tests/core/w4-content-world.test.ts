@@ -97,31 +97,24 @@ function setupEeveeGame(options: {
 }
 
 describe('W4 §2.3: leagueRules score multiplier', () => {
-  test('scorePlayer applies 1080 in v30 and 1200 in v29 without changing BALANCE', () => {
+  test('scorePlayer applies 1080 in v30 without changing BALANCE', () => {
     expect(BALANCE.effects.leagueScoreMultiplier).toBe(1200);
     expect(WORLD_V30_TUNING.leagueScoreMultiplier).toBe(1080);
 
-    const state29 = createGame(makeSetup({ gameplayVersion: 29 }), GAME_CONTENT);
     const state30 = createGame(makeSetup({ gameplayVersion: 30 }), GAME_CONTENT);
-    for (const s of [state29, state30]) {
+    for (const s of [state30]) {
       s.players[0].knockdownCount = 7;
       s.players[0].research.unlockedIds = ['leagueRules'];
     }
-    const score29 = scorePlayer(state29, 0, GAME_CONTENT);
     const score30 = scorePlayer(state30, 0, GAME_CONTENT);
-    const base = score29.cities * BALANCE.score.cities + score29.population * BALANCE.score.population
-      + score29.species * BALANCE.score.species + score29.techs * BALANCE.score.techs + score29.knockdowns * BALANCE.score.knockdowns;
-    expect(score29.total).toBe(Math.floor(base * 1200 / 1000));
+    const base = score30.cities * BALANCE.score.cities + score30.population * BALANCE.score.population
+      + score30.species * BALANCE.score.species + score30.techs * BALANCE.score.techs + score30.knockdowns * BALANCE.score.knockdowns;
     expect(score30.total).toBe(Math.floor(base * 1080 / 1000));
-    expect(score30.total).toBeLessThan(score29.total);
   });
 
-  test('techUnlocks displays ×1.08 in v30 and ×1.2 in v29', () => {
-    const text30 = techUnlocks('leagueRules', GAME_CONTENT, 30).map(u => u.text).join(' ');
-    const text29 = techUnlocks('leagueRules', GAME_CONTENT, 29).map(u => u.text).join(' ');
+  test('techUnlocks displays ×1.08 in v30', () => {
+    const text30 = techUnlocks('leagueRules', GAME_CONTENT).map(u => u.text).join(' ');
     expect(text30).toContain('计分 ×1.08');
-    expect(text29).toContain('计分 ×1.2');
-    expect(text29).not.toContain('×1.08');
   });
 });
 
@@ -151,24 +144,12 @@ describe('W4 §2.7 P1/P3: Eevee stone alternative, audit whitelist, and Pokédex
     expect(res.state.expansion!.world.players[0].stoneInventory.moonStone).toBe(1);
   });
 
-  test('same daytime moonStone evolution is rejected in v29', () => {
-    const { state, content, unitId } = setupEeveeGame({
-      gameplayVersion: 29, eraProgression: 'simple-v1', expansionVersion: 1,
-      round: 1, techCount: 7, xp: 250, gold: 80, moonStone: 2,
-    });
-    const res = step(state, {
-      actorId: 0, expectedSeq: state.commandSeq,
-      action: { type: 'Evolve', unitId, intoSpeciesId: 'umbreon', stoneId: 'moonStone' },
-    }, content);
-    expect(res).toEqual({ ok: false, reason: 'evolution-unavailable' });
-  });
-
-  test('nighttime normal evolution without stoneId works in both v29 and v30 without consuming stones', () => {
+  test('nighttime normal evolution without stoneId works in v30 without consuming stones', () => {
     const nightRound = 3;
     expect(isNight(nightRound)).toBe(true);
-    for (const gv of [29, 30] as const) {
+    {
       const { state, content, unitId } = setupEeveeGame({
-        gameplayVersion: gv, eraProgression: 'simple-v1', expansionVersion: 1,
+        gameplayVersion: 30, eraProgression: 'simple-v1', expansionVersion: 1,
         round: nightRound, techCount: 7, xp: 250, gold: 80, moonStone: 2,
       });
       const res = step(state, {
@@ -176,7 +157,7 @@ describe('W4 §2.7 P1/P3: Eevee stone alternative, audit whitelist, and Pokédex
         action: { type: 'Evolve', unitId, intoSpeciesId: 'umbreon' },
       }, content);
       expect(res.ok).toBe(true);
-      if (!res.ok) continue;
+      if (!res.ok) return;
       expect(res.state.units[unitId].kind === 'pokemon' && res.state.units[unitId].speciesId).toBe('umbreon');
       expect(res.state.expansion!.world.players[0].stoneInventory.moonStone).toBe(2);
     }
@@ -293,17 +274,13 @@ describe('W4 §2.7 P1/P3: Eevee stone alternative, audit whitelist, and Pokédex
     expect(isCommandAction({ type: 'Evolve', unitId: 9, intoSpeciesId: 'umbreon', stoneId: 'badStone' }, GAME_CONTENT)).toBe(false);
   });
 
-  test('P3: own evolution and city training count as documented in v30 without changing target; v29 unchanged', () => {
-    const setup29 = makeSetup({ gameplayVersion: 29 });
+  test('P3: own evolution and city training count as documented in v30 without changing target', () => {
     const setup30 = makeSetup({ gameplayVersion: 30 });
-    const content29 = contentFor(setup29);
     const content30 = contentFor(setup30);
-    const s29 = createGame(setup29, content29);
     const s30 = createGame(setup30, content30);
-    expect(s30.expansion!.world.victory.targetDocumentedSpecies).toBe(s29.expansion!.world.victory.targetDocumentedSpecies);
 
     // 1. Evolve starter bulbasaur -> ivysaur
-    for (const [state, content, expectInc] of [[s29, content29, 0], [s30, content30, 1]] as const) {
+    for (const [state, content, expectInc] of [[s30, content30, 1]] as const) {
       const unit = Object.values(state.units).find(u => u.ownerId === 0 && u.kind === 'pokemon')!;
       unit.xp = 200;
       state.players[0].gold = 200;
@@ -374,14 +351,9 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       }
     }
 
-    // Specific pve-faith seed 2027 check: in v29 sky-shrine overlapped nest #24 at tile 62 (13,2); in v30 they are distinct
-    const faith29 = createGame(makeSetup({ seed: 2027, gameplayVersion: 29 }));
     const faith30 = createGame(makeSetup({ seed: 2027, gameplayVersion: 30 }));
-    const sky29 = faith29.expansion!.civilization.sanctuaries.find(s => s.id === 'sky-shrine')!;
     const sky30 = faith30.expansion!.civilization.sanctuaries.find(s => s.id === 'sky-shrine')!;
-    const nest24_29 = Object.values(faith29.expansion!.world.nests).find(n => n.tileIndex === hexToIndex(sky29.position, faith29.map));
     const nestOnSky30 = Object.values(faith30.expansion!.world.nests).find(n => n.tileIndex === hexToIndex(sky30.position, faith30.map));
-    expect(nest24_29?.id).toBe(24);
     expect(nestOnSky30).toBeUndefined();
   });
 
@@ -440,9 +412,9 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
     expect(clearedRes.ok).toBe(true);
   });
 
-  test('overlord bond caps at 75 in v30 (70 -> 75 allowed, 75 rejected) while v29 still allows offering at 75', () => {
-    for (const gv of [29, 30] as const) {
-      const state = createGame(makeSetup({ seed: 2027, gameplayVersion: gv }), GAME_CONTENT);
+  test('overlord bond caps at 75 in v30 (70 -> 75 allowed, 75 rejected)', () => {
+    {
+      const state = createGame(makeSetup({ seed: 2027, gameplayVersion: 30 }), GAME_CONTENT);
       const overlord = Object.values(state.expansion!.world.overlords)[0];
       const hq = state.cities[state.players[0].headquartersCityId];
       // Place a city right next to the overlord so reach and visibility are satisfied
@@ -456,7 +428,7 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       void hq;
       refreshKnowledge(state, GAME_CONTENT);
 
-      // At bond 70 -> offering raises to 75 in both v29 and v30
+      // At bond 70 -> offering raises to 75 in v30
       overlord.bondByPlayer[0] = 70;
       expect(validateOfferToOverlord(state, 0, { type: 'OfferToOverlord', overlordId: overlord.id, cityId: nearCityId, currency: 'gold' }, GAME_CONTENT)).toBeNull();
       const step70 = step(state, {
@@ -464,28 +436,20 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
         action: { type: 'OfferToOverlord', overlordId: overlord.id, cityId: nearCityId, currency: 'gold' },
       }, GAME_CONTENT);
       expect(step70.ok).toBe(true);
-      if (!step70.ok) continue;
+      if (!step70.ok) return;
       expect(step70.state.expansion!.world.overlords[overlord.id].bondByPlayer[0]).toBe(75);
 
       // Next round at bond 75
       step70.state.round += 1;
       const action75 = { type: 'OfferToOverlord' as const, overlordId: overlord.id, cityId: nearCityId, currency: 'gold' as const };
-      if (gv === 30) {
-        expect(validateOfferToOverlord(step70.state, 0, action75, GAME_CONTENT)).toBe('overlord-bond-max');
-        expect(step(step70.state, { actorId: 0, expectedSeq: step70.state.commandSeq, action: action75 }, GAME_CONTENT)).toEqual({ ok: false, reason: 'invalid-command' });
-      } else {
-        expect(validateOfferToOverlord(step70.state, 0, action75, GAME_CONTENT)).toBeNull();
-        const step75 = step(step70.state, { actorId: 0, expectedSeq: step70.state.commandSeq, action: action75 }, GAME_CONTENT);
-        expect(step75.ok).toBe(true);
-        if (step75.ok) expect(step75.state.expansion!.world.overlords[overlord.id].bondByPlayer[0]).toBe(80);
-      }
+      expect(validateOfferToOverlord(step70.state, 0, action75, GAME_CONTENT)).toBe('overlord-bond-max');
+      expect(step(step70.state, { actorId: 0, expectedSeq: step70.state.commandSeq, action: action75 }, GAME_CONTENT)).toEqual({ ok: false, reason: 'invalid-command' });
     }
   });
 
   test('pve-science lake city rejects naval training in v30 with explicit reason, allows coastal open-water cities, and AI avoids lake naval queues', () => {
     // Seed 2027 24x16 map has single-tile lake at idx 268 ({q:-1, r:11}) adjacent to pve-science city #54 ({q:-1, r:12})
     const state30 = createGame(makeSetup({ seed: 2027, gameplayVersion: 30 }), GAME_CONTENT);
-    const state29 = createGame(makeSetup({ seed: 2027, gameplayVersion: 29 }), GAME_CONTENT);
     const lakePos = { q: -1, r: 11 };
     const lakeIdx = hexToIndex(lakePos, state30.map)!;
     const cityPos = { q: -1, r: 12 };
@@ -493,7 +457,8 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
     expect(state30.map.tiles[lakeIdx]).toBe('ocean');
     expect(isLake(state30.map, lakeIdx)).toBe(true);
 
-    for (const [gv, state] of [[29, state29], [30, state30]] as const) {
+    {
+      const state = state30;
       const cityId = state.nextEntityId++;
       state.cities[cityId] = createCity(cityId, 0, cityPos, false, GAME_CONTENT);
       state.players[0].registeredSpeciesIds = [...new Set<SpeciesId>([...state.players[0].registeredSpeciesIds, 'magikarp', 'gyarados', 'horsea'])];
@@ -505,13 +470,11 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
         action: { type: 'SetProductionQueue', cityId, orders: [{ item: { kind: 'pokemon', defId: 'gyarados' } }] },
       };
       const res = step(state, queueCmd, GAME_CONTENT);
-      if (gv === 30) {
+      {
         expect(res).toEqual({ ok: false, reason: 'invalid-production' });
-        expect(deploymentTileExists(state.map, cityPos, { kind: 'pokemon', speciesId: 'gyarados' }, GAME_CONTENT, state)).toBe(false);
-        const reason = deploymentBlocker(state.map, cityPos, { kind: 'pokemon', speciesId: 'gyarados' }, GAME_CONTENT, state);
+        expect(deploymentTileExists(state.map, cityPos, { kind: 'pokemon', speciesId: 'gyarados' }, GAME_CONTENT)).toBe(false);
+        const reason = deploymentBlocker(state.map, cityPos, { kind: 'pokemon', speciesId: 'gyarados' }, GAME_CONTENT);
         expect(reason).toContain('湖泊');
-      } else {
-        expect(res.ok).toBe(true);
       }
     }
 
@@ -567,13 +530,12 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
     }
   });
 
-  test('explored-but-fogged sanctuary stays in PlayerView and map scene in v30; unexplored stays hidden; v29 keeps visible-only', () => {
-    const setup29 = makeSetup({ seed: 2027, gameplayVersion: 29 });
+  test('explored-but-fogged sanctuary stays in PlayerView and map scene in v30; unexplored stays hidden', () => {
     const setup30 = makeSetup({ seed: 2027, gameplayVersion: 30 });
-    const state29 = createGame(setup29, contentFor(setup29));
     const state30 = createGame(setup30, contentFor(setup30));
 
-    for (const [gv, state] of [[29, state29], [30, state30]] as const) {
+    {
+      const state = state30;
       const content = contentFor(state.setup);
       const viewInitial = observe(state, 0, content);
       const visibleSet = new Set(viewInitial.visibleTileIds);
@@ -593,7 +555,7 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       const view = observe(state, 0, content);
       const seenIds = view.expansion!.civilization.sanctuaries.map(s => s.id);
       expect(seenIds).not.toContain(unexploredSite.id);
-      if (gv === 30) {
+      {
         expect(seenIds).toContain(exploredSite.id);
         const scene = buildScene({
           view,
@@ -609,15 +571,13 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
         const badge = scene.badges.find(b => b.kind === 'icon' && b.index === exploredIdx && (b.icon === 'sanctuary' || b.icon === 'tablet'));
         expect(badge).toBeDefined();
         expect(badge?.dim).toBe(true);
-      } else {
-        expect(seenIds).not.toContain(exploredSite.id);
       }
     }
   });
 
   test('v30 fogged explored sanctuary exposes static fields only and never leaks rival ownerId, guardianDefeated, or tabletOwners', () => {
-    for (const gv of [29, 30] as const) {
-      const setup = makeSetup({ seed: 2027, gameplayVersion: gv });
+    {
+      const setup = makeSetup({ seed: 2027, gameplayVersion: 30 });
       const content = contentFor(setup);
       const state = createGame(setup, content);
       const initialVis = new Set(observe(state, 0, content).visibleTileIds);
@@ -642,11 +602,6 @@ describe('W4 §2.8 & §2.9: sanctuaries, city founding, lake naval, explored san
       const afterSite = afterView.expansion!.civilization.sanctuaries.find(s => s.id === site.id);
       expect(afterView.expansion!.civilization.tabletOwners).toEqual({});
 
-      if (gv === 29) {
-        expect(beforeSite).toBeUndefined();
-        expect(afterSite).toBeUndefined();
-        continue;
-      }
 
       // v30: static fields remain present while live ownerId / guardianDefeated / tabletOwners stay unchanged in fog
       expect(beforeSite).toMatchObject({

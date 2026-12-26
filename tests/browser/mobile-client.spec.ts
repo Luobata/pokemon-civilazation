@@ -156,25 +156,21 @@ test.describe('phone landscape', () => {
     await expect.poll(async () => (await shellState(page)).round).toBe(2);
   });
 
-  test('a rejected legacy resume survives pagehide and a new game in a separate slot', async ({ page }) => {
+  test('a legacy key is ignored and preserved when the current game autosaves', async ({ page }) => {
     const key = 'pokemon-civilization-autosave';
     const original = JSON.stringify({ state: { round: 9 }, formatVersion: 0 });
     await page.addInitScript(({ key, original }) => localStorage.setItem(key, original), { key, original });
     await page.goto('/?layout=phone');
-    await expect(page.locator('.resume-bar')).toContainText('第 9 轮');
-    await page.locator('[data-resume="yes"]').tap();
-    await expect(page.locator('.resume-bar')).toContainText('原档已保留');
+    await expect(page.locator('.resume-bar')).toHaveCount(0);
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-    expect(await page.evaluate(key => localStorage.getItem(key + '-v30'), key)).toBeNull();
-    await page.locator('[data-resume="no"]').tap();
     expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original);
     expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key + '-v30')!).state.setup.gameplayVersion, key)).toBe(30);
   });
 
-  for (const scenario of ['pending', 'rejected', 'rejected-v30'] as const) {
+  for (const scenario of ['pending', 'rejected'] as const) {
     test(`menu new game re-enables autosave after ${scenario} resume without replacing the old slot`, async ({ page }) => {
       const current = 'pokemon-civilization-autosave-v30';
-      const key = scenario === 'rejected-v30' ? current : 'pokemon-civilization-autosave';
+      const key = current;
       const original = JSON.stringify({ state: { round: 9 }, formatVersion: 0 });
       await page.addInitScript(({ key, original }) => {
         if (localStorage.getItem(key) === null) localStorage.setItem(key, original);
@@ -391,17 +387,18 @@ test.describe('phone landscape', () => {
     expect(values).toEqual({ [key]: 'rejected', [key + '-999']: 'foreign', [key + '-slot']: key + '-999' });
   });
 
-  for (const version of [27, 28, 29]) {
+  {
+    const version = 30;
     test('verified v' + version + ' resume keeps one autosave through repeated reloads and preserves the legacy bytes', async ({ page }) => {
       test.setTimeout(120_000);
       const legacy = 'pokemon-civilization-autosave', key = legacy + '-v30';
-      await page.goto('/?layout=phone&size=24x16&seed=52&gameplay=' + version);
+      await page.goto('/?layout=phone&size=24x16&seed=52');
       const original = await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.save());
       expect(JSON.parse(original).state.setup.gameplayVersion).toBe(version);
       await page.goto('/guide.html');
       await page.evaluate(({ legacy, key, original }) => {
-        localStorage.removeItem(key);
-        localStorage.setItem(legacy, original);
+        localStorage.setItem(key, original);
+        localStorage.setItem(legacy, 'untouched');
       }, { legacy, key, original });
       await page.goto('/?layout=phone&size=24x16&seed=81');
       for (let i = 0; i < 3; i++) {
@@ -414,7 +411,7 @@ test.describe('phone landscape', () => {
         await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
         await expect(page.locator('#autosave-error')).toHaveCount(0);
         expect(await page.evaluate(k => Object.keys(localStorage).filter(x => x.startsWith(k)), key)).toEqual([key]);
-        expect(await page.evaluate(k => localStorage.getItem(k), legacy)).toBe(original);
+        expect(await page.evaluate(k => localStorage.getItem(k), legacy)).toBe('untouched');
         expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)!).state.setup, key)).toMatchObject({ seed: 52, gameplayVersion: version });
       }
     });
@@ -444,10 +441,10 @@ test.describe('phone landscape 844x390 (C3: drawer action bar clearance & info l
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(String(error)));
 
-    await page.goto('/?seed=12345&gameplay=28&size=24x16&layout=phone');
+    await page.goto('/?seed=12345&size=24x16&layout=phone');
     await expect(page.locator('html')).toHaveClass(/layout-phone/);
 
-    // Select a Pokémon unit (not a settler) so the context drawer opens and the full v28 action bar (move/goto/attack/capture/...) appears.
+    // Select a Pokémon unit (not a settler) so the context drawer opens and the full action bar (move/goto/attack/capture/...) appears.
     const pokemonUnitId = await page.evaluate(() => {
       const units = (window as unknown as { PokemonCivShell: { probe: { units(): Array<{ id: number; kind: string }> } } }).PokemonCivShell.probe.units();
       return units.find(u => u.kind === 'pokemon')?.id ?? null;
@@ -503,14 +500,12 @@ test.describe('phone landscape 844x390 (C3: drawer action bar clearance & info l
     await lensToggle.tap();
     await expect(page.locator('.lens-picker')).toBeVisible();
     await expect(page.locator('.lens-picker [data-lens="settle"]')).toBeVisible();
-    await expect(page.locator('.lens-picker [data-lens="disaster"]')).toBeVisible();
+    await expect(page.locator('.lens-picker [data-lens="disaster"]')).toHaveCount(0);
 
     await page.locator('.lens-picker [data-lens="settle"]').tap();
     await expect(page.locator('.lens-legend')).toBeVisible();
     await expect(page.locator('.lens-legend')).toContainText('建城');
 
-    await page.locator('.lens-picker [data-lens="disaster"]').tap();
-    await expect(page.locator('.lens-legend')).toContainText('火山喷发');
 
     // Turning lens off hides the legend; tapping toggle closes the lens picker.
     await page.locator('.lens-picker [data-lens=""]').tap();

@@ -15,7 +15,7 @@ import { challengeReplay, effectTone, finalHp, leagueMatchReplay, multiplierText
 import type { ChallengeAction } from '../../src/browser/battle-replay.ts';
 
 // depth-v26 §2.5 (presentation only): replays rebuilt from real authority results add up strike by strike.
-const setup = (seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setup = (seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur' }, { id: 1, controller: 'ai' }] });
 const content = contentFor(setup());
 function teamAt(state: GameState, gymId: number, species: SpeciesId[]): number[] {
@@ -118,7 +118,7 @@ describe('battle replay model', () => {
 
 // Gameplay v26: relay traces (turns of send / switch / strike / faint) replay one Pokémon per side.
 describe('battle replay model: v26 relay battles', () => {
-  const v26Setup = (seed = 31): GameSetup => ({ ...setup(seed), gameplayVersion: 27 });
+  const v26Setup = (seed = 31): GameSetup => ({ ...setup(seed), gameplayVersion: 30 });
   const v26 = contentFor(v26Setup());
   const relayChallenge = (state: GameState, action: ChallengeAction) => {
     const snapshot = snapshotChallenge(observe(state, 0, v26), action)!;
@@ -167,7 +167,7 @@ describe('battle replay model: v26 relay battles', () => {
   });
 
   test('a v26 guardian challenge and every relay match of a conference season replay', () => {
-    const civilization: GameSetup = { seed: 9001, width: 24, height: 16, expansionVersion: 1, multiplayer: true, gameplayVersion: 27, roundLimit: 100, eraProgression: 'simple-v1',
+    const civilization: GameSetup = { seed: 9001, width: 24, height: 16, expansionVersion: 1, multiplayer: true, gameplayVersion: 30, roundLimit: 100, eraProgression: 'simple-v1',
       players: [{ id: 0, controller: 'human', starterId: 'bulbasaur' }, { id: 1, controller: 'human', starterId: 'charmander' }] };
     const world = contentFor(civilization), content = { ...CIVILIZATION_CONTENT, world };
     const state = createGame(civilization), civ = state.expansion!.civilization, site = civ.sanctuaries[0]!;

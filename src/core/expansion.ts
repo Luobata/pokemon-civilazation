@@ -35,13 +35,6 @@ import { landRule } from './reach.ts';
 import { initializeResearchTasks, recordResearchTasks } from './research-tasks.ts';
 import { applyRivalDuelAction, isRivalDuelAction, validateRivalDuelAction } from './rival-duels.ts';
 import { initializeRivals, recordRivals, resolveRivalRound } from './rivals.ts';
-import { initializeRoads, resolveRoadsRound } from './roads.ts';
-import { initializeDisasters, resolveDisasterRound } from './disasters.ts';
-import { applyGrievanceAction, initializeGrievances, isGrievanceAction, recordGrievances, resolveGrievanceRound, validateGrievanceAction } from './grievances.ts';
-import { applyCityNameAction, initializeCityNames, isCityNameAction, validateCityNameAction } from './city-names.ts';
-import { applyGreatPeopleAction, initializeGreatPeople, isGreatPeopleAction, resolveGreatPeopleRound, validateGreatPeopleAction } from './great-people.ts';
-import { applyGovernorAction, initializeGovernors, isGovernorAction, resolveGovernorRound, validateGovernorAction } from './governors.ts';
-import { applyStanceAction, isStanceAction, resolveStanceRound, validateStanceAction } from './stances.ts';
 import { initializeVictoryWatch, resolveVictoryWatchRound } from './victory-watch.ts';
 import { initializeWildEncounters } from './wild-encounters.ts';
 import { applyWorldAction, initializeWorld, isWorldAction, resolveWorldRound, updateWorldRecords, validateWorldAction } from './world-systems.ts';
@@ -184,7 +177,7 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
   {
     id: 'cityNetwork', initOrder: 17, roundOrder: 12,
     init: state => initializeCityNetwork(state),
-    action: actionHandler(isCityNetworkAction, (s, a, act) => validateCityNetworkAction(s, a, act), (s, a, act, c) => applyCityNetworkAction(s, a, act, c)),
+    action: actionHandler(isCityNetworkAction, (s, a, act) => validateCityNetworkAction(s, a, act), applyCityNetworkAction),
     resolveRound: state => resolveCityNetworkRound(state),
   },
   {
@@ -265,46 +258,6 @@ export const EXPANSION_SUBSYSTEMS: readonly ExpansionSubsystem[] = [
   {
     id: 'openingGift', recordOrder: 82, recordMode: 'base-only',
     record: (before, after, _command, events, content) => recordOpeningGift(before, after, events, content),
-  },
-  // v28 (docs/design/civ-mechanics-v28.md): no state of their own in v27 games; the round step returns at once there.
-  {
-    id: 'stances', roundOrder: 21,
-    action: actionHandler(isStanceAction, (s, a, act, c) => validateStanceAction(s, a, act, c), (s, a, act, c) => applyStanceAction(s, a, act, c)),
-    resolveRound: (state, content) => resolveStanceRound(state, content),
-  },
-  {
-    id: 'roads', initOrder: 40, roundOrder: 22,
-    init: state => initializeRoads(state),
-    resolveRound: state => resolveRoadsRound(state),
-  },
-  {
-    id: 'disasters', initOrder: 41, roundOrder: 23,
-    init: state => initializeDisasters(state),
-    resolveRound: state => resolveDisasterRound(state),
-  },
-  {
-    id: 'governors', initOrder: 42, roundOrder: 24,
-    init: state => initializeGovernors(state),
-    action: actionHandler(isGovernorAction, (s, a, act) => validateGovernorAction(s, a, act), (s, a, act) => applyGovernorAction(s, a, act)),
-    resolveRound: state => resolveGovernorRound(state),
-  },
-  {
-    id: 'grievances', initOrder: 43, roundOrder: 25, recordOrder: 90, recordMode: 'base-only',
-    init: state => initializeGrievances(state),
-    action: actionHandler(isGrievanceAction, (s, a, act) => validateGrievanceAction(s, a, act), (s, a, act) => applyGrievanceAction(s, a, act)),
-    resolveRound: (state, content) => resolveGrievanceRound(state, content),
-    record: (before, after, command, events) => recordGrievances(before, after, command, events),
-  },
-  {
-    id: 'cityNames', initOrder: 44,
-    init: state => initializeCityNames(state),
-    action: actionHandler(isCityNameAction, (s, a, act) => validateCityNameAction(s, a, act), (s, a, act) => applyCityNameAction(s, a, act)),
-  },
-  {
-    id: 'greatPeople', initOrder: 45, roundOrder: 26,
-    init: state => initializeGreatPeople(state),
-    action: actionHandler(isGreatPeopleAction, (s, a, act) => validateGreatPeopleAction(s, a, act), (s, a, act, c) => applyGreatPeopleAction(s, a, act, c)),
-    resolveRound: state => resolveGreatPeopleRound(state),
   },
 ];
 

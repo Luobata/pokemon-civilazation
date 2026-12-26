@@ -27,7 +27,7 @@ test('icon-first panels: research tree, civics, city, era, world, unit and rail 
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
   const fixture = midGameFixture();
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'mid.json', mimeType: 'application/json', buffer: Buffer.from(fixture.save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await page.locator('#animate').uncheck();

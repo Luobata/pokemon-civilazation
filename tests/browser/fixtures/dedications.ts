@@ -8,17 +8,17 @@ import type { TechId } from '../../../src/content/economy.ts';
 import type { Command, GameSetup } from '../../../src/core/model.ts';
 
 /**
- * A v22 hot-seat game where player 0 has just researched into the second era and must choose a dedication.
+ * A hot-seat game where player 0 has just researched into the second era and must choose a dedication.
  * Built from real commands only: player 0 always researches the first tech the rules accept (whatever the tech
  * tree is), both players end their turns, until player 0's era changes.
  */
 export function dedicationFixture() {
   const setup: GameSetup = { seed: 1, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, multiplayer: true,
-    eraProgression: 'simple-v1', gameplayVersion: 27, players: [
+    eraProgression: 'simple-v1', gameplayVersion: 30, players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'squirtle', leaderId: 'lance' }] };
   const content = contentFor(setup);
   let state = createGame(setup, content);
-  const log: CommandLog = { version: 1, ...gameVersions(setup), contentVersion: state.contentVersion, setup, commands: [] };
+  const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands: [] };
   const attempt = (action: Command['action']) => {
     const command = { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action };
     const result = step(state, command, content);

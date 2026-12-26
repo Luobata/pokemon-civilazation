@@ -1,5 +1,5 @@
 // Gameplay v26 P1 (docs/design/depth-v26.md §2.3, §2.5): the lineup picker with real input (clicks, the unit bar, [ ] keys, Shift+click end
-// turn) on saves of real v26 AI games (tests/browser/fixtures/depth-v26.ts).
+// turn) on saves of real AI games (tests/browser/fixtures/depth-v26.ts).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { PlayerView } from '../../src/core/model.ts';
@@ -10,7 +10,7 @@ import { conferenceFixture, duelFixture, gymFixture } from './fixtures/depth-v26
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 const view = (page: Page): Promise<PlayerView> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).session.getView(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=26');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'depth.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 120_000 });
   await page.locator('#animate').uncheck();

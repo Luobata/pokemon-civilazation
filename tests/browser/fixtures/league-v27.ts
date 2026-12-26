@@ -1,4 +1,4 @@
-// Gameplay v27 ⑥: saves of real v27 AI games (every seat, seat 0 included, is played by the shipped AI; nothing is patched, so the saves
+// Gameplay v27 ⑥: saves of real AI games (every seat, seat 0 included, is played by the shipped AI; nothing is patched, so the saves
 // replay exactly). The fixture stops at the first seat-0 turn after at least one conference season, with the next season's trainers
 // announced, seat 0 unregistered, at peace and with six Pokémon — so the result card, the roster and the lineup picker are all on screen —
 // and only when the game (played on by the AI from there) is still running after that next season, so the test can play it.
@@ -18,7 +18,7 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import type { AiPersonality, Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
 type Options = { seed: number; personality: AiPersonality };
-const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality }))] });
 export type LeagueFixture = { state: GameState; save: string; nemesis: boolean };
 
@@ -60,7 +60,7 @@ function play(options: Options, nemesis: boolean, until = 90): LeagueFixture | n
     if (state.activePlayerId === 0 && season !== checkedSeason && ready(view, nemesis)) {
       checkedSeason = season;
       if (seasonPlayable(state, content)) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return { state, save: serializeSave(state, log), nemesis: Boolean(leagueNemesis(view.expansion!.civilization.championship.history, 0)) };
       }
     }
@@ -69,14 +69,12 @@ function play(options: Options, nemesis: boolean, until = 90): LeagueFixture | n
   }
   return null;
 }
-/** Games tried in order; the first that reaches the moment is used (seed 6 currently hits round 75 on the first try; earlier seeds remain as fallbacks). */
-const GAMES: Options[] = [{ seed: 6, personality: 'expansion' }, { seed: 4, personality: 'expansion' }, { seed: 1, personality: 'expansion' }, { seed: 5, personality: 'conservative' }];
+// On v30 this game reaches the second season's lineup at round 55.
+const GAME: Options = { seed: 3, personality: 'expansion' };
 let cached: LeagueFixture | null = null;
 export function leagueFixture(): LeagueFixture {
   if (cached) return cached;
-  for (const game of GAMES) {
-    const found = play(game, false);
-    if (found) return cached = found;
-  }
-  throw new Error('No v27 game reached the league moment');
+  const found = play(GAME, false);
+  if (found) return cached = found;
+  throw new Error('No game reached the league moment');
 }

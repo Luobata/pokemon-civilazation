@@ -16,8 +16,7 @@ import { closeScreen, currentScreen, openScreen } from '../screens.ts';
 export type ClientMode = { phone: boolean; shell: boolean; forced: boolean };
 
 const SHELL_UA = /PokemonCivShell\/([\w.-]+)/;
-const LEGACY_AUTOSAVE_KEY = 'pokemon-civilization-autosave';
-export const AUTOSAVE_KEY = LEGACY_AUTOSAVE_KEY + '-v30';
+export const AUTOSAVE_KEY = 'pokemon-civilization-autosave-v30';
 const AUTOSAVE_SLOT = AUTOSAVE_KEY + '-slot';
 let activeAutosave = AUTOSAVE_KEY;
 let expectedAutosave: string | null = null;
@@ -560,9 +559,8 @@ export function clientGameStarted(loaded?: string): void {
   // must never authorize overwriting an unrelated, unverified save.
   if (expectedAutosave !== null) {
     try {
-      // Resuming the exact verified game keeps its current slot, even on older
-      // supported rules. The legacy key itself is never a write destination.
-      preserveAutosave = resumeRejected || (loaded !== expectedAutosave && deserializeSave(expectedAutosave).state.setup.gameplayVersion !== 30);
+      if (loaded !== expectedAutosave) deserializeSave(expectedAutosave);
+      preserveAutosave = resumeRejected;
       ownsAutosave = !preserveAutosave && loaded === expectedAutosave;
     } catch { preserveAutosave = true; }
   }
@@ -577,7 +575,7 @@ function offerResume(hooks: ClientHooks): void {
     expectedSlot = slot;
     if (slot?.startsWith(AUTOSAVE_KEY + '-') && slot !== AUTOSAVE_SLOT && localStorage.getItem(slot) !== null) activeAutosave = slot;
     expectedAutosave = localStorage.getItem(activeAutosave);
-    text = expectedAutosave ?? localStorage.getItem(LEGACY_AUTOSAVE_KEY);
+    text = expectedAutosave;
   } catch { storageConflict = true; return; }
   if (text === null) return;
   let round = 0;

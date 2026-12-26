@@ -11,7 +11,6 @@
 //   season under way, or the next one when this season's entry is already in).
 // - festival (any city): +10 satisfaction, and +1 era score at most once per 10 rounds.
 // Integers only; no `state.rng`. The ledger is created at the first completion; the view carries the viewer's own counts.
-import { isV30 } from '../content/eras.ts';
 import { CITY_PROJECT_IDS, cityProjectCost, economyTuning } from '../content/pace-v27.ts';
 import type { CityProjectId } from '../content/pace-v27.ts';
 import type { Content, SpeciesId } from '../content/units.ts';
@@ -86,7 +85,7 @@ export function viewCityProjectInput(view: PlayerView, city: PlayerView['economy
     hall: Boolean(view.expansion?.contests?.own.halls.includes(city.id)),
     hatchable: hatchPool(player.registeredSpeciesIds, content).length > 0, researchLeft: researchLeft(player.research.unlockedIds, content) };
 }
-/** The civilization's completions per project (empty before the first one, and before v27). */
+/** The civilization's completions per project (empty before the first one). */
 export const stateProjectsDone = (state: GameState, playerId: number): Partial<Record<CityProjectId, number>> => state.expansion?.cityProjects?.done[playerId] ?? {};
 export const viewProjectsDone = (view: PlayerView): Partial<Record<CityProjectId, number>> => view.expansion?.cityProjects?.done ?? {};
 /** The cost of the viewer's next project `id` (the authority uses `productionCost` with `stateProjectsDone`: the same function). */
@@ -107,7 +106,7 @@ function hatchTile(state: GameState, city: CityState & { ownerId: number }, spec
   const occupied = new Set([...placementBlocked(state, identity, city.ownerId, content), ...Object.values(state.cities).map(entity => hexToIndex(entity.position, state.map))]);
   const free = neighbors(city.position, state.map).filter(hex => {
     const index = hexToIndex(hex, state.map);
-    return index !== null && !occupied.has(index) && canDeployUnitOnTile(identity, state.map, index, content, isV30(state));
+    return index !== null && !occupied.has(index) && canDeployUnitOnTile(identity, state.map, index, content);
   }).sort((a, b) => hexToIndex(a, state.map)! - hexToIndex(b, state.map)!);
   const units = Object.values(state.units).filter(isMapUnit);
   return free.find(hex => !besideStrikingWild(units, hex, state.map, wanderersFor(content))) ?? free[0] ?? null;

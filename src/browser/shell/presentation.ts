@@ -1,13 +1,7 @@
 // Event presentation, animation timeline, battle/activity formatting, audio/music cues, and evolution/wonder reveals.
-import { CASUS_BELLI_NAMES } from '../../core/grievances.ts';
-import { GOVERNORS } from '../../content/governors.ts';
-import { GREAT_PEOPLE_BY_ID } from '../../content/great-people.ts';
-import { NEST_TIER_NAMES } from '../../core/nest-growth.ts';
-import { DISASTER_NAMES } from '../../core/disasters.ts';
 import type { PlayerSession } from '../../app/session.ts';
 import { discoveryText } from '../../content/discoveries.ts';
 import { ERA_ABILITIES, WEATHERS } from '../../content/era-abilities.ts';
-import { isV30 } from '../../content/eras.ts';
 import { ERA_AGES } from '../../content/era-honors.ts';
 import { ESSENCES } from '../../content/essences.ts';
 import { LEGENDS } from '../../content/faith-legends.ts';
@@ -25,7 +19,7 @@ import { TYPE_NAMES } from '../../content/type-names.ts';
 import { contentForView, techOf, unitDefinition } from '../../content/units.ts';
 import type { Content } from '../../content/units.ts';
 import { DEDICATIONS } from '../../content/dedications.ts';
-import { hexDistance, hexToIndex, indexToHex } from '../../core/hex.ts';
+import { hexDistance, indexToHex } from '../../core/hex.ts';
 import type { Hex } from '../../core/hex.ts';
 import type { PlayerView, VisibleEvent } from '../../core/model.ts';
 import { evolutionOptions } from '../../core/roster.ts';
@@ -136,7 +130,6 @@ export class PresentationController {
   private readonly speciesChanges = new Map<number, { from: SpeciesId; to: SpeciesId }>();
   private readonly foreignEvolutions: { unitId: number; from: SpeciesId; to: SpeciesId }[] = [];
   /** Phase 2 (A3): flood / eruption strikes that fired on the current round so they remain painted during the player's turn. */
-  private readonly recentDisasters: { round: number; kind: 'eruption' | 'flood'; center: number; tiles: number[] }[] = [];
   private readonly ambient = new AmbientTransitions();
   private readonly warIntensity = new WarIntensity();
   private lastVisibleUnitIds = new Set<number>();
@@ -153,10 +146,6 @@ export class PresentationController {
 
   reducedMotion(): boolean {
     return matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
-  recentDisastersFor(round: number): { kind: 'eruption' | 'flood'; center: number; tiles: number[] }[] {
-    return this.recentDisasters.filter(item => item.round === round).map(({ kind, center, tiles }) => ({ kind, center, tiles }));
   }
 
   isBusy(): boolean {
@@ -235,7 +224,7 @@ export class PresentationController {
     const look = battleLook(payload, view, this.knownUnits, this.knownCityOwners, this.battleMemory());
     const color = (type: TypeId | null) => type ? TYPE_COLORS[type] : undefined;
     const onImpact = (counter: boolean) => audio.play((counter ? look.attackerDown : look.targetDown) ? 'knockdown' : 'hit');
-    const counterSound = isV30(view) && payload.target.kind === 'unit' && payload.counterDamage > 0 && look.counterType
+    const counterSound = payload.target.kind === 'unit' && payload.counterDamage > 0 && look.counterType
       ? attackSound(look.counterType)
       : null;
     return {
@@ -333,20 +322,9 @@ export class PresentationController {
           ? `文明 ${payload.playerIds[0] + 1}/${payload.playerIds[1] + 1} 结盟提议已过期`
           : '';
       case 'CityFounded': return `文明 ${payload.playerId + 1} 建立城市「${cityName(view, payload.cityId, payload.playerId)}」`;
-      case 'CityRenamed': return `文明 ${payload.playerId + 1} 将城市改名为「${payload.name}」`;
       case 'UnitTrained': return `文明 ${payload.playerId + 1} 训练单位`;
       case 'CivilizationEliminated': return `文明 ${payload.eliminatedPlayerId + 1} 出局`;
       case 'GameEnded': return '对局结束';
-      case 'Denounced': return `文明 ${payload.playerId + 1} 谴责了文明 ${payload.targetPlayerId + 1}`;
-      case 'WarDeclaredWithCause': return `文明 ${payload.playerId + 1} 以「${CASUS_BELLI_NAMES[payload.cause]}」宣战（不满 +${payload.grievance}）`;
-      case 'WearyTruce': return `文明 ${payload.playerIds[0] + 1} 与文明 ${payload.playerIds[1] + 1} 厌战停战，第 ${payload.untilRound} 轮前不能再宣战`;
-      case 'WarWearinessChanged': return payload.penalty ? `厌战 ${payload.weariness}：满意度每轮 −${payload.penalty}` : `厌战 ${payload.weariness}：不再扣满意度`;
-      case 'GovernorAppointed': return `${GOVERNORS[payload.governorId].name}前往${cityName(view, payload.cityId)}（第 ${payload.arrivalRound} 轮到任）`;
-      case 'GovernorPromoted': return `${GOVERNORS[payload.governorId].name}升到 ${payload.level} 级`;
-      case 'GreatPersonRecruited': return `文明 ${payload.playerId + 1} 招募了伟人「${GREAT_PEOPLE_BY_ID[payload.personId]?.name ?? payload.personId}」`;
-      case 'GreatPersonActivated': return `文明 ${payload.playerId + 1} 发动伟人「${GREAT_PEOPLE_BY_ID[payload.personId]?.name ?? payload.personId}」：${payload.summary}`;
-      case 'WorldNestGrew': return `暴走巢穴成长为 ${payload.tier} 级「${NEST_TIER_NAMES[payload.tier]}」`;
-      case 'WorldNestSpread': return '暴走巢穴向周围荒野分出了一座新巢';
       case 'WorldOverlordOffered': {
         const tier = overlordTierReached(payload.bondBefore, payload.bondAfter);
         return `文明 ${payload.playerId + 1} 向霸主供奉${payload.currency === 'food' ? '食物' : '金币'}（羁绊 ${payload.bondBefore} → ${payload.bondAfter}${tier ? `，解锁第 ${tier} 档` : ''}）`;
@@ -355,9 +333,6 @@ export class PresentationController {
       case 'UnitRemoved': return payload.reason === 'deficitDisbanded'
         ? `${this.knownUnitLabels.get(payload.unitId) ?? `文明 ${payload.playerId + 1} 的单位 #${payload.unitId}`} 因国库赤字被遣散`
         : '';
-      case 'DisasterWarned': return `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`;
-      case 'DisasterStruck': return `${DISASTER_NAMES[payload.kind]}：改良受损 ${payload.damagedImprovements} 处，单位受伤 ${payload.hurtUnitIds.length} 只`;
-      case 'RoadPillaged': return `文明 ${payload.playerId + 1} 拆毁了文明 ${payload.ownerId + 1} 的道路（金币 +${payload.gold}）`;
       case 'ImprovementPillaged': return `文明 ${payload.playerId + 1} 掠夺了文明 ${payload.ownerId + 1} 的${IMPROVEMENTS[payload.kind].name}`;
       case 'ImprovementRepaired': return `文明 ${payload.playerId + 1} 修复了${IMPROVEMENTS[payload.kind].name}`;
       case 'TileWorked': return payload.completed ? `建成${IMPROVEMENTS[payload.kind].name}` : `施工${IMPROVEMENTS[payload.kind].name} ${payload.progress}/${payload.required}`;
@@ -463,13 +438,6 @@ export class PresentationController {
 
   recordActivity(payload: VisibleEvent['payload'], animated = false): void {
     const view = this.host.currentView();
-    if (payload.type === 'DisasterStruck' && (payload.kind === 'eruption' || payload.kind === 'flood')) {
-      const center = hexToIndex(payload.center, view.map);
-      if (center !== null && !this.recentDisasters.some(item => item.round === view.round && item.kind === payload.kind && item.center === center)) {
-        this.recentDisasters.push({ round: view.round, kind: payload.kind, center, tiles: [...payload.tiles] });
-        if (this.recentDisasters.length > 8) this.recentDisasters.shift();
-      }
-    }
     for (const sound of this.soundsFor(payload, view, animated)) audio.play(sound);
     if (payload.type === 'GameEnded') this.endingPresented = true;
     if (payload.type === 'ChampionshipResolved') showLatestLeagueSeason();
@@ -628,7 +596,6 @@ export class PresentationController {
     this.endingPresented = false;
     this.speciesChanges.clear();
     this.foreignEvolutions.length = 0;
-    this.recentDisasters.length = 0;
     clearReplays();
     resetBattleLog();
     closeBattleViewer();

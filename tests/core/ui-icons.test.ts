@@ -32,7 +32,7 @@ test('icons are named or explicitly decorative', () => {
 test('every v22 tech has a subject icon, and each unlock chip carries its full sentence as its accessible name', () => {
   for (const id of TREE_TECH_IDS) {
     expect(UI_ICON_NAMES, id).toContain(TECH_ICONS[id]);
-    for (const item of techUnlocks(id, GAME_CONTENT, 22)) expect(unlockChip(item, id), `${id}: ${item.text}`).toContain(`：${item.text.replace(/"/g, '&quot;')}" title=`);
+    for (const item of techUnlocks(id, GAME_CONTENT)) expect(unlockChip(item, id), `${id}: ${item.text}`).toContain(`：${item.text.replace(/"/g, '&quot;')}" title=`);
   }
 });
 

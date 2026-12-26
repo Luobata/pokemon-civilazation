@@ -7,14 +7,13 @@
 // that has not moved this round may always enter one adjacent tile (v24), visible hostile zones of control end the move, and
 // no unit or foreign city may be entered. Unexplored tiles are assumed passable at the grassland cost (as §7.1 asks), so a
 // plan never reads hidden terrain; tiles occupied by visible units count only within this round's reach (they move).
-import { moveTerrain } from '../core/roads.ts';
 import { contentForView } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
 import type { Hex } from '../core/hex.ts';
 import type { MapUnit, PlayerView } from '../core/model.ts';
 import { canEnter, embarkStep, harborTiles, movementBudget, reachablePaths, tileStepCost, waterAccess } from '../core/movement.ts';
-import { inZoc, usesTactics, zocTiles } from '../core/tactics.ts';
+import { inZoc, zocTiles } from '../core/tactics.ts';
 
 /** A planned route: `path` starts on the unit's tile; `turns[k]` is the turn (1 = the next one the unit can move in) path[k] is reached. */
 export type GoToPlan = { path: Hex[]; turns: number[]; total: number };
@@ -56,11 +55,10 @@ export function goToField(view: PlayerView, unitId: number, options: { blockAll?
   const origin = hexToIndex(unit.position, map)!, budget = movementBudget(view, unit, content);
   if (budget <= 0 || budget >= SCALE) return null;
   const features = Boolean(map.features), access = waterAccess(view.economy.player, content), harbors = harborTiles(map, view.cities, view.playerId, content);
-  const roads = moveTerrain(view);
   const blocked = new Set<number>();
   for (const city of [...view.cities, ...Object.values(view.knowledge.lastKnownCities)]) if (city.ownerId !== view.playerId) blocked.add(hexToIndex(city.position, map)!);
   for (const other of view.units) if (other.id !== unit.id && (options.blockAll || hexDistance(other.position, unit.position, map) <= budget + 1)) blocked.add(hexToIndex(other.position, map)!);
-  const zoc = usesTactics(view) ? zocTiles(unit, view.units, view.diplomacy, content) : [];
+  const zoc = zocTiles(unit, view.units, view.diplomacy, content);
   const grass = content.moveCosts.grassland;
   const labels = new Map<number, number>([[origin, SCALE + (movesNow(view, unit) ? unit.movesSpent ?? 0 : 0)]]), from = new Map<number, number>();
   const done = new Set<number>(), heap = new MinHeap();
@@ -79,7 +77,7 @@ export function goToField(view: PlayerView, unitId: number, options: { blockAll?
       if (biome === null) cost = grass;
       else {
         if (!canEnter(unit, biome, content, { map, index, access, harbor: harbors.has(index) })) continue;
-        cost = embarkStep(unit, map, current, index, content, harbors) ? -1 : tileStepCost(unit, map, current, index, content, roads);
+        cost = embarkStep(unit, map, current, index, content, harbors) ? -1 : tileStepCost(unit, map, current, index, content);
       }
       // Boarding or landing spends what is left (at least one point); a unit that has not moved this round may always enter
       // one adjacent tile in v24; otherwise a step that does not fit starts the next turn.

@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import { GAME_CONTENT, contentFor } from '../../src/content/units.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { CITY_NETWORK_RULES } from '../../src/content/city-network.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { planNext } from '../../src/ai/plan.ts';
@@ -20,12 +19,12 @@ import { gameVersions } from '../../src/core/versions.ts';
 import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import type { Command, GameSetup, GameState, MapUnit } from '../../src/core/model.ts';
 
-const duel = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const act = (state: GameState, action: Command['action']) => step(state, { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action });
 /** Open grassland; player 0 owns its capital at (4,4) and a second city at (10,4). */
-function network(version: GameplayVersion = 27): GameState {
-  const state = createGame(duel(version));
+function network(): GameState {
+  const state = createGame(duel());
   state.map.tiles.fill('grassland'); state.units = {};
   const capital = state.cities[state.players[0].headquartersCityId];
   capital.position = { q: 4, r: 4 }; capital.workedTileIds = []; capital.lockedTileIds = [];
@@ -36,8 +35,8 @@ function network(version: GameplayVersion = 27): GameState {
 }
 const capitalId = (state: GameState) => state.players[0].headquartersCityId;
 
-test('the city network is initialized on v27 games', () => {
-  expect(createGame(duel(27)).expansion!.cityNetwork).toEqual({ routes: [] });
+test('the city network is initialized on v30 games', () => {
+  expect(createGame(duel()).expansion!.cityNetwork).toEqual({ routes: [] });
   expect(gameVersions()).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
 });
 
@@ -89,8 +88,8 @@ test('districts reward neighbouring districts and themed combos', () => {
   const research = hexToIndex({ q: 5, r: 4 }, state.map)!, power = hexToIndex({ q: 6, r: 4 }, state.map)!;
   const completed = [{ cityId: capitalId(state), kind: 'powerPlantDistrict' as const, tileIndex: power, builtAtRound: 0 }];
   const input = { map: state.map, cities: Object.values(state.cities), improvements: [], completed };
-  const withNeighbor = districtEffects({ ...input, gameplayVersion: 27 }, 'researchDistrict', research);
-  const withoutNeighbor = districtEffects({ ...input, completed: [], gameplayVersion: 27 }, 'researchDistrict', research);
+  const withNeighbor = districtEffects(input, 'researchDistrict', research);
+  const withoutNeighbor = districtEffects({ ...input, completed: [] }, 'researchDistrict', research);
   expect(withNeighbor.total.research - withoutNeighbor.total.research).toBe(2); // +1 adjacent district, +1 供电实验室
   expect(withNeighbor.adjacency.map(item => item.id)).toEqual(expect.arrayContaining(['district', 'combo-powerPlantDistrict']));
 });
@@ -114,8 +113,8 @@ test('regional districts, type-city alliances and the Pokémon Center network re
   expect(networkHealing(state, pokemon)).toBe(CITY_NETWORK_RULES.centreHealing);
 });
 
-test('a real v27 AI game uses escorts and trade routes and replays exactly', () => {
-  const setup: GameSetup = { seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27, players: [
+test('a real AI game uses escorts and trade routes and replays exactly', () => {
+  const setup: GameSetup = { seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30, players: [
     { id: 0, controller: 'ai', personality: 'expansion', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'conservative', leaderId: 'joy' },
     { id: 2, controller: 'ai', personality: 'aggressive', leaderId: 'lance' }] };
   const content = contentFor(setup);
@@ -138,7 +137,7 @@ test('a real v27 AI game uses escorts and trade routes and replays exactly', () 
   }
   expect(escorts).toBeGreaterThan(0);
   expect(routes).toBeGreaterThan(0);
-  const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+  const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
   expect(state.schemaVersion).toBe(22);
   expect(canonicalSerialize(replay(log))).toBe(canonicalSerialize(state));
 }, 120_000);

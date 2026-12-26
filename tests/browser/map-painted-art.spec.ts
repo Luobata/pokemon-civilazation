@@ -66,46 +66,39 @@ test('painted phase 2: all 10 improvements & 5 districts paint live and ink-memo
 test('painted phase 2: animated map moves pixels without rebuilding terrain or fog caches, and stops when 移动动画 or reduced-motion disables it', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/?theme=painted&gameplay=28&seed=31&size=24x16');
+  await page.goto('/?theme=painted&seed=31&size=24x16');
   await page.locator('#animate').uncheck();
   const result = await page.evaluate(async () => {
     const { createGame } = await import('/src/core/game.ts' as string), { GAME_CONTENT } = await import('/src/content/units.ts' as string);
     const { observe, refreshKnowledge } = await import('/src/core/vision.ts' as string), { hexToIndex } = await import('/src/core/hex.ts' as string);
-    const { layRoad } = await import('/src/core/roads.ts' as string), { disasterArea } = await import('/src/core/disasters.ts' as string);
     const { createMapRenderer } = await import('/src/browser/render/index.ts' as string), { hexToWorld } = await import('/src/browser/camera.ts' as string);
-    const state = createGame({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 28,
+    const state = createGame({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30,
       players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'oak' }] }, GAME_CONTENT);
     const at = (q: number, r: number) => hexToIndex({ q, r }, state.map)!;
     state.map.tiles[at(6, 5)] = 'ocean'; state.map.tiles[at(7, 5)] = 'volcano'; state.map.tiles[at(8, 5)] = 'grassland'; state.map.tiles[at(9, 5)] = 'grassland';
     state.cities[state.players[0].headquartersCityId].position = { q: 8, r: 6 };
-    layRoad(state, 0, [at(8, 5), at(9, 5)]);
-    state.expansion!.disasters!.soil[at(9, 5)] = { food: 2, source: 'silt' };
-    state.expansion!.disasters!.pending.push({ id: 1, kind: 'eruption', center: at(7, 5), tiles: disasterArea(state, 'eruption', at(7, 5)), strikeRound: 2 });
     refreshKnowledge(state);
     const view = observe(state, 0);
     const canvas = document.createElement('canvas'); canvas.style.width = '640px'; canvas.style.height = '480px'; document.body.append(canvas);
     const renderer = createMapRenderer(canvas, { mode: 'painted', cacheLayers: true });
     const centre = hexToWorld({ q: 8, r: 6 }), cam = { x: 320 - centre.x * 1.4, y: 240 - centre.y * 1.4, zoom: 1.4 };
-    const snap = (ambient?: number, strikes?: { kind: 'eruption' | 'flood'; center: number; tiles: number[] }[]) => {
-      const stats = renderer.render({ view, camera: cam, animation: ambient === undefined ? undefined : { poses: [], effects: [], ambient }, recentDisasters: strikes });
+    const snap = (ambient?: number) => {
+      const stats = renderer.render({ view, camera: cam, animation: ambient === undefined ? undefined : { poses: [], effects: [], ambient } });
       return { stats, pixels: new Uint8ClampedArray(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data) };
     };
     snap(); snap(); // settle caches
     const t0 = snap(0), t1 = snap(2400);
-    const strike = snap(0, [{ kind: 'flood', center: at(8, 5), tiles: [at(8, 5), at(9, 5)] }]);
-    let moved = 0, strikeChanged = 0;
+    let moved = 0;
     for (let i = 0; i < t0.pixels.length; i += 4) {
       if (Math.abs(t0.pixels[i] - t1.pixels[i]) + Math.abs(t0.pixels[i + 1] - t1.pixels[i + 1]) + Math.abs(t0.pixels[i + 2] - t1.pixels[i + 2]) > 4) moved++;
-      if (Math.abs(t0.pixels[i] - strike.pixels[i]) + Math.abs(t0.pixels[i + 1] - strike.pixels[i + 1]) + Math.abs(t0.pixels[i + 2] - strike.pixels[i + 2]) > 8) strikeChanged++;
     }
     canvas.remove();
-    return { t0: t0.stats, t1: t1.stats, moved, strikeChanged };
+    return { t0: t0.stats, t1: t1.stats, moved };
   });
   // Ambient frames must reuse cached terrain and fog layers while still animating pixels on screen.
   expect(result.t1.base).toBe('hit');
   expect(['hit', 'none']).toContain(result.t1.fog);
   expect(result.moved).toBeGreaterThan(400);
-  expect(result.strikeChanged).toBeGreaterThan(200);
   // Motion preference & #animate toggle: animated loop runs when painted + #animate + no reduced-motion, and stops otherwise.
   const countFrames = async (ms: number) => page.evaluate(ms => new Promise<number>(resolve => {
     const canvas = document.querySelector<HTMLCanvasElement>('#map')!, ctx = canvas.getContext('2d')!;

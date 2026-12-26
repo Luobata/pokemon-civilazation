@@ -28,11 +28,11 @@ import { depthWorldCards } from '../../src/browser/late-game-ui.ts';
 import { deserializeSave, serializeSave } from '../../src/app/save.ts';
 import { gameVersions } from '../../src/core/versions.ts';
 
-const setup = (gameplayVersion: 27, seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
-  eraProgression: 'simple-v1' as const, gameplayVersion, players: [
+const setup = (seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
+  eraProgression: 'simple-v1' as const, gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const }, { id: 1, controller: 'ai' as const },
   ] });
-const game = (version: 27 = 27) => { const state = createGame(setup(version)); return { state, content: contentFor(state.setup) }; };
+const game = () => { const state = createGame(setup()); return { state, content: contentFor(state.setup) }; };
 const order = (state: GameState, action: Command['action'], content: Content, actorId = 0) => step(state, { actorId, expectedSeq: state.commandSeq, action }, content);
 const ok = (result: ReturnType<typeof step>) => { if (!result.ok) throw new Error(result.reason); return result; };
 /** A free land tile next to `around` (no unit, no city). */
@@ -69,7 +69,7 @@ describe('v26 gold sinks', () => {
     expect(goldSinkQuote(legend, 0, { type: 'RushProduction', cityId: city.id }, content).ok).toBe(false);
   });
   test('v25 refuses every gold sink; v26 TMs need a badge essence and are read by taughtMoveType', () => {
-    const v25 = game(27);
+    const v25 = game();
     expect(order(v25.state, { type: 'RushProduction', cityId: capital(v25.state).id }, v25.content).ok).toBe(false);
     const { state, content } = game(), unitId = place(state, content, { kind: 'pokemon', speciesId: 'charmander' }, freeNear(state, capital(state).position, content));
     state.players[0].gold = 500;
@@ -212,7 +212,7 @@ describe('v26 raids, the near-victory warning, the opening gift, evolution goals
     expect(observe(next, 1, content).expansion!.victoryWatch).toEqual([{ playerId: 0, route: 'contest', percent: 80, round: state.round }]);
   });
   test('domestication gives three Poké Balls once', () => {
-    const { state, content } = game(27);
+    const { state, content } = game();
     state.players[0].research.techId = 'domestication';
     state.players[0].research.progressByTech.domestication = 999;
     let next = state;
@@ -233,7 +233,7 @@ describe('v26 raids, the near-victory warning, the opening gift, evolution goals
 
 describe('tile sharing', () => {
   test('a Pokémon may stop on its settler; the settler cannot be targeted while escorted', () => {
-    const { state, content } = game(27), city = capital(state);
+    const { state, content } = game(), city = capital(state);
     const settlerAt = freeNear(state, city.position, content);
     const settler = place(state, content, { kind: 'logistics', role: 'settler' }, settlerAt);
     const near = neighbors(settlerAt, state.map).find(hex => { const index = hexToIndex(hex, state.map); return index !== null && state.map.tiles[index] !== 'ocean'
@@ -288,7 +288,7 @@ describe('v26 saves', () => {
       if (!result.ok) break;
       current = result.state; commands.push(command);
     }
-    const log = { version: 1 as const, ...gameVersions(current.setup), contentVersion: current.contentVersion, setup: current.setup, commands };
+    const log = { version: 1 as const, ...gameVersions(), contentVersion: current.contentVersion, setup: current.setup, commands };
     expect(deserializeSave(serializeSave(current, log)).state.commandSeq).toBe(commands.length);
   });
 });

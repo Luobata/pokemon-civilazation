@@ -81,7 +81,7 @@ export function depthWorldCards(view: PlayerView, content: Content = contentForV
     const boss = raids.active, unit = boss.unitId === null ? undefined : view.units.find(item => item.id === boss.unitId), name = content.species[boss.speciesId]?.name ?? '';
     const total = Object.values(boss.damage).reduce((sum, value) => sum + value, 0);
     const reach = raidReach(view, boss.tileIndex, content);
-    // v27 ⑤: shields, phase, the reward preview and the free Dynamax (null before v27).
+    // v27 ⑤: shields, phase, the reward preview and the free Dynamax.
     const max = maxRaidCardParts(view, content);
     const ledger = boss.max?.contribution ?? boss.damage, ledgerTotal = Object.values(ledger).reduce((sum, value) => sum + value, 0);
     cards.push({ id: 'raid', title: `${max ? '极巨团体战' : '极巨巢穴'}：${name}`, art: { sprite: pokemonSpritePath(boss.speciesId) },

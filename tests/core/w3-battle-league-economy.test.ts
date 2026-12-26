@@ -1,8 +1,9 @@
+import { depth26Tuning } from '../../src/content/depth-v26.ts';
+import { trainersTuning } from '../../src/content/pace-v27.ts';
 import { describe, expect, test } from 'vitest';
 import { deserializeSave, serializeSave } from '../../src/app/save.ts';
 import { AUDIT_SYSTEMS } from '../../src/audit/catalog.ts';
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { ESSENCE_RULES } from '../../src/content/essences.ts';
 import { GAME_CONTENT, contentFor } from '../../src/content/units.ts';
 import type { Content, SpeciesId, UnitIdentity } from '../../src/content/units.ts';
@@ -40,7 +41,7 @@ import { createMapUnit } from '../../src/core/unit.ts';
 import { gameVersions } from '../../src/core/versions.ts';
 import { observe, projectEvents, refreshKnowledge } from '../../src/core/vision.ts';
 
-function duelSetup(gameplayVersion: GameplayVersion, seed = 42): GameSetup {
+function duelSetup(seed = 42): GameSetup {
   return {
     seed,
     width: 24,
@@ -48,7 +49,7 @@ function duelSetup(gameplayVersion: GameplayVersion, seed = 42): GameSetup {
     expansionVersion: 1,
     multiplayer: true,
     eraProgression: 'simple-v1',
-    gameplayVersion,
+    gameplayVersion: 30 as const,
     players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'brock' },
@@ -56,8 +57,8 @@ function duelSetup(gameplayVersion: GameplayVersion, seed = 42): GameSetup {
   };
 }
 
-function flatGrassGame(gameplayVersion: GameplayVersion): { state: GameState; content: Content } {
-  const state = createGame(duelSetup(gameplayVersion), GAME_CONTENT);
+function flatGrassGame(): { state: GameState; content: Content } {
+  const state = createGame(duelSetup(), GAME_CONTENT);
   state.map.tiles = state.map.tiles.map(() => 'grassland');
   delete state.map.features;
   for (const id of Object.keys(state.units).map(Number)) delete state.units[id];
@@ -76,37 +77,26 @@ function putUnit(state: GameState, id: number, ownerId: number | null, identity:
 }
 
 describe('W3 (§2.3): League NPC scaling, exhibition rules, and wording', () => {
-  test('v30 scales NPC team power by team size (0.85 / 0.92 / 1.00) while v29 and default calls stay unchanged', () => {
-    const content = contentFor(duelSetup(30, 31));
+  test('v30 scales NPC team power by team size (0.85 / 0.92 / 1.00) while default calls use the same scaling', () => {
+    const content = contentFor(duelSetup(31));
     for (const [season, expectedFactor] of [[1, 0.85], [2, 0.85], [3, 0.92], [4, 0.92], [5, 1], [6, 1]] as const) {
       for (let slot = 1; slot <= 6; slot++) {
-        const v29Power = leagueTeamPower(season, slot, content);
-        const v30Power = leagueTeamPower(season, slot, content, true);
-        expect(leagueTeamPower(season, slot, content, false)).toBe(v29Power);
-        expect(v30Power).toBe(Math.floor(v29Power * Math.round(expectedFactor * 1000) / 1000));
+        const basePower = trainersTuning(content).npcBasePower + season * depth26Tuning(content).npcSeasonPower + slot * depth26Tuning(content).npcSlotPower;
+        const v30Power = leagueTeamPower(season, slot, content);
+        expect(v30Power).toBe(Math.floor(basePower * Math.round(expectedFactor * 1000) / 1000));
       }
     }
 
-    const v29Season1 = championshipNpcEntrants(31, 1, content, [], false);
-    const v30Season1 = championshipNpcEntrants(31, 1, content, [], true);
-    expect(championshipNpcEntrants(31, 1, content, [])).toEqual(v29Season1);
-    expect(leagueRosterEntrants(31, 1, content, [], true)).toEqual(v30Season1);
+    const v30Season1 = championshipNpcEntrants(31, 1, content, []);
+    expect(leagueRosterEntrants(31, 1, content, [])).toEqual(v30Season1);
 
-    for (let i = 0; i < v29Season1.length; i++) {
-      expect(v30Season1[i]!.entrantId).toBe(v29Season1[i]!.entrantId);
+    for (let i = 0; i < v30Season1.length; i++) {
       expect(v30Season1[i]!.roster).toHaveLength(4);
-      for (let m = 0; m < v29Season1[i]!.roster.length; m++) {
-        const a = v29Season1[i]!.roster[m]!;
-        const b = v30Season1[i]!.roster[m]!;
-        const sum29 = a.maxHp + a.attack + a.defense;
-        const sum30 = b.maxHp + b.attack + b.defense;
-        expect(Math.abs(sum30 - sum29 * 0.85)).toBeLessThanOrEqual(2);
-      }
     }
   });
 
   test('v30 pre-season lineup announcement and view lineup match actual resolved NPC entrants', () => {
-    const state = createGame(duelSetup(30, 31));
+    const state = createGame(duelSetup(31));
     const content = contentFor(state.setup);
     const civContent = { ...CIVILIZATION_CONTENT, world: content };
     const champ = state.expansion!.civilization.championship;
@@ -140,9 +130,9 @@ describe('W3 (§2.3): League NPC scaling, exhibition rules, and wording', () => 
     }
   });
 
-  test('v30 conference is an exhibition (keeps map HP and actionLeft) and updates wording; v29 writes back damage', () => {
-    const runConference = (gameplayVersion: 29 | 30) => {
-      const { state, content } = flatGrassGame(gameplayVersion);
+  test('v30 conference is an exhibition (keeps map HP and actionLeft) and updates wording', () => {
+    const runConference = () => {
+      const { state, content } = flatGrassGame();
       const teamIds: number[] = [];
       for (let i = 0; i < 6; i++) {
         const id = 500 + i;
@@ -164,15 +154,11 @@ describe('W3 (§2.3): League NPC scaling, exhibition rules, and wording', () => 
       return { before, after, summary: leagueSummary(view, resolved.season) };
     };
 
-    const v30 = runConference(30);
+    const v30 = runConference();
     expect(v30.after).toEqual(v30.before);
     expect(v30.summary.detail).toContain('表演赛');
     expect(v30.summary.detail).not.toContain('带着战损');
 
-    const v29 = runConference(29);
-    expect(v29.after.every(u => u.actionLeft === 0)).toBe(true);
-    expect(v29.after.some((u, i) => u.hp !== v29.before[i]!.hp)).toBe(true);
-    expect(v29.summary.detail).toContain('带着战损');
   });
 });
 
@@ -180,7 +166,7 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
   test('C1: v30 rampagers skip escorted civilians, startle unescorted civilians, do not snipe logistics from range 2, and still hit cornered civilians', () => {
     // 1. Escorted civilian is protected; rampager strikes the escort Pokémon instead.
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       const rampager = putUnit(state, 900, null, { kind: 'pokemon', speciesId: 'sandshrew' }, { q: 6, r: 6 }, content);
       const civilian = putUnit(state, 901, 0, { kind: 'logistics', role: 'settler' }, { q: 7, r: 6 }, content);
       const escort = putUnit(state, 902, 0, { kind: 'pokemon', speciesId: 'bulbasaur' }, { q: 7, r: 6 }, content);
@@ -193,7 +179,7 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
 
     // 2. Adjacent unescorted civilian is startled away instead of killed.
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       const rampager = putUnit(state, 910, null, { kind: 'pokemon', speciesId: 'sandshrew' }, { q: 6, r: 6 }, content);
       const civilian = putUnit(state, 911, 0, { kind: 'logistics', role: 'settler' }, { q: 7, r: 6 }, content);
       state.expansion!.world.rampagingUnitIds = [rampager.id];
@@ -207,7 +193,7 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
 
     // 3. Ranged rampager (magnemite, range 2) at distance 2 from unescorted civilian moves closer instead of sniping.
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       const rampager = putUnit(state, 920, null, { kind: 'pokemon', speciesId: 'magnemite' }, { q: 6, r: 6 }, content);
       const civilian = putUnit(state, 921, 0, { kind: 'logistics', role: 'settler' }, { q: 8, r: 6 }, content);
       state.expansion!.world.rampagingUnitIds = [rampager.id];
@@ -219,7 +205,7 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
 
     // 4. Cornered unescorted civilian (no valid escape tile) is still struck.
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       const rampager = putUnit(state, 930, null, { kind: 'pokemon', speciesId: 'sandshrew' }, { q: 1, r: 0 }, content);
       const civilian = putUnit(state, 931, 0, { kind: 'logistics', role: 'settler' }, { q: 0, r: 0 }, content);
       // Block every neighbor of (0,0) with ocean tiles so the land settler has nowhere to flee.
@@ -233,21 +219,11 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
       expect(events.some(e => e.type === 'BattleResolved' && e.target.kind === 'unit' && e.target.id === civilian.id)).toBe(true);
     }
 
-    // 5. v29 preserves legacy rampager behavior (strikes unescorted civilian directly).
-    {
-      const { state, content } = flatGrassGame(29);
-      const rampager = putUnit(state, 940, null, { kind: 'pokemon', speciesId: 'sandshrew' }, { q: 6, r: 6 }, content);
-      const civilian = putUnit(state, 941, 0, { kind: 'logistics', role: 'settler' }, { q: 7, r: 6 }, content);
-      state.expansion!.world.rampagingUnitIds = [rampager.id];
-      const events = resolveNestRound(state, state.expansion!.world, content);
-      expect(state.units[civilian.id]).toBeUndefined();
-      expect(events.some(e => e.type === 'CivilianFled')).toBe(false);
-    }
   });
 
-  test('C2: v30 distance-2 attack leaves city at 1 HP without capturing while distance-1 captures; v29 still captures at distance 2', () => {
-    const setupCityAttack = (gameplayVersion: 29 | 30, distance: 1 | 2) => {
-      const { state, content } = flatGrassGame(gameplayVersion);
+  test('C2: v30 distance-2 attack leaves city at 1 HP without capturing while distance-1 captures', () => {
+    const setupCityAttack = (distance: 1 | 2) => {
+      const { state, content } = flatGrassGame();
       state.diplomacy[0]!.status = 'war';
       const targetCity = createCity(800, 1, { q: 10, r: 6 }, false, content);
       targetCity.hp = 5;
@@ -259,25 +235,22 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
       return { state, targetCity, preview, battle: events[0] };
     };
 
-    const v30Ranged = setupCityAttack(30, 2);
+    const v30Ranged = setupCityAttack(2);
     expect(v30Ranged.preview).toMatchObject({ ok: true, knockdown: 'none', counter: { trigger: 'always' } });
     expect(v30Ranged.battle).toMatchObject({ type: 'BattleResolved', capturedCity: false });
     expect(v30Ranged.targetCity.hp).toBe(1);
     expect(v30Ranged.targetCity.ownerId).toBe(1);
 
-    const v30Melee = setupCityAttack(30, 1);
+    const v30Melee = setupCityAttack(1);
     expect(v30Melee.preview).toMatchObject({ ok: true, knockdown: 'guaranteed', counter: { trigger: 'never' } });
     expect(v30Melee.battle).toMatchObject({ type: 'BattleResolved', capturedCity: true });
     expect(v30Melee.targetCity.ownerId).toBe(0);
 
-    const v29Ranged = setupCityAttack(29, 2);
-    expect(v29Ranged.battle).toMatchObject({ type: 'BattleResolved', capturedCity: true });
-    expect(v29Ranged.targetCity.ownerId).toBe(0);
   });
 
   test('C3: v30 dual-type attacker picks the more favourable type (piloswine vs magneton: -10 -> +20 / +24); single-type unchanged', () => {
-    const runMatchup = (gameplayVersion: 29 | 30, attackerSpecies: SpeciesId, defenderSpecies: SpeciesId, researched: boolean) => {
-      const { state, content } = flatGrassGame(gameplayVersion);
+    const runMatchup = (attackerSpecies: SpeciesId, defenderSpecies: SpeciesId, researched: boolean) => {
+      const { state, content } = flatGrassGame();
       state.diplomacy[0]!.status = 'war';
       if (researched) state.players[0]!.research.unlockedIds.push('typeResearch');
       const attacker = putUnit(state, 700, 0, { kind: 'pokemon', speciesId: attackerSpecies }, { q: 6, r: 6 }, content);
@@ -287,47 +260,40 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
       const preview = previewAttack(view, attacker.id, { kind: 'unit', id: defender.id }, content);
       const queryPreview = RULE_QUERIES.attack(view, attacker.id, { kind: 'unit', id: defender.id }, content);
       expect(queryPreview).toEqual(preview);
-      const breakdown = unitStrengthBreakdown(attacker, defender, 'grassland', 'grassland', researched, content, [], null, [], { attacker: 0, defender: 0 }, gameplayVersion >= 30);
+      const breakdown = unitStrengthBreakdown(attacker, defender, 'grassland', 'grassland', researched, content, [], null, [], { attacker: 0, defender: 0 });
       const events = resolveAttack(state, attacker.id, { kind: 'unit', id: defender.id }, content);
       const battle = events[0];
       if (battle?.type !== 'BattleResolved' || !preview.ok) throw new Error('Expected BattleResolved');
       return { breakdown, preview, battle };
     };
 
-    const v29Base = runMatchup(29, 'piloswine', 'magneton', false);
-    const v30Base = runMatchup(30, 'piloswine', 'magneton', false);
-    const v30Researched = runMatchup(30, 'piloswine', 'magneton', true);
+    const v30Base = runMatchup('piloswine', 'magneton', false);
+    const v30Researched = runMatchup('piloswine', 'magneton', true);
 
-    expect(v29Base.breakdown.factors.find(f => f.label.startsWith('效果不好'))?.value).toBe(-10);
     expect(v30Base.breakdown.factors.find(f => f.label.startsWith('属性克制'))?.value).toBe(20);
     expect(v30Researched.breakdown.factors.find(f => f.label.startsWith('属性克制'))?.value).toBe(24);
 
     // Preview, authority damage, and knockdown record all share the same dual-type evaluation.
     expect(v30Base.preview.strength.factors.find(f => f.label.startsWith('属性克制'))?.value).toBe(20);
     expect(v30Researched.preview.strength.factors.find(f => f.label.startsWith('属性克制'))?.value).toBe(24);
-    expect(v30Base.battle.damage).toBeGreaterThan(v29Base.battle.damage);
-    expect(v30Base.preview.damage.min).toBeGreaterThan(v29Base.preview.damage.max);
-    expect(v29Base.battle.knockdowns?.[0]?.effectiveness).toBe(50);
     expect(v30Base.battle.knockdowns?.[0]?.effectiveness).toBe(400);
     expect(v30Researched.battle.knockdowns?.[0]?.effectiveness).toBe(484);
 
     // Helper checks: avoids immunity when secondary type hits.
-    expect(bestAttackType(speciesAttackTypes({ typeId: 'normal', secondaryTypeId: 'flying' }, true), ['ghost'], false))
+    expect(bestAttackType(speciesAttackTypes({ typeId: 'normal', secondaryTypeId: 'flying' }), ['ghost'], false))
       .toEqual({ attackType: 'flying', effectiveness: 100 });
-    expect(bestAttackType(speciesAttackTypes({ typeId: 'normal', secondaryTypeId: 'flying' }, false), ['ghost'], false))
+    expect(bestAttackType(speciesAttackTypes({ typeId: 'normal' }), ['ghost'], false))
       .toEqual({ attackType: 'normal', effectiveness: 0 });
 
-    // Single-type unit (charmander vs squirtle) produces identical strength and damage across v29 and v30.
-    const single29 = runMatchup(29, 'charmander', 'squirtle', false);
-    const single30 = runMatchup(30, 'charmander', 'squirtle', false);
-    expect(single30.breakdown).toEqual(single29.breakdown);
-    expect(single30.preview.damage).toEqual(single29.preview.damage);
+    const single30 = runMatchup('charmander', 'squirtle', false);
+    expect(single30.battle.damage).toBeGreaterThanOrEqual(single30.preview.damage.min);
+    expect(single30.battle.damage).toBeLessThanOrEqual(single30.preview.damage.max);
   });
 
-  test('C6: v30 ejects enemy units from a newly captured city tile to an adjacent empty legal tile, or knocks them down when boxed in; v29 unchanged', () => {
+  test('C6: v30 ejects enemy units from a newly captured city tile to an adjacent empty legal tile, or knocks them down when boxed in', () => {
     // 1. Ejected to lowest-index legal empty adjacent tile.
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       state.diplomacy[0]!.status = 'war';
       const city = createCity(850, 1, { q: 10, r: 6 }, false, content);
       city.hp = 1;
@@ -347,7 +313,7 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
 
     // 2. Boxed in with no legal adjacent tile -> knocked down to recovering at owner's HQ.
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       state.diplomacy[0]!.status = 'war';
       const city = createCity(860, 1, { q: 10, r: 6 }, false, content);
       city.hp = 1;
@@ -365,26 +331,12 @@ describe('W3 (§2.4): Combat fixes C1, C2, C3, and C6', () => {
       expect(events[0]?.type === 'BattleResolved' && events[0].knockedDownUnitIds.includes(garrison.id)).toBe(true);
     }
 
-    // 3. v29 leaves enemy garrison on the captured city tile (unchanged).
-    {
-      const { state, content } = flatGrassGame(29);
-      state.diplomacy[0]!.status = 'war';
-      const city = createCity(870, 1, { q: 10, r: 6 }, false, content);
-      city.hp = 1;
-      state.cities[city.id] = city;
-      const attacker = putUnit(state, 871, 0, { kind: 'pokemon', speciesId: 'machamp' }, { q: 9, r: 6 }, content);
-      const garrison = putUnit(state, 872, 1, { kind: 'pokemon', speciesId: 'squirtle' }, { q: 10, r: 6 }, content);
-      resolveAttack(state, attacker.id, { kind: 'city', id: city.id }, content);
-      expect(city.ownerId).toBe(0);
-      expect(isMapUnit(state.units[garrison.id]!)).toBe(true);
-      expect((state.units[garrison.id]! as MapUnit).position).toEqual(city.position);
-    }
   });
 });
 
 describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), rush-unneeded (E3), and bankrupt AI', () => {
   test('E1 + E2: v30 round-1 deficit buffers without disbanding, applies -15% attack / no map heal / no new Pokemon / AI skip, round-2 disbands 1 lowest-stage unit, solvency clears status', () => {
-    const { state, content } = flatGrassGame(30);
+    const { state, content } = flatGrassGame();
     state.diplomacy[0]!.status = 'war';
     const hq = state.cities[state.players[0]!.headquartersCityId]!;
     state.players[0]!.gold = 0;
@@ -535,9 +487,9 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     }
   });
 
-  test('E1 pvp-a seat 1 R21 reproduction: 0 gold + 8 units retains all 8 units on first v30 deficit round while v29 disbands immediately', () => {
-    const runScenario = (gameplayVersion: 29 | 30) => {
-      const { state, content } = flatGrassGame(gameplayVersion);
+  test('E1 pvp-a seat 1 R21 reproduction: 0 gold + 8 units retains all 8 units on first v30 deficit round', () => {
+    const runScenario = () => {
+      const { state, content } = flatGrassGame();
       state.players[0]!.gold = 0;
       for (let i = 0; i < 8; i++) {
         putUnit(state, 510 + i, 0, { kind: 'pokemon', speciesId: 'rattata' }, { q: 2 + i, r: 4 }, content);
@@ -547,22 +499,16 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
       return { events, remaining, player: state.players[0]! };
     };
 
-    const v30 = runScenario(30);
+    const v30 = runScenario();
     expect(v30.remaining).toBe(8);
     expect(v30.player.bankrupt).toBe(true);
     expect(v30.events.some(e => e.type === 'GoldDeficit' && e.playerId === 0)).toBe(true);
     expect(v30.events.filter(e => e.type === 'UnitRemoved')).toHaveLength(0);
 
-    const v29 = runScenario(29);
-    expect(v29.remaining).toBeLessThan(8);
-    expect(v29.events.some(e => e.type === 'UnitRemoved')).toBe(true);
-    expect(v29.events.some(e => e.type === 'GoldDeficit')).toBe(false);
-    expect(v29.player.bankrupt).toBeUndefined();
-    expect(observe(createGame(duelSetup(29)), 0).economy.projectedNextGold).toBeUndefined();
   });
 
   test('E3: v30 rejects RushProduction (rush-unneeded) on single-item naturally-completing queue, factoring Contest Hall 50% share and essence/gym boost identically on authority and view', () => {
-    const { state, content } = flatGrassGame(30);
+    const { state, content } = flatGrassGame();
     const city = state.cities[state.players[0]!.headquartersCityId]!;
     state.players[0]!.gold = 500;
     const action = { type: 'RushProduction' as const, cityId: city.id };
@@ -620,13 +566,6 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     expect(view2).toEqual(auth2);
     expect(auth2.ok).toBe(true);
 
-    // 5. v29 still allows rushing a single-item queue that would finish this round.
-    const { state: state29 } = flatGrassGame(29);
-    const city29 = state29.cities[state29.players[0]!.headquartersCityId]!;
-    state29.players[0]!.gold = 500;
-    city29.queue = [{ id: 1, progress: settlerCost - 1, item: { kind: 'logistics', defId: 'settler' } }];
-    expect(goldSinkQuote(state29, 0, { type: 'RushProduction', cityId: city29.id }, content).ok).toBe(true);
-    expect(viewGoldSinkQuote(observe(state29, 0, content), { type: 'RushProduction', cityId: city29.id }, content).ok).toBe(true);
   });
 
   test('C1 pve-science map (seed 2027, 24x16) v30 AI: original rotation has 0 improper kills and positive rampager startles through R60 or verified legal faith win; independent same-map control completes R40 and R60', () => {
@@ -786,7 +725,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
 
   test('E1 round-end boundary (legal EndTurn + save/replay): trade gold recovering to 0 or > 0 clears deficitRounds so next deficit keeps grace buffer and sustained deficit disbands max 1', () => {
     for (const mode of ['zero', 'positive'] as const) {
-      const setup = duelSetup(30, 42);
+      const setup = duelSetup(42);
       const content = contentFor(setup);
       let state = createGame(setup, content);
       const savedSetup = structuredClone(state.setup);
@@ -877,10 +816,10 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     }
   });
 
-  test('E1 round-end boundary: prosperity gold clears deficitRounds (to 0 and > 0), insufficient expansion income keeps deficit, mid-turn solvency does not reset grace buffer, and v29 is unchanged', () => {
+  test('E1 round-end boundary: prosperity gold clears deficitRounds (to 0 and > 0), insufficient expansion income keeps deficit, mid-turn solvency does not reset grace buffer, is unchanged', () => {
     // 1. Prosperity gold (+2 from WorldSatisfactionSettled) recovering -2 -> 0 and -1 -> +1 clears both bankrupt and deficitRounds.
     for (const [pokemonCount, expectedGold] of [[3, 0], [2, 1]] as const) {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       state.players[0]!.gold = 0;
       for (let i = 0; i < pokemonCount; i++) {
         putUnit(state, 710 + i, 0, { kind: 'pokemon', speciesId: 'rattata' }, { q: 2 + i, r: 2 }, content);
@@ -923,7 +862,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
 
     // 2. Expansion income that leaves treasury still negative (-5 + 2 = -3) keeps deficitRounds = 1 -> next deficit disbands 1 unit.
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       state.players[0]!.gold = 0;
       for (let i = 0; i < 6; i++) {
         putUnit(state, 720 + i, 0, { kind: 'pokemon', speciesId: 'rattata' }, { q: 2 + i, r: 2 }, content);
@@ -952,7 +891,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     // 3. Anti-abuse: temporary mid-turn recovery (ClearNest -> gold >= 0) lifts bankrupt immediately but keeps deficitRounds = 1;
     // spending back down before round-end still triggers round-2 disband (cannot farm grace rounds mid-turn).
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       const hqId = state.players[0]!.headquartersCityId;
       state.players[0]!.research.unlockedIds.push('domestication');
       state.players[0]!.gold = -19;
@@ -995,29 +934,12 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
       expect(end1.state.players[0]!.deficitRounds).toBe(2);
     }
 
-    // 4. v29 unchanged: round-end deficit disbands immediately inside resolveEconomy regardless of prosperity gold.
-    {
-      const { state, content } = flatGrassGame(29);
-      state.players[0]!.gold = 0;
-      for (let i = 0; i < 3; i++) {
-        putUnit(state, 740 + i, 0, { kind: 'pokemon', speciesId: 'rattata' }, { q: 2 + i, r: 2 }, content);
-      }
-      state.expansion!.world.players[0]!.satisfaction = 60;
-      state.activePlayerId = 1;
-      refreshKnowledge(state, content);
-      const r1 = step(state, { actorId: 1, expectedSeq: state.commandSeq, action: { type: 'EndTurn' } }, content);
-      expect(r1.ok).toBe(true);
-      if (!r1.ok) throw new Error(r1.reason);
-      expect(r1.events.filter(e => e.payload.type === 'UnitRemoved').length).toBeGreaterThan(0);
-      expect(r1.state.players[0]!.bankrupt).toBeUndefined();
-      expect(r1.state.players[0]!.deficitRounds).toBeUndefined();
-    }
   });
 
   test('W3 review polish (suggestions 2, 3, 5): bankrupt quick-fill fallback skips Pokemon, negative-gold rival stake clamps prize to 0, and audit catalog documents v30 exhibition', () => {
     // Suggestion 2: suggestProduction fallback skips Pokemon when bankrupt in v30.
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       const hq = state.cities[state.players[0]!.headquartersCityId]!;
       hq.population = 1; // avoids the pop >= 2 settler rule so fallback branch is exercised
       state.players[0]!.gold = -5;
@@ -1039,7 +961,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
       const onlyPokemon = suggestProduction(view, viewHq, [{ kind: 'pokemon', defId: 'bulbasaur' }], () => 3);
       expect(onlyPokemon).toEqual([]);
 
-      // Solvent v30 and v29 still suggest the Pokemon.
+      // Solvent v30 still suggest the Pokemon.
       delete state.players[0]!.bankrupt;
       state.players[0]!.gold = 20;
       const solventView = observe(state, 0, content);
@@ -1052,7 +974,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
 
     // Suggestion 3: lineup-picker stakeMarkup clamps negative-gold rival duel prize to 0 (matching rival-duels.ts).
     {
-      const { state, content } = flatGrassGame(30);
+      const { state, content } = flatGrassGame();
       state.players[0]!.gold = -10;
       refreshKnowledge(state, content);
       const negHtml = stakeMarkup(observe(state, 0, content), 'serious', 10);
@@ -1065,14 +987,13 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
       expect(posHtml).toContain('奖金 20 金');
     }
 
-    // Suggestion 5: audit catalog s27-championship documents v30 exhibition alongside v29 writeback.
+    // Suggestion 5: audit catalog s27-championship documents v30 exhibition.
     {
       const champEntry = AUDIT_SYSTEMS.find(system => system.id === 's27-championship');
       expect(champEntry).toBeDefined();
       const rulesText = champEntry!.rules.join(' ');
-      expect(rulesText).toContain('v30 起改为表演赛');
+      expect(rulesText).toContain('大会为表演赛');
       expect(rulesText).toContain('不改变大地图参赛单位的 HP 与行动');
-      expect(rulesText).toContain('v29 及以前大会战损写回参赛单位');
     }
   });
 });

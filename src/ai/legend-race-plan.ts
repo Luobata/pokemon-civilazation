@@ -9,7 +9,7 @@ import type { Command, PlayerView } from '../core/model.ts';
 /** Rounds the viewer's most productive city needs for this legend (Infinity without production). */
 const ownEstimate = (view: PlayerView, legendId: LegendWonderId, progress = 0) => {
   const production = Math.max(0, ...view.economy.cities.map(city => city.yields.production));
-  // v27 ④: the viewer's favoured cost (the stock cost before v27).
+  // v27 ④: the viewer's favoured cost.
   return production > 0 ? Math.ceil((viewLegendCost(view, legendId, contentForView(view)) - progress) / production) : Infinity;
 };
 export function legendRaceVeto(view: PlayerView, legendId: LegendWonderId): boolean {

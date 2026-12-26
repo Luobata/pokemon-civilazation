@@ -1,21 +1,18 @@
 // docs/design/art-gameplay-next.md phase 1: information lenses. A lens tints the whole map by one kind of information and the
 // rest of the map fades under a paper veil (painted/backend.ts drawLens). Every lens reads the PlayerView only — tiles the viewer
 // has never explored never get a wash, and nothing is taken from outside the view. Pure (no DOM), so it is unit-tested in Node.
-import { GOVERNOR_IDS, GOVERNORS } from '../../content/governors.ts';
 import { LEGENDS } from '../../content/faith-legends.ts';
 import type { LegendId } from '../../content/faith-legends.ts';
-import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../core/hex.ts';
+import { hexDistance, hexToIndex, indexToHex } from '../../core/hex.ts';
 import type { PlayerView } from '../../core/model.ts';
-import { isRiver } from '../../core/terrain.ts';
-import { usesV28 } from '../../core/v28.ts';
 import { citySiteSurvey } from '../city-sites.ts';
 import { knownCities } from '../../ai/query.ts';
 
-export type LensId = 'yields' | 'settle' | 'territory' | 'faith' | 'network' | 'disaster';
-export const LENS_IDS: readonly LensId[] = ['yields', 'settle', 'territory', 'faith', 'network', 'disaster'];
-export const LENS_NAMES: Record<LensId, string> = { yields: '产出', settle: '建城', territory: '领土与羁绊', faith: '信仰', network: '馆主与城市网络', disaster: '灾害风险' };
+export type LensId = 'yields' | 'settle' | 'territory' | 'faith' | 'network';
+export const LENS_IDS: readonly LensId[] = ['yields', 'settle', 'territory', 'faith', 'network'];
+export const LENS_NAMES: Record<LensId, string> = { yields: '产出', settle: '建城', territory: '领土与羁绊', faith: '信仰', network: '城市网络' };
 /** Short labels for the picker buttons. */
-export const LENS_SHORT: Record<LensId, string> = { yields: '产出', settle: '建城', territory: '领土', faith: '信仰', network: '网络', disaster: '灾害' };
+export const LENS_SHORT: Record<LensId, string> = { yields: '产出', settle: '建城', territory: '领土', faith: '信仰', network: '网络' };
 
 /** One legend row; `key` is what the washes refer to. */
 export type LensTone = { key: string; color: string; label: string };
@@ -34,8 +31,7 @@ export type SceneLens = {
 export function lensAvailable(view: PlayerView, id: LensId): boolean {
   const expansion = view.expansion;
   if (id === 'faith') return Boolean(expansion?.faith);
-  if (id === 'network') return Boolean(expansion?.cityNetwork || expansion?.governors || expansion?.roads);
-  if (id === 'disaster') return usesV28(view) && Boolean(expansion?.disasters) && expansion!.disasters!.frequency !== 'off';
+  if (id === 'network') return Boolean(expansion?.cityNetwork);
   return true;
 }
 
@@ -99,7 +95,6 @@ function compute(view: PlayerView, id: LensId): SceneLens {
     case 'territory': return territoryLens(view);
     case 'faith': return faithLens(view);
     case 'network': return networkLens(view);
-    case 'disaster': return disasterLens(view);
   }
 }
 
@@ -150,47 +145,15 @@ function faithLens(view: PlayerView): SceneLens {
 }
 
 function networkLens(view: PlayerView): SceneLens {
-  const expansion = view.expansion, regions = cityRegions(view), washes: SceneLens['washes'] = [], pins: SceneLens['pins'] = [];
-  const ledger = expansion?.governors, tone = new Map<number, string>();
-  if (ledger) {
-    for (const [cityId] of Object.entries(ledger.cities)) tone.set(Number(cityId), 'seated');
-    for (const id of GOVERNOR_IDS) { const cityId = ledger.governors[id]?.cityId; if (cityId !== undefined && cityId !== null && !tone.has(cityId)) tone.set(cityId, 'travelling'); }
-  }
-  for (const [index, cityId] of regions) { const t = tone.get(cityId); if (t) washes.push({ index, tone: t }); }
-  for (const city of view.cities) {
-    const seated = ledger?.cities[city.id], index = hexToIndex(city.position, view.map);
-    if (seated && index !== null) pins.push({ index, text: GOVERNORS[seated.governorId].name.slice(0, 1), tone: 'seated' });
-  }
+  const expansion = view.expansion, washes: SceneLens['washes'] = [], pins: SceneLens['pins'] = [];
   const roadTone = new Map<number, string>();
-  for (const tile of expansion?.roads?.tiles ?? []) roadTone.set(tile.tileIndex, tile.tier >= 2 ? 'road2' : 'road1');
   const routeCities = new Set((expansion?.cityNetwork?.routes ?? []).flatMap(route => [route.fromCityId, route.toCityId]));
   for (const city of view.cities) if (routeCities.has(city.id)) { const index = hexToIndex(city.position, view.map); if (index !== null) roadTone.set(index, 'route'); }
   const overridden = new Set(roadTone.keys());
   const merged = [...washes.filter(item => !overridden.has(item.index)), ...[...roadTone].map(([index, t]) => ({ index, tone: t }))];
   const legend: LensTone[] = [];
-  if (ledger) legend.push({ key: 'seated', color: INK.seated, label: '馆主已到任' }, { key: 'travelling', color: INK.travelling, label: '馆主在路上' });
-  if (expansion?.roads) legend.push({ key: 'road1', color: INK.road1, label: '1 级道路' }, { key: 'road2', color: INK.road2, label: '2 级道路' });
   if (expansion?.cityNetwork) legend.push({ key: 'route', color: INK.route, label: '有商路的城市' });
-  return { id: 'network', washes: merged, pins, legend, note: '馆主派驻的城市、道路等级和商路。' };
-}
-
-function disasterLens(view: PlayerView): SceneLens {
-  const ledger = view.expansion?.disasters, map = view.map, washes = new Map<number, string>();
-  const rank: Record<string, number> = { warned: 5, eruption: 4, soil: 3, flood: 2, storm: 1 };
-  const put = (index: number, tone: string) => { if (map.tiles[index] === null || map.tiles[index] === undefined) return; const old = washes.get(index); if (!old || rank[tone] > rank[old]) washes.set(index, tone); };
-  for (const [index, biome] of map.tiles.entries()) {
-    if (biome === null) continue;
-    if (biome === 'volcano') { put(index, 'eruption'); for (const hex of neighbors(indexToHex(index, map), map)) { const n = hexToIndex(hex, map); if (n !== null && map.tiles[n] !== 'ocean') put(n, 'eruption'); } }
-    else if (biome !== 'ocean' && map.features && isRiver(map, index)) put(index, 'flood');
-    else if (biome === 'snow' || biome === 'desert') put(index, 'storm');
-  }
-  for (const [index, soil] of Object.entries(ledger?.soil ?? {})) if (soil) put(Number(index), 'soil');
-  for (const item of ledger?.pending ?? []) for (const index of item.tiles) put(index, 'warned');
-  for (const storm of ledger?.storms ?? []) for (const index of storm.tiles) put(index, 'warned');
-  return { id: 'disaster', washes: [...washes].map(([index, tone]) => ({ index, tone })), pins: [],
-    legend: [{ key: 'warned', color: INK.warned, label: '已预警 / 正在发生' }, { key: 'eruption', color: INK.eruption, label: '火山喷发（火山和周围一圈）' },
-      { key: 'flood', color: INK.flood, label: '河流泛滥（河边）' }, { key: 'storm', color: INK.storm, label: '暴风雪 / 沙暴（雪地、沙漠）' }, { key: 'soil', color: INK.soil, label: '灾后沃土（食物 +1～2）' }],
-    note: '按已知地形标出可能受灾的地方；灾害会提前一轮预警。' };
+  return { id: 'network', washes: merged, pins, legend, note: '有商路连接的城市。' };
 }
 
 /** The colour of a tone in this lens (owner tones are resolved from the faction palette). */

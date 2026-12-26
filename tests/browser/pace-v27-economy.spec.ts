@@ -1,18 +1,19 @@
 // Gameplay v27 economy lane (docs/design/pace-v27.md §4.3, §5.4): the city panel's 城市计划 tab (five icon cards with cost, yield and
 // which completion; the hover card explains the +20% scaling), the idle city's quick fill offering a project, the rush button on a
 // queued project, the project completing at the round end, and the legend favour chip on the wonder tab. Real input on the save of a
-// real v27 AI game; turns end with Shift+click.
+// real AI game; turns end with Shift+click.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { PlayerView } from '../../src/core/model.ts';
 import { hexToIndex } from '../../src/core/hex.ts';
+import { handleTurnDialogs } from './ui.ts';
 import { idleCityFixture } from './fixtures/pace-v27-economy.ts';
 
 const dir = `${process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots'}`;
 test.use({ viewport: { width: 1280, height: 900 } });
 const view = (page: Page): Promise<PlayerView> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).session.getView(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=27');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'save.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 120_000 });
   await page.locator('#animate').uncheck();
@@ -40,10 +41,11 @@ async function openCity(page: Page, cityId: number) {
   await page.locator('#economy [data-city-section="production"]').click();
 }
 
-test('v27 city projects: idle quick fill, the 城市计划 tab with hover scaling, rush button, completion; the legend favour chip', async ({ page }) => {
+test('v30 city projects: idle quick fill, the 城市计划 tab with hover scaling, rush button, completion; the legend favour chip', async ({ page }) => {
   test.setTimeout(600_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
+  await handleTurnDialogs(page);
   const fixture = idleCityFixture();
   await importSave(page, fixture.save);
   await openCity(page, fixture.cityId);

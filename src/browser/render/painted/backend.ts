@@ -21,15 +21,13 @@ import { createChunkCache } from '../chunks25d.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { MapScene, SceneCity, SceneUnit, UnitMarkIdentity } from '../scene.ts';
 import { lensToneColor } from '../lens.ts';
-import { districtArt, improvementArt, nestArt } from './works.ts';
+import { districtArt, improvementArt } from './works.ts';
 import type { WorkArt } from './works.ts';
 import type { SceneLens } from '../lens.ts';
 import { drawAmbientSky, drawWaterShimmer } from './ambient.ts';
-import { drawDisastersPainted, drawSoilPainted } from './disasters.ts';
 import { drawFogPainted, drawNightShade, fillChart } from './fog.ts';
 import { fillPaper } from './paper.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, darken, hexPath, lighten } from './kit.ts';
-import { drawRoadsPainted } from './roads.ts';
 import { drawBasePainted } from './terrain.ts';
 import { MEDALLION, TOWN, medallionFrame, plate, rememberedTownSprite, townSprite, typeBadge, yieldRow } from './tokens.ts';
 import type { TownLook } from './tokens.ts';
@@ -72,7 +70,7 @@ function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number, fill
 type MedallionMarks = { spent?: boolean; hostile?: boolean; enraged?: boolean; status?: string; rank?: number; promotable?: boolean; hp?: { current: number; max: number };
   /** v27 ⑤: a Max raid boss (halo behind the medallion, shield pips over it, HP arc in the phase colour). */
   max?: SceneUnit['max']; /** v27 ②: an exhausted wild Pokémon (grey sprite, sweat-drop mark). */ exhausted?: boolean;
-  /** v28 §1-A: standing order mark above the medallion. */ stance?: SceneUnit['stance']; dug?: number };
+};
 /** v27 ⑤ on the medallion: a red-pink Dynamax halo (stacked translucent rings, no shadowBlur; purple-tinged in phase two). */
 function maxHalo(g: CanvasRenderingContext2D, c: Point, m: number, phase: 1 | 2) {
   g.save();
@@ -145,28 +143,6 @@ function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks =
     g.strokeStyle = o.max ? (o.max.phase === 2 ? MAX_COLORS.phaseTwo : MAX_COLORS.pink) : share * 2 < 1 ? '#E0604F' : '#7FD08A'; g.lineWidth = Math.max(2, m * .13); g.stroke();
   }
   if (o.max) maxPips(g, c, m, o.max);
-  if (o.stance) stanceMark(g, c, m, o.stance, o.dug ?? 0);
-}
-/** v28 §1-A: a small mark on the medallion's crown — a brass shield with one pip per round dug in, an open eye, or "Zz". */
-function stanceMark(g: CanvasRenderingContext2D, c: Point, m: number, stance: NonNullable<SceneUnit['stance']>, dug: number) {
-  const x = c.x, y = c.y - m * 1.16, s = Math.max(6, m * .42);
-  g.save();
-  g.lineJoin = 'round'; g.lineCap = 'round';
-  if (stance === 'fortify') {
-    g.beginPath(); g.moveTo(x - s * .8, y - s * .7); g.lineTo(x + s * .8, y - s * .7); g.lineTo(x + s * .8, y); g.quadraticCurveTo(x + s * .7, y + s * .75, x, y + s); g.quadraticCurveTo(x - s * .7, y + s * .75, x - s * .8, y); g.closePath();
-    g.fillStyle = dug ? '#D7AE58' : '#8C7650'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = Math.max(1.2, s * .18); g.stroke();
-    for (let k = 0; k < dug; k++) { g.beginPath(); g.arc(x + (k - (dug - 1) / 2) * s * .55, y - s * .08, Math.max(1.2, s * .17), 0, Math.PI * 2); g.fillStyle = OUTLINE; g.fill(); }
-  } else if (stance === 'alert') {
-    disc(g, x, y, s * .95, '#E7C35A', '');
-    g.beginPath(); g.moveTo(x - s * .62, y); g.quadraticCurveTo(x, y - s * .55, x + s * .62, y); g.quadraticCurveTo(x, y + s * .55, x - s * .62, y); g.closePath();
-    g.fillStyle = '#FFF8E6'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = Math.max(1, s * .14); g.stroke();
-    g.beginPath(); g.arc(x, y, s * .2, 0, Math.PI * 2); g.fillStyle = OUTLINE; g.fill();
-  } else {
-    g.font = `800 ${Math.round(s * 1.15)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineWidth = Math.max(2, s * .3); g.strokeStyle = 'rgba(24,14,6,.85)'; g.strokeText('Zz', x, y);
-    g.fillStyle = '#E8E2FF'; g.fillText('Zz', x, y);
-  }
-  g.restore();
 }
 /** The boss medallion is larger (the flat map draws the boss at 1.5×). */
 const MAX_MEDALLION_SCALE = 1.35;
@@ -177,8 +153,8 @@ function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
   const drawItem = (item: SceneUnit) => {
     const shared = item.unit.kind !== 'pokemon' && pokemonTiles.has(item.index), base = centers[item.index];
     const p = shared ? { x: base.x + radius * .62, y: base.y + radius * .3 } : base;
-    medallion(d, item.unit, p, { spent: item.actionLeft === 0 && !item.stance, hostile: item.hostile, enraged: item.enraged, status: item.status, rank: item.rank, promotable: item.promotable, hp: item.hp,
-      max: item.max, exhausted: item.exhausted, stance: item.stance, dug: item.dug }, shared ? .6 : item.max ? MAX_MEDALLION_SCALE : 1);
+    medallion(d, item.unit, p, { spent: item.actionLeft === 0, hostile: item.hostile, enraged: item.enraged, status: item.status, rank: item.rank, promotable: item.promotable, hp: item.hp,
+      max: item.max, exhausted: item.exhausted }, shared ? .6 : item.max ? MAX_MEDALLION_SCALE : 1);
   };
   // Back to front, so a nearer flag overlaps the one behind it.
   for (const item of [...scene.units].sort((a, b) => a.index - b.index)) if (!posed.has(item.unit.id)) drawItem(item);
@@ -317,15 +293,6 @@ function cityBanner(d: Ctx, city: SceneCity, p: Point) {
     g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 1; g.stroke();
   };
   if (city.capital) { star(cursor + h * .35, ey, h * .36, '#F6D46A'); cursor += h * .8; }
-  // v28 §1-D: the governor's vermilion seal hanging under the right end (faint while the governor travels).
-  if (city.governor) {
-    const s = h * .78, x = left + width - s * .9, y = top + h * .78;
-    g.save(); g.globalAlpha = city.governor.arrived ? 1 : .55;
-    g.beginPath(); g.roundRect(x, y, s, s, s * .18); g.fillStyle = '#B8322A'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 1.4; g.stroke();
-    g.beginPath(); g.roundRect(x + 2, y + 2, s - 4, s - 4, s * .12); g.strokeStyle = 'rgba(255,236,214,.85)'; g.lineWidth = 1; g.stroke();
-    g.fillStyle = '#FFF1DE'; g.font = `800 ${Math.round(s * .62)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(city.governor.mark, x + s / 2, y + s * .54);
-    g.restore(); g.textAlign = 'left';
-  }
   if (city.wonders) {
     const x = cursor + h * .35, r = h * .32;
     g.beginPath(); g.moveTo(x - r, ey + r * .6); g.lineTo(x - r, ey - r * .4); g.lineTo(x - r * .45, ey); g.lineTo(x, ey - r * .7); g.lineTo(x + r * .45, ey); g.lineTo(x + r, ey - r * .4); g.lineTo(x + r, ey + r * .6); g.closePath();
@@ -453,33 +420,6 @@ function drawSelection(d: Ctx, frame: AnimationFrame) {
     g.setLineDash([5, 3]); g.strokeStyle = '#C6A4FF'; g.lineWidth = 2.2; g.stroke(); g.setLineDash([]);
   }
 }
-const DISASTER_GLYPHS = { eruption: '火', flood: '洪', blizzard: '雪', sandstorm: '沙' } as const;
-/** v28 §1-C: the alarm disc of an announced disaster and the glyph of an active storm/strike, on the centre tile, above the units. */
-function drawDisasterMarks(d: Ctx) {
-  const { context: g, centers, radius, scene, squash } = d;
-  const ledger = scene.disasters;
-  if (!ledger) return;
-  const marks = [
-    ...ledger.warnings.filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: true })),
-    ...ledger.storms.filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: false })),
-    ...(ledger.strikes ?? []).filter(item => item.center).map(item => ({ index: item.index, kind: item.kind, alarm: false })),
-  ];
-  g.save(); g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (const mark of marks) {
-    const p = centers[mark.index];
-    if (!d.onscreen(p)) continue;
-    const r = Math.max(10, radius * .3), x = p.x - radius * .46, y = p.y - radius * .5 * squash;
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
-    g.fillStyle = mark.alarm ? '#D7443A' : mark.kind === 'blizzard' ? '#5E86B8' : mark.kind === 'flood' ? '#3C889C' : mark.kind === 'eruption' ? '#C84828' : '#A2602A';
-    g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 2; g.stroke();
-    g.font = `700 ${Math.round(r * 1.1)}px ${SERIF}`; g.fillStyle = '#FFF4E0'; g.fillText(DISASTER_GLYPHS[mark.kind], x, y + r * .05);
-    if (mark.alarm) {
-      g.beginPath(); g.arc(x + r * .85, y - r * .8, r * .42, 0, Math.PI * 2); g.fillStyle = '#FFF4E0'; g.fill(); g.strokeStyle = '#8E1F18'; g.lineWidth = 1.5; g.stroke();
-      g.font = `800 ${Math.round(r * .6)}px ${SERIF}`; g.fillStyle = '#B4231B'; g.fillText('!', x + r * .85, y - r * .78);
-    }
-  }
-  g.restore();
-}
 /**
  * Improvements and districts. Since docs/design/art-gameplay-next.md phase 2 (sample) the kinds in works.ts are painted into the
  * ground — rows of berry bushes, a mine with its cart, boats and a net, a cluster of district buildings — with an ink version on the
@@ -552,26 +492,6 @@ function drawPlates(d: Ctx) {
     drawIcon(g, item.kind, x, y, r * 1.5, item.damaged ? .5 : 1);
     if (item.damaged) drawIcon(g, 'damaged', x, y, r * 1.2);
     g.restore();
-  }
-  // Phase 4 (G5, v28): 3-tier painted rampaging nests directly on the ground when no lens is active.
-  if (painted) {
-    for (const item of scene.badges) {
-      if (item.kind !== 'sprite' || item.nestTier === undefined) continue;
-      const p = centers[item.index];
-      if (!d.onscreen(p)) continue;
-      const den = nestArt(item.nestTier, R, squash);
-      g.save();
-      art(den, p);
-      // Small perched species preview on the front-left of the nest + tier Roman badge.
-      const spriteSize = Math.round(Math.max(14, radius * .62));
-      g.imageSmoothingEnabled = false;
-      drawSpeciesSprite(g, item.speciesId, Math.round(p.x - spriteSize * .52), Math.round(p.y + radius * .08 * squash - spriteSize * .55), spriteSize);
-      g.imageSmoothingEnabled = true;
-      const roman = item.nestTier === 1 ? 'I' : item.nestTier === 2 ? 'II' : 'III';
-      disc(g, p.x + radius * .44, p.y - radius * .36 * squash, Math.max(6.5, radius * .2), item.nestTier === 3 ? '#A6233E' : item.nestTier === 2 ? '#B54236' : '#7A4C36', roman);
-      if (item.warning) disc(g, p.x - radius * .44, p.y - radius * .38 * squash, Math.max(6.5, radius * .2), '#D7443A', '!', '#FFF4E0');
-      g.restore();
-    }
   }
 }
 /**
@@ -774,14 +694,10 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       }
       // Reused pixel-icon layers keep their crisp (unsmoothed) scaling.
       context.imageSmoothingEnabled = true;
-      for (const item of all) drawSoilPainted(item);
-      for (const item of all) drawRoadsPainted(item);
       context.imageSmoothingEnabled = false;
       const far = camera.zoom < FAR_ZOOM;
       if (!far) {
-        // Improvements, districts and v28 3-tier nests get painted into the ground; resource badges, faith marks and construction signs are reused.
-        const rest = { ...scene, improvements: [], districts: [],
-          badges: scene.lens ? scene.badges : scene.badges.filter(b => !(b.kind === 'sprite' && b.nestTier !== undefined)) };
+        const rest = { ...scene, improvements: [], districts: [] };
         for (const item of all) drawFeatures({ ...item, scene: rest });
         context.imageSmoothingEnabled = true;
         for (const item of all) drawPlates(item);
@@ -794,7 +710,6 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       // Another lens than 产出 is its own view of the map: the selection's yields wait until it is turned off.
       if (!far && (!scene.lens || scene.lens.id === 'yields')) for (const item of all) drawYields(item);
       for (const item of all) drawWeather(item, frame);
-      for (const item of all) drawDisastersPainted({ ...item, ambient: ambientTime });
       const night = drawNight(all, frame);
       if (night > 0) for (const item of all) drawTownLights(item, night);
       // Phase 2 (A6): chimney smoke, volcano plumes and slowly drifting cloud shadows above the map, below banners and selection.
@@ -803,7 +718,6 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       }
       for (const item of all) drawGhosts(item, camera.zoom);
       for (const item of all) drawUnits(item, frame, camera);
-      for (const item of all) drawDisasterMarks(item);
       // City banners over the flags (city names stay readable); they sit low enough to cover only the rim of a flag above.
       for (const item of all) drawBanners(item);
       for (const item of all) drawInteraction(item);

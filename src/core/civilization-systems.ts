@@ -1,7 +1,6 @@
 // Civilization expansion coordinator: offerings/phantoms, sanctuaries, championship, and deep alliances.
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import type { CivilizationContent, PhantomCategory } from '../content/civilization-systems.ts';
-import { isV30 } from '../content/pace-v30.ts';
 import {
   applyCallToArmsAction, applyRelationAction, isCallToArmsActive, planRelationAction, resolveRelationRound,
   validateCallToArmsAction, validateRelationAction,
@@ -56,7 +55,7 @@ export function initializeCivilization(state: CivilizationHost, content: Civiliz
       registrations: {}, history: [], titlesByPlayer: {}, victory: null,
     },
     relations: Object.fromEntries(state.diplomacy.map(pair => [relationKey(pair.a, pair.b), emptyRelation(state.round)])),
-    ...(isV30(state) ? { callToArms: [] } : {}),
+    callToArms: [],
     victory: null,
   };
   if (state.expansion) state.expansion.civilization = created;
@@ -157,12 +156,10 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
   const ownedUnits = Object.values(state.units).filter(unit => unit.ownerId === playerId).sort((a, b) => a.id - b.id);
   const exploredTileIds = new Set(state.knowledge[playerId]?.exploredTileIds ?? []);
   const visibleSanctuaries = civilizationState.sanctuaries.filter(site => visible(site.position));
-  const knownSanctuaries = isV30(state)
-    ? civilizationState.sanctuaries.filter(site => {
+  const knownSanctuaries = civilizationState.sanctuaries.filter(site => {
       const idx = hexToIndex(site.position, state.map);
       return idx !== null && (visibleTileIds.has(idx) || exploredTileIds.has(idx));
-    })
-    : visibleSanctuaries;
+    });
   const cap = offeringCap(state, playerId);
   const underCap = isUnderOfferingCap(civilizationState.players[playerId]?.offeringPoints ?? 0, cap);
   return {
@@ -208,7 +205,7 @@ export function observeCivilization(state: CivilizationHost, playerId: number, v
           targetEliminated: state.players[otherId]?.eliminated ?? true,
         };
       }).sort((a, b) => a.targetPlayerId - b.targetPlayerId),
-    ...(isV30(state) ? { callToArms: clone((civilizationState.callToArms ?? []).filter(req => req.allyId === playerId && isCallToArmsActive(state, req))) } : {}),
+    callToArms: clone((civilizationState.callToArms ?? []).filter(req => req.allyId === playerId && isCallToArmsActive(state, req))),
     planning: {
       playerId,
       gold: state.players[playerId]?.gold ?? 0,
@@ -234,6 +231,6 @@ export function planCivilizationAction(view: CivilizationView, content: Civiliza
   void map;
   // Guardian challenges and conference registration are planned with lineups (src/ai/battle-plan.ts).
   return planSanctuaryAction(view, content)
-    ?? planOfferingOrPhantom(view, content, Boolean(policy?.disablePhantoms))
+    ?? planOfferingOrPhantom(view, content)
     ?? planRelationAction(view, content, policy);
 }

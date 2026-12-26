@@ -129,7 +129,7 @@ const mined = ['attack', 'capture-success', 'capture-failure', 'evolve', 'recove
 const sources: [number, AiPersonality[], readonly string[]][] = [
   [1, ['conservative', 'expansion', 'expansion', 'expansion'], ['attack', 'recovering', 'evolve', 'capture-success']],
   [1, ['aggressive', 'expansion', 'aggressive', 'conservative'], ['capture-failure']],
-  [4, ['aggressive', 'aggressive'], ['conquest']],
+  [5, ['aggressive', 'aggressive'], ['conquest']],
   [6, ['aggressive', 'aggressive'], ['playerDefeat']],
   [10, ['conservative', 'expansion', 'expansion', 'expansion'], ['visible-ai']],
   [14, ['conservative', 'expansion', 'expansion', 'expansion'], ['neutral']],

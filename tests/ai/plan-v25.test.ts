@@ -6,7 +6,7 @@ import { observe } from '../../src/core/vision.ts';
 import { captureRoleBonus, classGapCaptureBonus, recruitResearchBonus, roleCaptureBonus } from '../../src/ai/role-plan.ts';
 import type { GameSetup } from '../../src/core/model.ts';
 
-const setup = (): GameSetup => ({ seed: 1, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setup = (): GameSetup => ({ seed: 1, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'ai', personality: 'expansion', leaderId: 'misty' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'brock' }] });
 
 test('capture bonus: +25 for a class with a learned HM but nothing trainable; capped at 50 with the role bonus', () => {

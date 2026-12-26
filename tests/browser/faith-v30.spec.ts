@@ -27,7 +27,7 @@ test('v30 faith UI: comparison cards, >=50 pressure alert, city pressure bar + p
   page.on('pageerror', error => errors.push(String(error)));
 
   // 1. Fresh v30 game: verify founding legend/tenet comparison cards, offering cap, and sanctuary 80-gold callout.
-  await page.goto('/?dev=1&gameplay=30&seed=4&size=24x16');
+  await page.goto('/?dev=1&seed=4&size=24x16');
   await page.locator('#animate').uncheck();
   await openScreen(page, 'world');
 
@@ -221,7 +221,7 @@ for (const [width, height] of [[1280, 900], [844, 390], [390, 844]]) {
       const errors: string[] = [];
       page.on('pageerror', error => errors.push(String(error)));
       const fixture = faithV30Fixture();
-      await page.goto('/?dev=1&gameplay=30&seed=4&size=24x16');
+      await page.goto('/?dev=1&seed=4&size=24x16');
       await stopAnimation(page);
       await page.locator('#import-save').setInputFiles({
         name: 'faith-v30.json', mimeType: 'application/json', buffer: Buffer.from(fixture.save),
@@ -329,7 +329,7 @@ for (const [width, height] of [[1280, 900], [844, 390], [390, 844]]) {
 test('offering previews match settlement, eligibility and remaining summon thresholds', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
-  await page.goto('/?dev=1&gameplay=30&seed=4&size=24x16');
+  await page.goto('/?dev=1&seed=4&size=24x16');
   await openScreen(page, 'world');
   const { state, hqId } = faithPanelState();
   const exp = state.expansion!, player = exp.civilization.players[0];
@@ -400,7 +400,7 @@ test('offering previews match settlement, eligibility and remaining summon thres
 test('city pressure and faith victory keep separate warning thresholds and keys', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
-  await page.goto('/?dev=1&gameplay=30&seed=4&size=24x16');
+  await page.goto('/?dev=1&seed=4&size=24x16');
   const { state, hqId } = faithPanelState();
   const snapshot = observe(state, 0);
   const faith = snapshot.expansion!.faith!;

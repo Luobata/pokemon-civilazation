@@ -1,9 +1,6 @@
-import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, governorEffectText, promoteCost } from '../content/governors.ts';
-import type { GovernorId } from '../content/governors.ts';
-import { classTrainingBlocker, usesUnitClasses, viewBadges } from '../core/unit-classes.ts';
+import { classTrainingBlocker, viewBadges } from '../core/unit-classes.ts';
 import { bindGoldSinkButtons, cityGoldSinkMarkup, citySupplyMarkup } from './late-game-ui.ts';
 import { CLASS_IDS, CLASS_NAMES } from '../content/unit-classes.ts';
-import { usesBuilders, usesImprovementsV23 } from '../core/improvements.ts';
 import { BUILDER_RULES, ROLE_POKEMON } from '../content/roles.ts';
 import type { Content, SpeciesId } from '../content/units.ts';
 import { CITY_NETWORK_RULES, ESCORT_BONUSES, escortBonusKind } from '../content/city-network.ts';
@@ -43,16 +40,14 @@ import { cityProjectCandidates } from '../ai/project-plan.ts';
 import { installDataTips } from './ui-tip.ts';
 import { viewLegendCost } from '../core/legend-favor.ts';
 import type { UiIconName } from './ui-icons.ts';
-import { CITY_NAME_MAX_LENGTH } from '../content/city-names.ts';
 import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
-import { FAITH_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { FAITH_V30_TUNING } from '../content/pace-v30.ts';
 import { CONTEST_RULES } from '../core/contests.ts';
 import { viewPurifyStatus } from '../core/faith-legends.ts';
-import { canRenameCities, cityName, cityNameHtml, escapeHtml, formatCityIdsInText } from './city-names.ts';
+import { cityName, cityNameHtml, escapeHtml, formatCityIdsInText } from './city-names.ts';
 import { civLeaderName } from './civ-names.ts';
 
 let rendered = '';
-let renamingCityId: number | null = null;
 type LegacyProductionItem = Exclude<ProductionItem, { kind: 'district' }>;
 let productionKind: ProductionItem['kind'] = 'building';
 /** False until the player picks a production tab for this city: until then an empty tab falls through to one with items. */
@@ -124,14 +119,13 @@ function networkMarkup(view: PlayerView, cityId: number): string {
 }
 /** v19 / v30: registered species the city may not train yet, grouped by class, with what each still needs. */
 function lockedSpeciesMarkup(view: PlayerView, content: Content, city: PlayerView['economy']['cities'][number]): string {
-  if (!usesUnitClasses(view)) return '';
   const player = view.economy.player, badges = viewBadges(view);
-  const locked = trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression)
+  const locked = trainableSpeciesIds(player, content, view.eraProgression)
     .flatMap(id => {
-      const blocker = classTrainingBlocker(view, player, view.eraProgression, badges, id, content);
+      const blocker = classTrainingBlocker(player, view.eraProgression, badges, id, content);
       if (blocker) return [{ id, text: blocker.text }];
-      if (isV30(view)) {
-        const deployReason = deploymentBlocker(view.map, city.position, { kind: 'pokemon', speciesId: id }, content, view);
+      {
+        const deployReason = deploymentBlocker(view.map, city.position, { kind: 'pokemon', speciesId: id }, content);
         if (deployReason) return [{ id, text: deployReason }];
       }
       return [];
@@ -144,13 +138,13 @@ function lockedSpeciesMarkup(view: PlayerView, content: Content, city: PlayerVie
 function escortSelectMarkup(view: PlayerView, content: Content): string {
   const ids = [...view.economy.player.registeredSpeciesIds].filter(id => content.species[id]).sort();
   // v23: the same escort gives a 工匠 its crew specialty.
-  const crew = (id: SpeciesId) => { const item = CREW_SPECIALTIES[crewSpecialtyFor(content.species[id].typeId)]; return usesImprovementsV23(view) ? `／工匠：${item.name}（${item.label}）` : ''; };
-  return `<label class="escort-select">随行宝可梦<select id="escort-species">${ids.map(id => `<option value="${id}">${content.species[id].name} · ${usesImprovementsV23(view) ? '开拓队：' : ''}${ESCORT_BONUSES[escortBonusKind(content.species[id].typeId)].label}${crew(id as SpeciesId)}</option>`).join('')}</select></label>`;
+  const crew = (id: SpeciesId) => { const item = CREW_SPECIALTIES[crewSpecialtyFor(content.species[id].typeId)]; return `／工匠：${item.name}（${item.label}）`; };
+  return `<label class="escort-select">随行宝可梦<select id="escort-species">${ids.map(id => `<option value="${id}">${content.species[id].name} · ${'开拓队：'}${ESCORT_BONUSES[escortBonusKind(content.species[id].typeId)].label}${crew(id as SpeciesId)}</option>`).join('')}</select></label>`;
 }
-function withEscort(item: LegacyProductionItem, root: HTMLElement, view: PlayerView): LegacyProductionItem {
+function withEscort(item: LegacyProductionItem, root: HTMLElement): LegacyProductionItem {
   const escort = root.querySelector<HTMLSelectElement>('#escort-species')?.value;
   // v18: only settlers take an escort (traders are always 变隐龙, builders 搬运小匠).
-  const takes = item.kind === 'logistics' && (item.defId === 'settler' || (item.defId === 'trader' && !usesBuilders(view)) || (item.defId === 'builder' && usesImprovementsV23(view)));
+  const takes = item.kind === 'logistics' && (item.defId === 'settler' || item.defId === 'builder');
   return takes && escort ? { ...item, escortId: escort as SpeciesId } : item;
 }
 /** Playtest 2026-11b: up to two quick-fill suggestions for an idle city, from the options the list offers (so the authority accepts them). */
@@ -169,7 +163,7 @@ export function suggestProduction(view: PlayerView, city: PlayerView['economy'][
   const project = cityProjectCandidates(view, city.id, content)[0]?.item;
   if (project?.kind === 'project' && picks.length < 2 && options.some(item => item.kind === 'project' && item.defId === project.defId))
     picks.push({ item: project, name: name(project), rounds: rounds(project), why: `城市计划：${projectEffectText(view, project.defId, content)}。` });
-  const bankruptBlocked = isV30(view) && Boolean(view.economy.player.bankrupt);
+  const bankruptBlocked = Boolean(view.economy.player.bankrupt);
   const strength = (item: LegacyProductionItem) => item.kind === 'pokemon' ? content.species[item.defId].attack + content.species[item.defId].defense : -1;
   const pokemon = bankruptBlocked ? undefined
     : [...options.filter(item => item.kind === 'pokemon')].sort((a, b) => strength(b) - strength(a) || (a.defId < b.defId ? -1 : 1))[0];
@@ -182,32 +176,10 @@ function quickFillMarkup(picks: readonly QuickFill[], disabled: boolean): string
   return picks.length ? `<div class="quick-fill" role="group" aria-label="一键建议">${uiIcon('clipboard', { size: 16, label: '建议' })}${picks.map(pick =>
     `<button type="button" class="quick-fill-btn" data-quick-fill="${pick.item.kind}:${pick.item.defId}" title="${pick.why} 加入队列 · ${roundsText(pick.rounds)}" aria-label="建议：${pick.name}，${roundsText(pick.rounds)}。${pick.why}"${disabled ? ' disabled' : ''}>${productionIcon(pick.item)}<span>${pick.name}</span><small>${roundsText(pick.rounds)}</small></button>`).join('')}</div>` : '';
 }
-/** v28 §1-D: the city's governor, the governors that can be posted here and upgrades (empty outside v28). */
-function governorSection(view: PlayerView, cityId: number, disabled: boolean): string {
-  const ledger = view.expansion?.governors;
-  if (!ledger) return '';
-  const here = GOVERNOR_IDS.find(id => ledger.governors[id]?.cityId === cityId);
-  const button = (label: string, action: Command['action'], enabled: boolean, title: string) =>
-    `<button type="button" data-governor-action='${JSON.stringify(action)}' title="${title}" ${disabled || !enabled ? 'disabled' : ''}>${label}</button>`;
-  const levels = (id: GovernorId, level: number) => GOVERNORS[id].levels.map((effect, k) => `<li class="${k <= level ? 'active' : ''}">${k === 0 ? '基础' : `${k} 级`}：${governorEffectText(effect)}</li>`).join('');
-  let body = '';
-  if (here) {
-    const item = ledger.governors[here]!, definition = GOVERNORS[here];
-    body = `<p class="governor-seat"><strong>${definition.name}</strong> · ${definition.role} · ${item.level} 级${item.arrived ? '' : ` · 第 ${item.arrivalRound} 轮到任`}</p><ul class="governor-levels">${levels(here, item.level)}</ul>
-      ${item.level < GOVERNOR_RULES.maxLevel ? button(`升到 ${item.level + 1} 级（${promoteCost(item.level)} 点）`, { type: 'PromoteGovernor', governorId: here }, ledger.points >= promoteCost(item.level), governorEffectText(definition.levels[item.level + 1])) : ''}`;
-  }
-  const options = GOVERNOR_IDS.filter(id => id !== here).map(id => {
-    const item = ledger.governors[id], definition = GOVERNORS[id];
-    const cost = item ? (item.cityId === null ? '派驻' : '改派') : '招募（1 点）';
-    return button(`${cost}${definition.name} · ${definition.role}`, { type: 'AppointGovernor', governorId: id, cityId }, !here && (item !== undefined || ledger.points >= GOVERNOR_RULES.recruitCost), governorEffectText(definition.levels[0]));
-  }).join('');
-  return `<section id="city-governor" class="improvement-box"><p class="section-label">馆主 · 任命点 ${ledger.points}（已获得 ${ledger.earned}）</p>${body}
-    ${here ? '' : `<p class="unit-note">一城一位；新任 2 轮到任，改派按距离。到任后生效，并让羁绊每轮 +${GOVERNOR_RULES.seatedBond}。</p>`}<div class="governor-options">${here ? '' : options}</div></section>`;
-}
 /** v30 (F4/F6): foreign faith pressure bars and PurifyCity button for an owned city. */
 function cityFaithSection(view: PlayerView, cityId: number, disabled: boolean): { banner: string; headerAlert: string; detailsNote: string } {
   const faith = view.expansion?.faith;
-  if (!isV30(view) || !faith) return { banner: '', headerAlert: '', detailsNote: '' };
+  if (!faith) return { banner: '', headerAlert: '', detailsNote: '' };
   const foreign = faith.ownCityForeignPressure?.[cityId] ?? [];
   const followerId = faith.cityFaith[cityId];
   const followerFaith = followerId !== undefined ? faith.faiths.find(item => item.founderId === followerId) : undefined;
@@ -273,9 +245,9 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   issue: (action: Command['action']) => void, disabled = false,
   onDistrictPlacement?: (cityId: number, kind: DistrictId) => void): void {
   const CONTENT = contentForView(view);
-  if (selectedCity !== previousCity) { productionKind = 'building'; kindChosen = false; citySection = 'production'; selectedBuilding = null; renamingCityId = null; previousCity = selectedCity; }
+  if (selectedCity !== previousCity) { productionKind = 'building'; kindChosen = false; citySection = 'production'; selectedBuilding = null; previousCity = selectedCity; }
   const currentCityName = selectedCity !== null ? cityName(view, selectedCity) : '';
-  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, renamingCityId, disabled, productionKind, selectedBuilding, citySection, view.expansion?.governors, view.expansion?.cityNames, view.expansion?.faith, view.expansion?.contests?.own.building]);
+  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, disabled, productionKind, selectedBuilding, citySection, view.expansion?.faith, view.expansion?.contests?.own.building]);
   if (signature === rendered) return;
   rendered = signature;
   const root = document.querySelector<HTMLElement>('#economy')!;
@@ -287,7 +259,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   if (!city) { root.innerHTML = ''; return; }
   const itemName = (item: ProductionItem): string => item.kind === 'project' ? `${CITY_PROJECT_INFO[item.defId].name}（城市计划）` : item.kind === 'logistics' && item.escortId ? `${CONTENT.units[item.defId].name}（随行 ${CONTENT.species[item.escortId].name}）` : item.kind === 'legend' ? `${legendTitle(item.defId)}（传说奇观）` : item.kind === 'district' ? `${DISTRICTS[item.defId].name}（设施区）` : item.kind === 'building' ? CONTENT.buildings[item.defId].name : CONTENT.units[item.defId].name;
   const readYield = tileYieldReader(view);
-  // v27: projects at the civilization's current count, legends at the favoured cost (both the stock cost before v27).
+  // v27: projects at the civilization's current count, legends at the favoured cost.
   const costOf = (item: ProductionItem) => item.kind === 'legend' ? viewLegendCost(view, item.defId, CONTENT)
     : productionCost(item, CONTENT, policy.trainingDiscountPercent, leaderEffects(player.leaderId).settlerDiscountPercent, viewProjectsDone(view));
   const hallProgress = view.expansion?.contests?.own.building[city.id];
@@ -299,16 +271,16 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
       return def.cost !== null && !city.buildingIds.includes(id) && !city.queue.some(order => order.item.kind === 'building' && order.item.defId === id)
         && (!def.requiredTech || player.research.unlockedIds.includes(def.requiredTech));
     }).map(defId => ({ kind: 'building' as const, defId })),
-    ...trainableSpeciesIds(player, view.gameplayVersion, contentForView(view), view.eraProgression)
-      .filter(defId => !classTrainingBlocker(view, player, view.eraProgression, viewBadges(view), defId, contentForView(view))
-        && (!isV30(view) || deploymentTileExists(view.map, city.position, { kind: 'pokemon', speciesId: defId }, CONTENT, view)))
+    ...trainableSpeciesIds(player, contentForView(view), view.eraProgression)
+      .filter(defId => !classTrainingBlocker(player, view.eraProgression, viewBadges(view), defId, contentForView(view))
+        && (deploymentTileExists(view.map, city.position, { kind: 'pokemon', speciesId: defId }, CONTENT)))
       .sort((a, b) => CLASS_IDS.indexOf(CONTENT.species[a].role) - CLASS_IDS.indexOf(CONTENT.species[b].role) || (a < b ? -1 : 1))
       .map(defId => ({ kind: 'pokemon' as const, defId })),
     { kind: 'logistics', defId: 'settler' },
     ...(view.expansion?.cityNetwork && city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? [{ kind: 'logistics' as const, defId: 'trader' as const }] : []),
-    ...(usesBuilders(view) ? [{ kind: 'logistics' as const, defId: 'builder' as const }] : []),
+    ...([{ kind: 'logistics' as const, defId: 'builder' as const }]),
     ...buildableLegends(view, city).map(defId => ({ kind: 'legend' as const, defId })),
-    // v27 ③: the projects this city may queue now (absent before v27).
+    // v27 ③: the projects this city may queue now.
     ...CITY_PROJECT_IDS.filter(defId => cityProjectBlocker(viewCityProjectInput(view, city, CONTENT), defId) === null).map(defId => ({ kind: 'project' as const, defId })),
   ];
   // v22 starts with every building locked behind a tech: open the first tab that has something to produce.
@@ -326,7 +298,6 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   const bondInfo = view.expansion?.bonds?.[city.id];
   const isHq = city.id === player.headquartersCityId;
   const bondMarkup = bondInfo && isHq ? `<section id="city-bond" class="city-bond"><p class="section-label">城市羁绊 · 联盟总部始终稳定 ${civHint('bond')}</p></section>` : bondInfo ? `<section id="city-bond" class="city-bond ${bondInfo.bond < 30 ? 'danger' : bondInfo.pressure.total < 0 ? 'warn' : ''}"><p class="section-label">城市羁绊 ${bondInfo.bond}/100 · 每轮 ${bondInfo.pressure.total >= 0 ? '+' : ''}${bondInfo.pressure.total} ${civHint('bond')}</p><div class="bond-bar" aria-hidden="true"><span style="width:${bondInfo.bond}%"></span></div><p class="unit-note">${bondInfo.pressure.parts.map(part => `${part.label} ${part.value >= 0 ? '+' : ''}${part.value}`).join(' · ')}${bondInfo.pressure.total < 0 ? '。降到 0 时城市会脱离成为中立营地；驻军、宝可梦中心和属性道馆可稳住羁绊。' : ''}</p></section>` : '';
-  const governorMarkup = governorSection(view, city.id, disabled);
   const faithSection = cityFaithSection(view, city.id, disabled);
   // The bond lives in 详情, so a falling bond is flagged in the header where it cannot be missed.
   const bondAlert = bondInfo && !isHq && (bondInfo.bond < 30 || bondInfo.pressure.total < 0)
@@ -348,10 +319,10 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     return `${statChip('attack', species.attack, '战斗力 攻击')}${statChip('defense', species.defense, '防御')}${statChip('gold', `−${species.upkeep}`, '维护 金/轮')}${districtXp ? statChip('star', `+${districtXp}`, '设施区出场经验') : ''}`;
   };
   const queueFull = city.queue.length >= 5;
-  const bankruptLocked = isV30(view) && Boolean(player.bankrupt);
+  const bankruptLocked = Boolean(player.bankrupt);
   const optionRows = options.map(item => {
     const cost = costOf(item), name = itemName(item), rounds = roundsText(roundsFor(cost, rate));
-    const role = item.kind === 'pokemon' && usesUnitClasses(view) ? CONTENT.species[item.defId].role : null;
+    const role = item.kind === 'pokemon' ? CONTENT.species[item.defId].role : null;
     const picture = `<span class="production-pic">${productionIcon(item)}${role ? uiIcon(`class:${role}`, { size: 18, label: CLASS_NAMES[role], className: 'production-class-badge' }) : ''}</span>`;
     const pokemonBlocked = item.kind === 'pokemon' && bankruptLocked;
     return `<li><button type="button" class="production-option" data-production-option="${item.kind}:${item.defId}" title="${pokemonBlocked ? '破产期间不能新训宝可梦' : `加入队列 · 单独生产${rounds}`}" ${disabled || queueFull || pokemonBlocked ? 'disabled' : ''}>${picture}<span class="production-option-main"><b>${name}</b><small class="production-effect">${optionEffect(item)}</small></span><span class="production-option-cost">${uiIcon('production', { size: 14, label: '生产' })}<b>${cost}</b><small>${uiIcon('turns', { size: 12 })}${rounds}</small></span></button></li>`;
@@ -361,13 +332,9 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     const cost = costOf(order.item);
     return `<li class="${i === 0 ? 'is-current' : ''}">${productionIcon(order.item)}<div class="queue-body"><div class="queue-name"><span title="${itemName(order.item)}">${itemName(order.item)}</span><span>${order.progress}/${cost}</span></div><div class="queue-progress"><span style="width:${Math.min(100, order.progress * 100 / cost)}%"></span></div></div><span class="queue-eta" title="${i === 0 ? '当前生产' : '排队中'} · 预计完成">${roundsText(queueEtas[i])}</span><div class="queue-actions"><button data-up="${i}" aria-label="上移" title="上移" ${i ? '' : 'disabled'}>▲</button><button data-down="${i}" aria-label="下移" title="下移" ${i < city.queue.length - 1 ? '' : 'disabled'}>▼</button><button data-remove="${i}" aria-label="取消" title="取消">✕</button></div></li>`;
   }).join('');
-  const productionHelp = productionKind === 'project' ? PROJECT_HELP : productionKind === 'legend' ? '传说奇观全世界只有一座：先建成的文明得到它，别人在建的同名奇观作废并按一半退还金币。奇观跟着城市走。' : productionKind === 'district' ? '选择设施区类型，再在地图上选格预览；确认后才会加入队列。' : productionKind === 'logistics' ? (view.expansion?.cityNetwork ? `${usesBuilders(view) ? `工匠（${ROLE_POKEMON.builder.species}）修建地块改良，每个能建 ${BUILDER_RULES.charges} 处。` : ''}开拓队（${ROLE_POKEMON.settler.species}）建新城；随行宝可梦的属性决定新城的开局特长（只对开拓队有效）。商队需要本城有友好商店，走到另一座己方城市旁边即可开通商路（目的城 食物 +2、生产 +1，出发城 金币 +3）。${city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? '' : '本城还没有友好商店，不能训练商队。'}` : '训练完成后，开拓队出现在城市周围。选中它，前往新的土地建城。') : productionKind === 'pokemon' ? '训练已经登记的宝可梦。完成后在城市周围出场。' : '建筑留在这座城市内，建成后自动提供产出或训练效果。';
+  const productionHelp = productionKind === 'project' ? PROJECT_HELP : productionKind === 'legend' ? '传说奇观全世界只有一座：先建成的文明得到它，别人在建的同名奇观作废并按一半退还金币。奇观跟着城市走。' : productionKind === 'district' ? '选择设施区类型，再在地图上选格预览；确认后才会加入队列。' : productionKind === 'logistics' ? (view.expansion?.cityNetwork ? `${`工匠（${ROLE_POKEMON.builder.species}）修建地块改良，每个能建 ${BUILDER_RULES.charges} 处。`}开拓队（${ROLE_POKEMON.settler.species}）建新城；随行宝可梦的属性决定新城的开局特长（只对开拓队有效）。商队需要本城有友好商店，走到另一座己方城市旁边即可开通商路（目的城 食物 +2、生产 +1，出发城 金币 +3）。${city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? '' : '本城还没有友好商店，不能训练商队。'}` : '训练完成后，开拓队出现在城市周围。选中它，前往新的土地建城。') : productionKind === 'pokemon' ? '训练已经登记的宝可梦。完成后在城市周围出场。' : '建筑留在这座城市内，建成后自动提供产出或训练效果。';
   const yieldCell = (key: keyof typeof YIELD_LABEL) => `<div class="yield-item ${key}">${uiIcon(key, { size: 18, label: YIELD_LABEL[key] })}<small aria-hidden="true">${YIELD_LABEL[key]}</small><strong>${city.yields[key]}</strong></div>`;
-  const renameAllowed = canRenameCities(view);
-  const renameEditing = renameAllowed && renamingCityId === city.id;
-  const titleMarkup = renameEditing
-    ? `<form id="rename-city-form" class="rename-city-form"><input id="rename-city-input" type="text" maxlength="${CITY_NAME_MAX_LENGTH}" value="${cityNameHtml(view, city.id)}" aria-label="城市新名字" autocomplete="off"><button type="submit" id="rename-city-save" class="primary" ${disabled ? 'disabled' : ''}>保存</button><button type="button" id="rename-city-cancel">取消</button></form>`
-    : `<h2 class="economy-title"><span id="city-display-name">${cityNameHtml(view, city.id)}</span>${renameAllowed ? `<button type="button" id="rename-city-btn" class="quiet-button rename-city-btn" title="给这座城市改名（最多 ${CITY_NAME_MAX_LENGTH} 字）" ${disabled ? 'disabled' : ''}>改名</button>` : ''}<span class="civ-badge">文明 ${view.playerId + 1}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>`;
+  const titleMarkup = `<h2 class="economy-title"><span id="city-display-name">${cityNameHtml(view, city.id)}</span><span class="civ-badge">文明 ${view.playerId + 1}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>`;
   root.innerHTML = `<div class="economy-head"><div id="city-summary" class="city-summary">${titleMarkup}
     <p class="city-meta">人口 <b>${city.population}</b> · HP ${city.hp}/${maxCityHp(city, CONTENT)} · 观测者 ${city.population - city.workedTileIds.length} · <span id="city-growth-turns" class="${net > 0 ? '' : 'stalled'}">${growthText}</span>${bondAlert}${faithSection.headerAlert}</p></div>
     <div class="yield-grid" aria-label="城市产出">${yieldCell('food')}${yieldCell('production')}${yieldCell('gold')}${yieldCell('research')}</div>
@@ -403,7 +370,6 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     <section class="city-details" ${citySection !== 'details' ? 'hidden' : ''}>
     <p id="resources"><span>金币 <strong>${player.gold}</strong></span><span>精灵球 <strong>${player.ballInventory.pokeBall}</strong></span><span>超级球 <strong>${player.ballInventory.greatBall}</strong></span><span>储备科研 <strong>${player.research.reserve}</strong></span></p>
     <p id="city-growth"><strong>食物消耗 ${city.population * 2} → 盈余 ${net >= 0 ? '+' : ''}${net}</strong><br>库存 ${city.food}/${growthThreshold(city)} · ${growthText}</p>
-    ${governorMarkup}
     ${bondMarkup}
     ${faithSection.detailsNote}
     <div class="city-buildings"><p class="section-label">城市建筑 · 点击进入</p><div class="building-list"><button id="city-overview" aria-pressed="${selectedBuilding === null}">城市中心</button>${city.buildingIds.map(id => `<button class="building-entry" data-building="${id}" aria-pressed="${id === selectedBuilding}"><img class="building-art building-entry-art" src="${buildingArtPath(id)}" width="48" height="40" alt="" aria-hidden="true"><span>${CONTENT.buildings[id].name}</span></button>`).join('')}</div></div>
@@ -412,21 +378,6 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     ${recovering.length ? `<section id="recovering-units" aria-label="休养单位"><p class="section-label">休养单位 ${recovering.length}</p><ul>${recovering.map(unit => `<li>${CONTENT.units[unit.kind === 'pokemon' ? unit.speciesId : unit.role].name} · HP ${unit.hp} · 剩余 ${unit.roundsLeft} 轮</li>`).join('')}</ul></section>` : ''}
     </section></div></div>`;
   const rerender = () => renderEconomyPanel(view, selectedCity, issue, disabled, onDistrictPlacement);
-  root.querySelector('#rename-city-btn')?.addEventListener('click', () => {
-    renamingCityId = city.id;
-    rerender();
-    const input = root.querySelector<HTMLInputElement>('#rename-city-input');
-    input?.focus();
-    input?.select();
-  });
-  root.querySelector('#rename-city-cancel')?.addEventListener('click', () => { renamingCityId = null; rerender(); });
-  root.querySelector('#rename-city-form')?.addEventListener('submit', event => {
-    event.preventDefault();
-    const value = root.querySelector<HTMLInputElement>('#rename-city-input')?.value.trim() ?? '';
-    renamingCityId = null;
-    if (value && value !== cityName(view, city.id)) issue({ type: 'RenameCity', cityId: city.id, name: value });
-    else rerender();
-  });
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-production-kind]')) button.addEventListener('click', () => {
     productionKind = button.dataset.productionKind as ProductionItem['kind']; kindChosen = true; selectedBuilding = null; rerender();
   });
@@ -454,7 +405,6 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   if (gymSelect && essences) { const first = ESSENCE_IDS.find(id => essences.stock[id] >= ESSENCE_RULES.gymEssenceCost); if (first) gymSelect.value = first; }
   const weatherSelect = root.querySelector<HTMLSelectElement>('#weather-kind');
   if (weatherSelect && essences) { const first = WEATHER_IDS.find(id => essences.stock[WEATHERS[id].essence] >= ERA_ABILITY_RULES.weatherCost); if (first) weatherSelect.value = first; }
-  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-governor-action]')) button.addEventListener('click', () => issue(JSON.parse(button.dataset.governorAction!) as Command['action']));
   root.querySelector<HTMLButtonElement>('#purify-city')?.addEventListener('click', () => issue({ type: 'PurifyCity', cityId: city.id }));
   root.querySelector('#summon-weather')?.addEventListener('click', () => { if (weatherSelect) issue({ type: 'SummonWeather', cityId: city.id, weather: weatherSelect.value as WeatherId }); });
   root.querySelector('#build-gym')?.addEventListener('click', () => { if (gymSelect) issue({ type: 'BuildGym', cityId: city.id, essence: gymSelect.value as EssenceId }); });
@@ -477,7 +427,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-production-option]')) button.addEventListener('click', () => {
     const item = options.find(option => `${option.kind}:${option.defId}` === button.dataset.productionOption);
     if (item) issue({ type: 'SetProductionQueue', cityId: city.id,
-      orders: [...city.queue.map(order => ({ orderId: order.id, item: order.item })), { item: withEscort(item, root, view) }] });
+      orders: [...city.queue.map(order => ({ orderId: order.id, item: order.item })), { item: withEscort(item, root) }] });
   });
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-quick-fill]')) button.addEventListener('click', () => {
     const item = quickFill.find(entry => `${entry.item.kind}:${entry.item.defId}` === button.dataset.quickFill)?.item;

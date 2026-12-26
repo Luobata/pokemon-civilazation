@@ -1,5 +1,5 @@
 // Second playtest (docs/design/playtest-2026-11b/report.md) batches A and B, with real input (clicks, hotkeys, Shift+click end turn) on
-// saves of real v26 AI games (tests/browser/fixtures/playtest-2b.ts, depth-v26.ts) and a new v26 game. Presentation only.
+// saves of real AI games (tests/browser/fixtures/playtest-2b.ts, depth-v26.ts) and a new v26 game. Presentation only.
 import { mkdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -8,7 +8,7 @@ import { hexDistance, indexToHex } from '../../src/core/hex.ts';
 import type { Hex } from '../../src/core/hex.ts';
 import { contentForView } from '../../src/content/units.ts';
 import { planGoTo } from '../../src/browser/waypoints.ts';
-import { openScreen } from './ui.ts';
+import { openScreen, handleTurnDialogs } from './ui.ts';
 import { attackFixture, embarkedFixture, oneGymFixture, outOfRangeFixture, seasonNoHallFixture } from './fixtures/playtest-2b.ts';
 import { duelFixture } from './fixtures/depth-v26.ts';
 
@@ -16,7 +16,7 @@ const SHOTS = 'test-results/screenshots/fixes-2';
 mkdirSync(SHOTS, { recursive: true });
 const view = (page: Page): Promise<PlayerView> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).session.getView(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=26');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'fixes-2.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 120_000 });
   await page.locator('#animate').uncheck();
@@ -152,6 +152,7 @@ test('A N9 / N10: an attack refused out of range says why; a battle notice names
 test('A N8: on water the capture button is unavailable in advance and Q says why', async ({ page }) => {
   test.setTimeout(300_000);
   const errors = errorsOf(page);
+  await handleTurnDialogs(page);
   const fixture = embarkedFixture();
   await importSave(page, fixture.save);
   await selectUnit(page, fixture.id);
@@ -184,7 +185,7 @@ test('A N7: an open contest season with no eligible entrant says why it cannot b
 test('A N5: the go-to arrival estimate is the same in the notice, the unit bar and the unit line (new v26 game)', async ({ page }) => {
   test.setTimeout(300_000);
   const errors = errorsOf(page);
-  await page.goto('/?seed=12345&size=24x16&gameplay=26');
+  await page.goto('/?seed=12345&size=24x16');
   await page.locator('#animate').uncheck();
   await expect(page.locator('#end-turn')).toBeEnabled();
   const start = await view(page), settler = start.units.find(unit => unit.ownerId === 0 && unit.kind === 'logistics')!;

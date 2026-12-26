@@ -21,19 +21,15 @@ const pokemon = (speciesId: SpeciesId) => ({ kind: 'pokemon' as const, speciesId
 
 function setup(mode?: EraProgression, leaderId: LeaderId = 'jenny'): GameSetup {
   return { seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true,
-    ...(mode ? { eraProgression: mode, gameplayVersion: 27 as const } : {}), players: [
+    ...(mode ? { eraProgression: mode, gameplayVersion: 30 as const } : {}), players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
     ] };
 }
 
-test('legacy games keep the original siege-only multiplier', () => {
-  expect(cityAssaultMultiplier(undefined, undefined, undefined, pokemon('machop'), GAME_CONTENT, 1, false)).toBe(null);
-});
-
 test('era roles split city assault: ranged walls, melee breach, siege engines', () => {
   const player = { leaderId: 'oak' as const, research: { unlockedIds: [] as TechId[] } };
-  const m = (id: SpeciesId, distance: number, siegeTech = false) => cityAssaultMultiplier(player, 'simple-v1', 27, pokemon(id), GAME_CONTENT, distance, siegeTech)!;
+  const m = (id: SpeciesId, distance: number, siegeTech = false) => cityAssaultMultiplier(player, 'simple-v1', pokemon(id), GAME_CONTENT, distance, siegeTech)!;
   expect(m('bulbasaur', 2)).toBe(ROLE_CITY_ASSAULT.ranged.distant);
   expect(m('machop', 1)).toBeGreaterThan(m('bulbasaur', 1));
   expect(m('machop', 2)).toBe(1000);
@@ -45,12 +41,12 @@ test('era roles split city assault: ranged walls, melee breach, siege engines', 
 test('leader windows shift which roles break cities', () => {
   const jenny = (count: number) => ({ leaderId: 'jenny' as const, research: { unlockedIds: techs(count) } });
   // Early Jenny (0..6 techs): no city bonus. Middle (7..15): siege +20%. Late (16+): melee and siege +20%.
-  expect(cityAssaultMultiplier(jenny(0), 'simple-v1', 27, pokemon('geodude'), GAME_CONTENT, 2, false)).toBe(1300);
-  expect(cityAssaultMultiplier(jenny(7), 'simple-v1', 27, pokemon('geodude'), GAME_CONTENT, 2, false)).toBe(1560);
-  expect(cityAssaultMultiplier(jenny(7), 'simple-v1', 27, pokemon('machop'), GAME_CONTENT, 1, false)).toBe(1250);
-  expect(cityAssaultMultiplier(jenny(16), 'simple-v1', 27, pokemon('machop'), GAME_CONTENT, 1, false)).toBe(1500);
+  expect(cityAssaultMultiplier(jenny(0), 'simple-v1', pokemon('geodude'), GAME_CONTENT, 2, false)).toBe(1300);
+  expect(cityAssaultMultiplier(jenny(7), 'simple-v1', pokemon('geodude'), GAME_CONTENT, 2, false)).toBe(1560);
+  expect(cityAssaultMultiplier(jenny(7), 'simple-v1', pokemon('machop'), GAME_CONTENT, 1, false)).toBe(1250);
+  expect(cityAssaultMultiplier(jenny(16), 'simple-v1', pokemon('machop'), GAME_CONTENT, 1, false)).toBe(1500);
   const lance = { leaderId: 'lance' as const, research: { unlockedIds: techs(16) } };
-  expect(cityAssaultMultiplier(lance, 'simple-v1', 27, pokemon('ponyta'), GAME_CONTENT, 1, false)).toBe(1380);
+  expect(cityAssaultMultiplier(lance, 'simple-v1', pokemon('ponyta'), GAME_CONTENT, 1, false)).toBe(1380);
 });
 
 function warFixture(mode: EraProgression | undefined, attackerSpecies: SpeciesId): { state: GameState; attackerId: number; cityId: number } {
@@ -67,8 +63,8 @@ function warFixture(mode: EraProgression | undefined, attackerSpecies: SpeciesId
   return { state, attackerId: unit.id, cityId };
 }
 
-test('preview equals authoritative city damage in era and legacy modes', () => {
-  for (const mode of [undefined, 'simple-v1'] as const) for (const species of ['machop', 'bulbasaur', 'geodude'] as SpeciesId[]) {
+test('preview equals authoritative city damage in both era modes', () => {
+  for (const mode of ['full-v1', 'simple-v1'] as const) for (const species of ['machop', 'bulbasaur', 'geodude'] as SpeciesId[]) {
     const { state, attackerId, cityId } = warFixture(mode, species);
     const preview = previewAttack(observe(state, 0), attackerId, { kind: 'city', id: cityId });
     expect(preview.ok).toBe(true);
@@ -79,7 +75,7 @@ test('preview equals authoritative city damage in era and legacy modes', () => {
   }
 });
 
-test('late-era Jenny melee breaches cities harder than a legacy-rule ranged attacker', () => {
+test('late-era Jenny melee breaches cities harder than a ranged attacker', () => {
   const melee = warFixture('simple-v1', 'machop'), ranged = warFixture('simple-v1', 'bulbasaur');
   const meleePreview = previewAttack(observe(melee.state, 0), melee.attackerId, { kind: 'city', id: melee.cityId });
   const rangedPreview = previewAttack(observe(ranged.state, 0), ranged.attackerId, { kind: 'city', id: ranged.cityId });
@@ -87,33 +83,19 @@ test('late-era Jenny melee breaches cities harder than a legacy-rule ranged atta
   if (meleePreview.ok && rangedPreview.ok) expect(meleePreview.damage.max).toBeGreaterThan(rangedPreview.damage.max * 1.5);
 });
 
-test('AI planning follows the leader window in era mode and zeroes out without a gameplay pack', () => {
+test('AI planning follows the leader window in era mode', () => {
   const era = observe(createGame(setup('simple-v1', 'jenny')), 0);
-  const stripped = { ...era, gameplayVersion: undefined };
   expect(leaderResearchBonus(era, 'siegeCraft')).toBeGreaterThan(0);
   expect(leaderResearchBonus(era, 'riding')).toBe(0);
-  expect(leaderResearchBonus(stripped, 'siegeCraft')).toBe(0);
   expect(roleTrainingBonus(era, 'machop', GAME_CONTENT, true)).toBeGreaterThan(roleTrainingBonus(era, 'bulbasaur', GAME_CONTENT, true));
-  expect(roleTrainingBonus(stripped, 'machop', GAME_CONTENT, true)).toBe(0);
 });
 
 test('era garrison recruits unlock with technology and are validated by authority', () => {
   const player = { registeredSpeciesIds: ['bulbasaur'] as SpeciesId[], research: { unlockedIds: ['stoneCraft', 'riding'] as TechId[] } };
-  expect(trainableSpeciesIds(player, undefined)).toEqual(['bulbasaur']);
-  expect(trainableSpeciesIds(player, 27)).toEqual(['bulbasaur', 'geodude', 'ponyta']);
+  expect(trainableSpeciesIds(player)).toEqual(['bulbasaur', 'geodude', 'ponyta']);
   const state = createGame(setup('simple-v1', 'jenny'));
   const cityId = state.players[0].headquartersCityId;
   expect(step(state, { actorId: 0, expectedSeq: 0, action: { type: 'SetProductionQueue', cityId, orders: [{ item: { kind: 'pokemon', defId: 'geodude' } }] } }).ok).toBe(false);
   state.players[0].research.unlockedIds = ['stoneCraft'];
   expect(step(state, { actorId: 0, expectedSeq: 0, action: { type: 'SetProductionQueue', cityId, orders: [{ item: { kind: 'pokemon', defId: 'geodude' } }] } }).ok).toBe(true);
-});
-
-test('era games without a gameplay pack keep the c8a830c assault and recruit rules', () => {
-  const player = { leaderId: 'jenny' as const, research: { unlockedIds: techs(16) } };
-  expect(cityAssaultMultiplier(player, 'simple-v1', undefined, pokemon('machop'), GAME_CONTENT, 1, false)).toBe(null);
-  const state = createGame({ ...setup('simple-v1', 'jenny'), gameplayVersion: undefined });
-  delete state.setup.gameplayVersion;
-  state.players[0].research.unlockedIds = ['stoneCraft'];
-  const cityId = state.players[0].headquartersCityId;
-  expect(step(state, { actorId: 0, expectedSeq: 0, action: { type: 'SetProductionQueue', cityId, orders: [{ item: { kind: 'pokemon', defId: 'geodude' } }] } }).ok).toBe(false);
 });

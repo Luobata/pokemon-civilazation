@@ -11,11 +11,10 @@ import { resolveAttack } from '../../src/core/combat.ts';
 import { hexToIndex } from '../../src/core/hex.ts';
 import type { Hex } from '../../src/core/hex.ts';
 import type { GameSetup, GameState } from '../../src/core/model.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 
-function arena(gameplayVersion?: GameplayVersion): GameState {
+function arena(): GameState {
   const setup: GameSetup = { seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-    ...(gameplayVersion ? { gameplayVersion } : {}), players: [
+    gameplayVersion: 30, players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
     ] };
@@ -36,7 +35,7 @@ function place(state: GameState, id: number, ownerId: number, speciesId: Species
 const reach = (state: GameState, id: number) => Object.keys(reachablePaths(observe(state, 0), id)).map(Number);
 
 test('melee units exert a zone of control that stops enemy movement', () => {
-  const state = arena(27);
+  const state = arena();
   place(state, 10, 0, 'ponyta', { q: 6, r: 6 });
   place(state, 20, 1, 'machop', { q: 8, r: 6 });
   const tiles = reach(state, 10);
@@ -49,22 +48,22 @@ test('melee units exert a zone of control that stops enemy movement', () => {
 });
 
 test('scouts, flyers and ghosts slip through; ranged units exert no zone', () => {
-  const state = arena(27);
+  const state = arena();
   place(state, 20, 1, 'machop', { q: 8, r: 6 });
   place(state, 11, 0, 'pidgey', { q: 6, r: 6 });
   expect(reach(state, 11)).toContain(hexToIndex({ q: 9, r: 6 }, state.map)!);
-  const ranged = arena(27);
+  const ranged = arena();
   place(ranged, 20, 1, 'bulbasaur', { q: 8, r: 6 });
   place(ranged, 10, 0, 'ponyta', { q: 6, r: 6 });
   expect(reach(ranged, 10)).toContain(hexToIndex({ q: 10, r: 6 }, ranged.map)!);
-  const peace = arena(27); peace.diplomacy[0].status = 'peace';
+  const peace = arena(); peace.diplomacy[0].status = 'peace';
   place(peace, 20, 1, 'machop', { q: 8, r: 6 });
   place(peace, 10, 0, 'ponyta', { q: 6, r: 6 });
   expect(reach(peace, 10)).toContain(hexToIndex({ q: 10, r: 6 }, peace.map)!);
 });
 
 test('flanking adds 10% per adjacent ally, matching preview and authority', () => {
-  const state = arena(27);
+  const state = arena();
   place(state, 20, 1, 'snorlax', { q: 8, r: 6 });
   place(state, 10, 0, 'machop', { q: 7, r: 6 });
   const alone = previewAttack(observe(state, 0), 10, { kind: 'unit', id: 20 });
