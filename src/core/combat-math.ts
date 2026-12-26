@@ -16,9 +16,9 @@ export function dualEffectiveness(attackType: TypeId, defenseTypes: readonly Typ
   }
   return Math.floor(product);
 }
-/** Attacking types of a species: primary only before v30; both types (when distinct) in v30 (§2.4 C3). */
-export function speciesAttackTypes(species: { typeId: TypeId; secondaryTypeId?: TypeId }, dualAttack: boolean): TypeId[] {
-  return dualAttack && species.secondaryTypeId && species.secondaryTypeId !== species.typeId
+/** Attacking types of a species: both types (when distinct) in v30 (§2.4 C3). */
+export function speciesAttackTypes(species: { typeId: TypeId; secondaryTypeId?: TypeId }): TypeId[] {
+  return species.secondaryTypeId && species.secondaryTypeId !== species.typeId
     ? [species.typeId, species.secondaryTypeId]
     : [species.typeId];
 }

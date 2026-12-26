@@ -14,7 +14,7 @@ import { artImage, escapeAttr, statChip, typeBadge, uiIcon } from './ui-icons.ts
 export const trainerArtPath = (trainer: Pick<LeagueTrainer, 'id'>): string => `/trainers/${trainer.id}.svg`;
 const history = (view: PlayerView): readonly ChampionshipSeason[] => view.expansion?.civilization?.championship.history ?? [];
 
-/** The game's league roster as the viewer knows it (empty before v27). */
+/** The game's league roster as the viewer knows it. */
 export function viewLeagueRoster(view: PlayerView): LeagueTrainer[] {
   return leagueRoster(view.seed, contentForView(view));
 }

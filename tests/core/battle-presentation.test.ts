@@ -27,7 +27,7 @@ import { observe, refreshKnowledge } from '../../src/core/vision.ts';
 
 type BattlePayload = Extract<VisibleEvent['payload'], { type: 'BattleResolved' }>;
 
-function flatGrassGame(gameplayVersion: 27 | 28 | 29 | 30, eraProgression: 'simple-v1' | 'full-v1' = 'simple-v1') {
+function flatGrassGame(eraProgression: 'simple-v1' | 'full-v1' = 'simple-v1') {
   const setup: GameSetup = {
     seed: 31,
     width: 16,
@@ -35,7 +35,7 @@ function flatGrassGame(gameplayVersion: 27 | 28 | 29 | 30, eraProgression: 'simp
     roundLimit: 100,
     expansionVersion: 1,
     eraProgression,
-    gameplayVersion,
+    gameplayVersion: 30 as const,
     players: [
       { id: 0, controller: 'human', starterId: 'charmander' },
       { id: 1, controller: 'ai' },
@@ -69,7 +69,7 @@ function putPokemon(
 }
 
 function runDuel(opts: {
-  gameplayVersion: 27 | 28 | 29 | 30;
+  gameplayVersion: 30;
   attackerSpecies: SpeciesId;
   defenderSpecies: SpeciesId;
   distance?: 1 | 2;
@@ -83,7 +83,7 @@ function runDuel(opts: {
   memoryMode?: 'prebattle' | 'empty';
   knownMode?: 'both' | 'attacker-only' | 'defender-only' | 'empty';
 }) {
-  const { state, content } = flatGrassGame(opts.gameplayVersion, opts.eraProgression ?? 'simple-v1');
+  const { state, content } = flatGrassGame(opts.eraProgression ?? 'simple-v1');
   if (opts.attackerResearched) state.players[0]!.research.unlockedIds.push('typeResearch');
   if (opts.defenderResearched) state.players[1]!.research.unlockedIds.push('typeResearch');
   const dist = opts.distance ?? 1;
@@ -125,13 +125,12 @@ function runDuel(opts: {
   refreshKnowledge(state, content);
   const viewAfter = observe(state, 0, content);
 
-  const v30 = opts.gameplayVersion >= 30;
   const aSpec = content.species[opts.attackerSpecies];
   const dSpec = content.species[opts.defenderSpecies];
   const aDefTypes = opts.attackerTera ? [opts.attackerTera] : [aSpec.typeId, ...(aSpec.secondaryTypeId ? [aSpec.secondaryTypeId] : [])];
   const dDefTypes = opts.defenderTera ? [opts.defenderTera] : [dSpec.typeId, ...(dSpec.secondaryTypeId ? [dSpec.secondaryTypeId] : [])];
-  const authMain = bestAttackType(speciesAttackTypes(aSpec, v30), dDefTypes, Boolean(opts.attackerResearched));
-  const authCounter = bestAttackType(speciesAttackTypes(dSpec, v30), aDefTypes, Boolean(opts.defenderResearched));
+  const authMain = bestAttackType(speciesAttackTypes(aSpec), dDefTypes, Boolean(opts.attackerResearched));
+  const authCounter = bestAttackType(speciesAttackTypes(dSpec), aDefTypes, Boolean(opts.defenderResearched));
 
   const look = battleLook(battle, viewAfter, known, new Map(), memory);
   const track = battleTrack({
@@ -178,13 +177,7 @@ function runDuel(opts: {
 }
 
 describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer only)', () => {
-  test('secondary type dominant (melee non-KO & researched): v30 main + counter follow authoritative type, v29 unchanged', () => {
-    const v29 = runDuel({ gameplayVersion: 29, attackerSpecies: 'piloswine', defenderSpecies: 'magneton', defenderHp: 100 });
-    expect(v29.look.attackType).toBe('ice');
-    expect(v29.look.effectiveness).toBe(50);
-    expect(v29.look.counterType).toBeNull(); // magneton's electric counter is immune (0 damage) in v29
-    expect(attackSound(v29.look.attackType)).toBe('attack:water');
-    expect(matchupHint(v29.look.effectiveness)).toEqual({ text: '效果不佳', tone: 'weak' });
+  test('secondary type dominant (melee non-KO & researched): v30 main + counter follow authoritative type', () => {
 
     const v30 = runDuel({ gameplayVersion: 30, attackerSpecies: 'piloswine', defenderSpecies: 'magneton', defenderHp: 100 });
     expect(v30.authMain).toEqual({ attackType: 'ground', effectiveness: 400 });
@@ -211,13 +204,8 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
     expect(v30Res.look.counterType).toBe('steel');
   });
 
-  test('ranged attack and ranged counterattack follow second type for both projectiles and impacts in v30, v29 unchanged', () => {
+  test('ranged attack and ranged counterattack follow second type for both projectiles and impacts in v30', () => {
     // Magneton (electric/steel, r=2) -> Piloswine (ice/ground, r=1) at dist 2
-    const v29 = runDuel({ gameplayVersion: 29, attackerSpecies: 'magneton', defenderSpecies: 'piloswine', distance: 2, defenderHp: 100 });
-    expect(v29.look.ranged).toBe(true);
-    expect(v29.look.attackType).toBe('electric');
-    expect(v29.look.effectiveness).toBe(0);
-    expect(v29.projFrame.effects.find(e => e.kind === 'projectile')).toMatchObject({ color: TYPE_COLORS.electric });
 
     const v30 = runDuel({ gameplayVersion: 30, attackerSpecies: 'magneton', defenderSpecies: 'piloswine', distance: 2, defenderHp: 100 });
     expect(v30.look.ranged).toBe(true);
@@ -227,12 +215,8 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
     expect(v30.projFrame.effects.find(e => e.kind === 'projectile')).toMatchObject({ color: TYPE_COLORS.steel });
     expect(v30.impactFrame.effects.find(e => e.kind === 'impact')).toMatchObject({ color: TYPE_COLORS.steel, typeId: 'steel', ranged: true });
 
-    // Ranged vs ranged counterattack (immune in v29 -> secondary steel counter in v30):
+    // Ranged vs ranged counterattack (secondary steel counter in v30):
     // Graveler (rock/ground, r=2) <-> Magneton (electric/steel, r=2) at dist 2
-    const v29RangedCtr = runDuel({ gameplayVersion: 29, attackerSpecies: 'graveler', defenderSpecies: 'magneton', distance: 2, defenderHp: 100 });
-    expect(v29RangedCtr.look.attackType).toBe('rock');
-    expect(v29RangedCtr.battle.counterDamage).toBe(0); // electric is immune to graveler's ground type in v29
-    expect(v29RangedCtr.look.counterType).toBeNull();
 
     const v30RangedCtr = runDuel({ gameplayVersion: 30, attackerSpecies: 'graveler', defenderSpecies: 'magneton', distance: 2, defenderHp: 100 });
     expect(v30RangedCtr.look.ranged).toBe(true);
@@ -247,14 +231,8 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
       typeId: 'steel',
     });
 
-    // Ranged vs ranged counterattack where v29 deals primary counter damage and v30 switches both sides to secondary:
+    // Ranged vs ranged counterattack where v30 switches both sides to secondary:
     // Bulbasaur (grass/poison, r=2) <-> Bulbasaur (grass/poison, r=2) at dist 2
-    const v29Bulba = runDuel({ gameplayVersion: 29, attackerSpecies: 'bulbasaur', defenderSpecies: 'bulbasaur', distance: 2, defenderHp: 100 });
-    expect(v29Bulba.battle.counterDamage).toBeGreaterThan(0);
-    expect(v29Bulba.look.attackType).toBe('grass');
-    expect(v29Bulba.look.counterType).toBe('grass');
-    expect(v29Bulba.look.effectiveness).toBe(25);
-    expect(attackSound(v29Bulba.look.attackType)).toBe('attack:grass');
 
     const v30Bulba = runDuel({ gameplayVersion: 30, attackerSpecies: 'bulbasaur', defenderSpecies: 'bulbasaur', distance: 2, defenderHp: 100 });
     expect(v30Bulba.battle.counterDamage).toBeGreaterThan(0);
@@ -273,9 +251,7 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
 
   test('primary type dominant, neutral tie, super-effective tie, and typeResearch 100-vs-110 match authoritative selection', () => {
     // Primary dominant: Piloswine (ice/ground) -> Dragonite (dragon/flying)
-    const prim29 = runDuel({ gameplayVersion: 29, attackerSpecies: 'piloswine', defenderSpecies: 'dragonite', defenderHp: 100 });
     const prim30 = runDuel({ gameplayVersion: 30, attackerSpecies: 'piloswine', defenderSpecies: 'dragonite', defenderHp: 100 });
-    expect(prim29.look.attackType).toBe('ice');
     expect(prim30.look.attackType).toBe('ice');
     expect(prim30.look.effectiveness).toBe(400);
     expect(attackSound(prim30.look.attackType)).toBe('attack:water');
@@ -286,11 +262,8 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
     expect(tieNeutral.look.effectiveness).toBe(100);
 
     // Super-effective tie (200 === 200): Charizard (fire/flying) -> Bulbasaur (grass/poison)
-    // Main attack tie keeps fire; Bulbasaur counter switches to poison in v30 (grass in v29)
-    const tieSuper29 = runDuel({ gameplayVersion: 29, attackerSpecies: 'charizard', defenderSpecies: 'bulbasaur', defenderHp: 100 });
+    // Main attack tie keeps fire; Bulbasaur counter switches to poison in v30
     const tieSuper30 = runDuel({ gameplayVersion: 30, attackerSpecies: 'charizard', defenderSpecies: 'bulbasaur', defenderHp: 100 });
-    expect(tieSuper29.look.attackType).toBe('fire');
-    expect(tieSuper29.look.counterType).toBe('grass');
     expect(tieSuper30.look.attackType).toBe('fire');
     expect(tieSuper30.look.counterType).toBe('poison');
     expect(tieSuper30.look.effectiveness).toBe(200);
@@ -309,10 +282,6 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
 
   test('immunity bypass, single-type immunity, and secondary-immune fallback behave accurately', () => {
     // Primary immune -> secondary hits on both sides: Fearow (normal/flying) <-> Gastly (ghost/poison)
-    const v29 = runDuel({ gameplayVersion: 29, attackerSpecies: 'fearow', defenderSpecies: 'gastly', defenderHp: 100 });
-    expect(v29.look.attackType).toBe('normal');
-    expect(v29.look.effectiveness).toBe(0);
-    expect(attackSound(v29.look.attackType)).toBe('attack:impact');
 
     const v30 = runDuel({ gameplayVersion: 30, attackerSpecies: 'fearow', defenderSpecies: 'gastly', defenderHp: 100 });
     expect(v30.look.attackType).toBe('flying');
@@ -599,10 +568,6 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
     expect(c30Played[3]!.at).toBe(150 + COUNTER_LAUNCH_OFFSET_MS);
     expect(c30Played[4]!.at).toBe(330);
 
-    // 2. v29 Charmander vs Bulbasaur (legacy invariant): NO counter launch audio
-    const c29 = runDuel({ gameplayVersion: 29, attackerSpecies: 'charmander', defenderSpecies: 'bulbasaur', defenderHp: 100 });
-    const c29Played = driveBattle({ battle: c29.battle, viewBefore: c29.viewBefore, viewAfter: c29.viewAfter, content: c29.content });
-    expect(c29Played.map(e => e.id)).toEqual(['attack:fire', 'superEffective', 'hit', 'hit']);
 
     // 3. v30 Reduced motion: still plays counterattack audio once at exact cue time
     const c30Reduced = driveBattle({ battle: c30.battle, viewBefore: c30.viewBefore, viewAfter: c30.viewAfter, content: c30.content, reducedMotion: true });
@@ -637,7 +602,7 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
     expect(fogPlayed.map(e => e.id)).toEqual(['attack', 'hit', 'hit']);
 
     // 8. v30 City siege (even with counterDamage > 0): target is city -> look.counterType is null -> ZERO counter launch sound
-    const { state: cityState, content: cityContent } = flatGrassGame(30);
+    const { state: cityState, content: cityContent } = flatGrassGame();
     const city = createCity(851, 1, { q: 7, r: 6 }, false, cityContent);
     city.hp = 80;
     cityState.cities[city.id] = city;
@@ -673,16 +638,13 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
 
   test('single-type control, city siege control, and replay invariance', () => {
     // Single-type attacker vs dual-type defender: Charmander stays fire; Bulbasaur counter switches to poison in v30
-    const s29 = runDuel({ gameplayVersion: 29, attackerSpecies: 'charmander', defenderSpecies: 'bulbasaur', defenderHp: 100 });
     const s30 = runDuel({ gameplayVersion: 30, attackerSpecies: 'charmander', defenderSpecies: 'bulbasaur', defenderHp: 100 });
-    expect(s29.look.attackType).toBe('fire');
-    expect(s29.look.counterType).toBe('grass');
     expect(s30.look.attackType).toBe('fire');
     expect(s30.look.counterType).toBe('poison');
 
-    // City siege control: v29 and v30 both stay primary type, null counterType, null effectiveness
-    for (const gv of [29, 30] as const) {
-      const { state, content } = flatGrassGame(gv);
+    // City siege control: stays primary type, null counterType, null effectiveness
+    {
+      const { state, content } = flatGrassGame();
       const city = createCity(850, 1, { q: 7, r: 6 }, false, content);
       city.hp = 50;
       state.cities[city.id] = city;
@@ -722,8 +684,8 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
   });
 
   // Rock alone prefers Squirtle. With Ground available, Magnemite takes quadruple damage.
-  test.each([[29, 802], [30, 801]] as const)('v%i rival selects the target for its available types', (version, targetId) => {
-    const { state: rivalState, content: rivalContent } = flatGrassGame(version);
+  test.each([[30, 801]] as const)('v%i rival selects the target for its available types', (version, targetId) => {
+    const { state: rivalState, content: rivalContent } = flatGrassGame();
     const rival = putPokemon(rivalState, 900, null, 'graveler', { q: 6, r: 6 }, rivalContent, 100);
     rival.wildHome = null;
     rivalState.expansion!.rivals!.unitTargets[rival.id] = 0;

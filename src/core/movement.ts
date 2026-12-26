@@ -1,8 +1,6 @@
-import { isV30 } from '../content/eras.ts';
-import type { GameplayVersionSource } from '../content/eras.ts';
 import { doctrineEffects } from './leader-doctrines.ts';
 import { promotionMovement } from './promotions.ts';
-import { inZoc, usesTactics, zocTiles } from './tactics.ts';
+import { inZoc, zocTiles } from './tactics.ts';
 import { isMapUnit } from './model.ts';
 import { GAME_CONTENT, unitDefinition, contentFor, contentForView } from '../content/units.ts';
 import type { Content, UnitIdentity } from '../content/units.ts';
@@ -10,9 +8,7 @@ import type { BiomeId } from '../content/rules.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from './hex.ts';
 import type { Hex } from './hex.ts';
 import type { MapUnit, PlayerView, GameState } from './model.ts';
-import { featureMoveExtra, isDeep, isLake, isLandmarkTile, isPeak, riverCrossingExtra } from './terrain.ts';
-import { moveTerrain, roadStepTier, terrainStepCost } from './roads.ts';
-import type { MoveTerrain } from './roads.ts';
+import { featureMoveExtra, isDeep, isLake, isLandmarkTile, isPeak } from './terrain.ts';
 import type { FeatureMap } from './terrain.ts';
 import { EMBARK_TECHS } from '../content/terrain.ts';
 import { dropUnstoppable, tileShareAllowed } from './stacking.ts';
@@ -64,27 +60,25 @@ export function canEnter(unit: UnitIdentity, biome: BiomeId, content: Content = 
 export const canEnterTile = (unit: UnitIdentity, map: FeatureMap, index: number, content: Content, access?: WaterAccess, harbor?: boolean) =>
   map.tiles[index] !== null && canEnter(unit, map.tiles[index]!, content, { map, index, ...(access ? { access } : {}), ...(harbor ? { harbor } : {}) });
 /** Gameplay v25 rule fixes (docs/design/balance/gate-v24-ai.md, "needs a rule change"). */
-export const usesDeploymentRulesV25 = (_source?: { setup?: { gameplayVersion?: number }; gameplayVersion?: number }) => { void _source; return true; };
 /** v30 (§2.8): open ocean tile (ocean biome that is not a lake). */
 export const isOpenWaterTile = (map: FeatureMap, index: number): boolean =>
   map.tiles[index] === 'ocean' && !isLake(map, index);
 /** Whether `identity` may deploy onto `index` beside a city (v30: naval Pokémon require non-lake ocean). */
-export function canDeployUnitOnTile(identity: UnitIdentity, map: FeatureMap, index: number, content: Content, v30 = false): boolean {
+export function canDeployUnitOnTile(identity: UnitIdentity, map: FeatureMap, index: number, content: Content): boolean {
   if (!canEnterTile(identity, map, index, content)) return false;
-  if (v30 && identity.kind === 'pokemon' && content.species[identity.speciesId].role === 'naval') {
+  if (identity.kind === 'pokemon' && content.species[identity.speciesId].role === 'naval') {
     return isOpenWaterTile(map, index);
   }
   return true;
 }
 /** v25 fix 1 / v30 (§2.8): whether a unit trained in a city at `position` could ever be placed (some neighbouring tile accepts it, occupancy aside). */
-export function deploymentTileExists(map: FeatureMap, position: Hex, identity: UnitIdentity, content: Content, source?: GameplayVersionSource): boolean {
-  const v30 = isV30(source);
-  return neighbors(position, map).some(hex => { const index = hexToIndex(hex, map); return index !== null && canDeployUnitOnTile(identity, map, index, content, v30); });
+export function deploymentTileExists(map: FeatureMap, position: Hex, identity: UnitIdentity, content: Content): boolean {
+  return neighbors(position, map).some(hex => { const index = hexToIndex(hex, map); return index !== null && canDeployUnitOnTile(identity, map, index, content); });
 }
 /** Player-facing reason a city at `position` cannot train/deploy `identity` (null when legal). */
-export function deploymentBlocker(map: FeatureMap, position: Hex, identity: UnitIdentity, content: Content, source?: GameplayVersionSource): string | null {
-  if (deploymentTileExists(map, position, identity, content, source)) return null;
-  if (isV30(source) && identity.kind === 'pokemon' && content.species[identity.speciesId].role === 'naval') {
+export function deploymentBlocker(map: FeatureMap, position: Hex, identity: UnitIdentity, content: Content): string | null {
+  if (deploymentTileExists(map, position, identity, content)) return null;
+  if (identity.kind === 'pokemon' && content.species[identity.speciesId].role === 'naval') {
     const hasLake = neighbors(position, map).some(hex => {
       const index = hexToIndex(hex, map);
       return index !== null && map.tiles[index] === 'ocean' && isLake(map, index);
@@ -140,29 +134,24 @@ export const stepCost = (unit: UnitIdentity, biome: BiomeId, content: Content) =
   unit.kind === 'pokemon' && content.species[unit.speciesId].typeId === 'ghost' ? 1 : content.moveCosts[biome];
 /**
  * Cost of one step from tile `from` into tile `to`: the biome cost plus the v24 hill and river-crossing costs (none before v24).
- * v28 (§1-B): with the mover's known `roads`, a road-to-road step costs half (src/core/roads.ts).
  */
-export function tileStepCost(unit: UnitIdentity, map: FeatureMap, from: number, to: number, content: Content, roads?: MoveTerrain): number {
-  const base = stepCost(unit, map.tiles[to]!, content) + featureMoveExtra(map, from, to, unit, content);
-  if (!roads || (roads.roads[to] | roads.storms[to]) === 0) return base;
-  const tier = roadStepTier(roads, from, to);
-  return terrainStepCost(base, roads, to, tier, tier ? riverCrossingExtra(map, from, to, unit, content) : 0);
+export function tileStepCost(unit: UnitIdentity, map: FeatureMap, from: number, to: number, content: Content): number {
+  return stepCost(unit, map.tiles[to]!, content) + featureMoveExtra(map, from, to, unit, content);
 }
 /**
  * Movement points a path spends (its first entry is the start tile), starting from `spent` already used this round. An embarking or
  * landing step (v24) spends everything up to `budget`.
  */
 export function pathCost(unit: UnitIdentity, map: FeatureMap, path: readonly Hex[], content: Content,
-  embark?: { budget: number; spent: number; harbors: ReadonlySet<number> }, roads?: MoveTerrain): number {
+  embark?: { budget: number; spent: number; harbors: ReadonlySet<number> }): number {
   let total = embark?.spent ?? 0;
   for (let k = 1; k < path.length; k++) {
     const from = hexToIndex(path[k - 1], map)!, to = hexToIndex(path[k], map)!;
-    total = embark && embarkStep(unit, map, from, to, content, embark.harbors) ? Math.max(total, embark.budget) : total + tileStepCost(unit, map, from, to, content, roads);
+    total = embark && embarkStep(unit, map, from, to, content, embark.harbors) ? Math.max(total, embark.budget) : total + tileStepCost(unit, map, from, to, content);
   }
   return total - (embark?.spent ?? 0);
 }
 /** Gameplay v16: movement points let a unit move, then still act. */
-export const usesMovementPoints = (_source?: { gameplayVersion?: number; setup?: { gameplayVersion?: number } }) => { void _source; return true; };
 
 // Dijkstra over the player's known terrain only. Hidden occupants never affect
 // this query; remembered unit markers are not current occupancy information.
@@ -182,10 +171,9 @@ export function reachablePaths(view: PlayerView, unitId: number,
   const pending = new Set([origin]);
   const budget = movementBudget(view, unit, content) - (unit.movesSpent ?? 0), fresh = Boolean(view.map.features) && !(unit.movesSpent ?? 0);
   // Gameplay v2: entering a visible hostile zone of control ends movement there.
-  const zoc = usesTactics(view) ? zocTiles(unit, view.units, view.diplomacy, content) : [];
+  const zoc = zocTiles(unit, view.units, view.diplomacy, content);
   // v24 A2: land units board water with the civilization's access; boarding or landing ends the move.
   const access = waterAccess(view.economy.player, content), harbors = harborTiles(view.map, view.cities, view.playerId, content);
-  const roads = moveTerrain(view);
   while (pending.size) {
     const current = [...pending].sort((a, b) => costs.get(a)! - costs.get(b)! || a - b)[0];
     pending.delete(current);
@@ -200,7 +188,7 @@ export function reachablePaths(view: PlayerView, unitId: number,
       if (boarding && costs.get(current)! >= budget) continue;
       // v24 (features only): a unit that has not moved this round may always enter one adjacent tile, however costly (hill + forest or a
       // river crossing costs 3, more than a 2-move unit's whole budget), ending its move there — the Civilization rule.
-      const step = tileStepCost(unit, view.map, current, index, content, roads);
+      const step = tileStepCost(unit, view.map, current, index, content);
       const cost = boarding ? budget : current === origin && fresh && step > budget ? budget : costs.get(current)! + step;
       if (cost > budget || cost >= (costs.get(index) ?? Infinity)) continue;
       costs.set(index, cost);

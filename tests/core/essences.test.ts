@@ -15,12 +15,11 @@ import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import { homeDefenseMultiplier, resolveEssenceRound } from '../../src/core/essences.ts';
 import { parseAuditAction } from '../../src/audit/commands.ts';
 import type { GameSetup, GameState } from '../../src/core/model.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import type { TypeId } from '../../src/content/species.ts';
 
-function setup(gameplayVersion?: GameplayVersion, leaderId: LeaderId = 'oak'): GameSetup {
+function setup(leaderId: LeaderId = 'oak'): GameSetup {
   return { seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-    ...(gameplayVersion ? { gameplayVersion } : {}), players: [
+    gameplayVersion: 30, players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
     ] };
@@ -34,7 +33,7 @@ test('every type and every biome maps to exactly one essence', () => {
 });
 
 test('essences initialize on games and accrue from worked terrain each round', () => {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   expect(state.expansion!.essences!.stock[0]).toEqual(Object.fromEntries(ESSENCE_IDS.map(id => [id, 0])));
   const view = observe(state, 0).expansion!.essences!;
   const city = state.cities[state.players[0].headquartersCityId];
@@ -46,7 +45,7 @@ test('essences initialize on games and accrue from worked terrain each round', (
 });
 
 test('gyms require typeResearch, cost essence and gold, one per city, and boost matching training', () => {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   const cityId = state.players[0].headquartersCityId;
   expect(parseAuditAction({ type: 'BuildGym', cityId, essence: 'sylvan' })).toEqual({ type: 'BuildGym', cityId, essence: 'sylvan' });
   expect(act(state, { type: 'BuildGym', cityId, essence: 'sylvan' }).ok).toBe(false);
@@ -75,7 +74,7 @@ test('home terrain defense matches preview and authority', () => {
   expect(homeDefenseMultiplier(true, { kind: 'pokemon', speciesId: 'geodude' }, 'mountain', GAME_CONTENT)).toBe(900);
   expect(homeDefenseMultiplier(true, { kind: 'pokemon', speciesId: 'geodude' }, 'ocean', GAME_CONTENT)).toBe(1000);
   expect(homeDefenseMultiplier(false, { kind: 'pokemon', speciesId: 'geodude' }, 'mountain', GAME_CONTENT)).toBe(1000);
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   state.map.tiles.fill('mountain'); state.units = {};
   state.diplomacy[0].status = 'war';
   const attacker = createMapUnit({ kind: 'pokemon', speciesId: 'machop' }, 9000, 0, { q: 8, r: 6 }, GAME_CONTENT, 0, 1);
@@ -95,17 +94,17 @@ test('home terrain defense matches preview and authority', () => {
 });
 
 test('new leaders apply their passives', () => {
-  const brock = createGame(setup(27, 'brock'));
+  const brock = createGame(setup('brock'));
   const settler = { kind: 'logistics' as const, defId: 'settler' as const };
   expect(productionCost(settler, GAME_CONTENT, 0, 25)).toBe(18);
   expect(productionCost(settler, GAME_CONTENT, 0, 15)).toBe(21);
-  const jasmine = createGame(setup(27, 'jasmine'));
-  const oak = createGame(setup(27, 'oak'));
+  const jasmine = createGame(setup('jasmine'));
+  const oak = createGame(setup('oak'));
   const city = (state: GameState) => state.cities[state.players[0].headquartersCityId];
   city(jasmine).population = 3; city(oak).population = 3;
   expect(cityYield(jasmine, city(jasmine)).gold).toBe(cityYield(oak, city(oak)).gold + 1);
   void brock;
-  const giovanni = createGame(setup(27, 'giovanni'));
+  const giovanni = createGame(setup('giovanni'));
   giovanni.map.tiles.fill('grassland'); giovanni.units = {};
   giovanni.expansion!.wildEncounters!.firstBall[0] = true;
   giovanni.players[0].research.unlockedIds = ['domestication']; giovanni.players[0].ballInventory.pokeBall = 1;
@@ -113,7 +112,7 @@ test('new leaders apply their passives', () => {
   const wild = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, 9001, null, { q: 9, r: 6 }, GAME_CONTENT, 0, 1);
   wild.hp = 50; Object.assign(giovanni.units, { 9000: own, 9001: wild }); refreshKnowledge(giovanni);
   const preview = previewCapture(observe(giovanni, 0), 9000, 9001, 'pokeBall');
-  const plain = createGame(setup(27, 'oak'));
+  const plain = createGame(setup('oak'));
   plain.map.tiles.fill('grassland'); plain.units = {};
   plain.expansion!.wildEncounters!.firstBall[0] = true;
   plain.players[0].research.unlockedIds = ['domestication']; plain.players[0].ballInventory.pokeBall = 1;
@@ -122,8 +121,8 @@ test('new leaders apply their passives', () => {
   expect(preview.ok && base.ok && preview.probability - base.probability).toBe(15);
 });
 
-test('v27 with the new leaders keeps exact save/load and replay', () => {
-  const session = new GameSession({ ...setup(27, 'misty'), multiplayer: undefined, players: [
+test('v30 with the new leaders keeps exact save/load and replay', () => {
+  const session = new GameSession({ ...setup('misty'), multiplayer: undefined, players: [
     { id: 0, controller: 'human', starterId: 'squirtle', leaderId: 'misty' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'steven' },
     { id: 2, controller: 'ai', personality: 'aggressive', leaderId: 'giovanni' }, { id: 3, controller: 'ai', personality: 'conservative', leaderId: 'jasmine' }] });
   for (let turn = 0; turn < 15; turn++) {
@@ -131,7 +130,7 @@ test('v27 with the new leaders keeps exact save/load and replay', () => {
     if (current.outcome) break;
     expect(session.submit({ actorId: current.activePlayerId, expectedSeq: current.commandSeq, action: { type: 'EndTurn' } }).ok).toBe(true);
   }
-  const saved = session.save(), loaded = new GameSession(setup(27));
+  const saved = session.save(), loaded = new GameSession(setup());
   loaded.load(saved);
   expect(loaded.save()).toBe(saved);
   expect(canonicalSerialize(replay(session.exportLog()))).toBe(canonicalSerialize(session.getState()));

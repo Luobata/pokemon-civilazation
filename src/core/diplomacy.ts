@@ -1,4 +1,4 @@
-import { DIPLOMACY_V30_TUNING, isV30 } from '../content/pace-v30.ts';
+import { DIPLOMACY_V30_TUNING } from '../content/pace-v30.ts';
 import { clearWarRelationsV30, issueCallToArmsOnWar, revokeCallToArmsForPeace } from './alliances.ts';
 import { clonePlain } from './clone.ts';
 import type { Diplomacy, DiplomacyAction, DiplomacyEvent, EventPayload, GameState } from './model.ts';
@@ -18,7 +18,6 @@ export function validateDiplomacyAction(state: GameState, actor: number, action:
       return 'diplomacy-unavailable';
     }
     if (action.reparations !== undefined) {
-      if (!isV30(state)) return 'diplomacy-unavailable';
       const { payerId, gold } = action.reparations;
       if ((payerId !== actor && payerId !== action.targetPlayerId)
         || !Number.isSafeInteger(gold)
@@ -54,7 +53,7 @@ function respond(state: GameState, pair: Diplomacy, accept: boolean): DiplomacyE
       state.players[payeeId].gold += rep.gold;
       extra.push({ type: 'ReparationsPaid', public: true, payerId: rep.payerId, payeeId, gold: rep.gold });
     }
-    if (isV30(state)) revokeCallToArmsForPeace(state, pair.a, pair.b);
+    revokeCallToArmsForPeace(state, pair.a, pair.b);
   } else {
     pair.rejectedAtRound[pair.proposal!.proposerId] = state.round;
     if (rep?.escrowed) {
@@ -71,10 +70,8 @@ export function applyDiplomacyAction(state: GameState, actor: number, action: Di
     pair.status = 'war'; pair.changedAtRound = state.round; pair.declaredBy = actor;
     pair.citiesLostSinceWar = {}; pair.rejectedAtRound = {}; pair.proposal = null;
     const events: EventPayload[] = [changed(pair)];
-    if (isV30(state)) {
-      events.push(...clearWarRelationsV30(state, actor, action.targetPlayerId, actor));
-      events.push(...issueCallToArmsOnWar(state, actor, action.targetPlayerId));
-    }
+    events.push(...clearWarRelationsV30(state, actor, action.targetPlayerId, actor));
+    events.push(...issueCallToArmsOnWar(state, actor, action.targetPlayerId));
     return events;
   }
   if (action.type === 'MakePeace') {

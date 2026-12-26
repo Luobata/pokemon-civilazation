@@ -14,8 +14,7 @@ import { cityNameHtml } from './city-names.ts';
 const EFFECT_LABELS: Record<keyof DistrictEffects, string> = {
   food: '食物', production: '生产', gold: '金币', research: '科研', trainedXp: '宝可梦出场经验', bondPressure: '每轮羁绊压力',
 };
-export function districtReason(reason: string | null, kind: DistrictId, _gameplayVersion?: number): string {
-  void _gameplayVersion;
+export function districtReason(reason: string | null, kind: DistrictId): string {
   if (!reason) return '';
   const definition = DISTRICTS[kind], tech = techOf(GAME_CONTENT, districtTech(kind)).name;
   const biomes = definition.biomes.map(biome => BIOME_DISPLAY[biome].label).join('、');
@@ -58,7 +57,7 @@ export function districtTypeCards(view: PlayerView, cityId: number, disabled: bo
     const reason = available ? null : sites.find(site => site.reason === 'district-kind-limit')?.reason
       ?? sites.find(site => site.reason === 'district-city-limit')?.reason ?? sites.find(site => site.reason === 'district-tech-locked')?.reason ?? sites[0]?.reason ?? null;
     const queueFull = (city?.queue.length ?? 0) >= 5, blocked = disabled || !available || queueFull;
-    const reasonText = queueFull ? '生产队列已满 5 项，请先完成或取消订单。' : districtReason(reason, kind, view.gameplayVersion);
+    const reasonText = queueFull ? '生产队列已满 5 项，请先完成或取消订单。' : districtReason(reason, kind);
     return `<button type="button" class="district-type-card" data-district-kind="${kind}" aria-label="${definition.name}，${definition.cost} 生产${reasonText ? `，${reasonText}` : ''}" ${blocked ? 'disabled' : ''}>
       <span class="district-mark has-icon">${uiIcon(kind as UiIconName, { size: 28 })}</span><strong>${definition.name}</strong><span>${uiIcon('production', { size: 14 })}${definition.cost} 生产</span>
       <small>${definition.biomes.map(biome => BIOME_DISPLAY[biome].label).join('、')}${definition.coastal ? ' · 须临岸' : ''} · ${effectText(definition.base)}</small>
@@ -71,7 +70,7 @@ export function districtPreviewMarkup(view: PlayerView, site: DistrictSite, disa
   return `<section id="district-preview" class="district-preview" aria-label="设施区选址预览"><p class="eyebrow">设施区选址</p><h3>${definition.name} · ${tileCoords(site.tileIndex, view.map)}</h3>
     <p>当前地形：${biome ? BIOME_DISPLAY[biome].label : '未知'}</p>${breakdownMarkup(site.effects)}
     ${site.releasesWork ? `<p class="district-release">下单后，${site.releasedCityIds.map(id => cityNameHtml(view, id)).join('、')} 将释放该格工作与锁定；对应人口成为观测者，不自动改派。</p>` : ''}
-    ${site.reason ? `<p class="district-reason" role="status">${districtReason(site.reason, site.kind, view.gameplayVersion)}</p>` : ''}
+    ${site.reason ? `<p class="district-reason" role="status">${districtReason(site.reason, site.kind)}</p>` : ''}
     <div class="district-preview-actions">${site.reason === null ? `<button id="confirm-district" class="primary" ${disabled ? 'disabled' : ''}>确认入队</button>` : ''}<button id="cancel-district">取消选址</button></div></section>`;
 }
 

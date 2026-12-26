@@ -1,9 +1,9 @@
 /**
  * Parallel tools/district-smoke.ts with a byte-for-byte comparison against a base commit (docs/tech/testing.md).
  *
- *   node tools/smoke-parallel.ts --versions 27 [--base <ref>] [--head <ref>] [--out <dir>] [--workers N] [--allow-diff 27] [--no-base]
+ *   node tools/smoke-parallel.ts --versions 30 [--base <ref>] [--head <ref>] [--out <dir>] [--workers N] [--allow-diff 30] [--no-base]
  *
- * Runs the same 48 cases as `node tools/district-smoke.ts 27 <dir>` and writes the same files with the same
+ * Runs the same 48 cases as `node tools/district-smoke.ts 30 <dir>` and writes the same files with the same
  * bytes (config.json + one JSON per game); the cases are split over child processes. The base commit (default: merge-base with
  * main) is exported with `git archive` and run the same way; its results are cached per commit under
  * $XDG_CACHE_HOME/pokemon-civilization/smoke/<sha>/v<N> (default ~/.cache/…), so a base is computed once for every branch on
@@ -11,8 +11,7 @@
  * (exported and cached the same way), e.g. to check one historical commit against its parent.
  *
  * Fails (exit 1) when a game does not complete, a child process fails, or a version's files differ from the base — except
- * versions listed in --allow-diff, whose differences are reported but expected. A version the base does not support is run
- * without comparison.
+ * versions listed in --allow-diff, whose differences are reported but expected. A requested comparison requires a base whose engine supports the current rules.
  *
  * `--cases quick` runs the 8-case sample QUICK_CASES (every rotation, so every smoke leader in two seats; every seed and personality)
  * instead of all 48 — the quick tier of `npm run check`, NOT merge-proof. `--cases 0,5,…` picks indices by hand. A full cached base
@@ -45,12 +44,14 @@ export const QUICK_CASES = [0, 5, 15, 22, 28, 33, 38, 43];
 export const SMOKE_SIGNATURE = ['seeds: 4, seedStart: 31, expansionVersion: 1 as const, eraProgression: \'simple-v1\' as const,', 'roundLimit: 100 as const, width: 24, height: 16 }',
   'filter(match => match.rotation < 4)', 'JSON.stringify(result, null, 2)', 'JSON.stringify(config, null, 2)'];
 
-/** Versions tools/district-smoke.ts accepts in a tree (its `[27].includes(version)` list). */
+/** Read the engine baseline, not the CLI of an archived tree. The worker calls
+ * leaderBalanceCases directly, including on bases whose CLI predates these rules. */
 export function supportedVersions(tree: string): number[] {
-  const text = readFileSync(join(tree, 'tools/district-smoke.ts'), 'utf8');
-  const match = /\[([\d,\s]+)\]\.includes\(version\)/.exec(text);
-  if (!match) throw new Error(`${tree}/tools/district-smoke.ts: cannot find the supported-version list ([27].includes(version))`);
-  return match[1].split(',').map(item => Number(item.trim())).filter(Number.isFinite);
+  const eras = readFileSync(join(tree, 'src/content/eras.ts'), 'utf8');
+  if (!/const LATEST_GAMEPLAY_VERSION(?:\s*:\s*GameplayVersion)?\s*=\s*30\b/.test(eras)) {
+    throw new Error(`${tree}: v30 engine required for deterministic comparison`);
+  }
+  return [30];
 }
 export function checkSignature(tree: string): void {
   const text = readFileSync(join(tree, 'tools/district-smoke.ts'), 'utf8').replace(/\s+/g, ' ');
@@ -147,6 +148,10 @@ export type SmokeArgs = { versions: number[] | 'all'; base: string | null; head:
 export function parseSmokeArgs(args: string[], cpus = availableParallelism()): SmokeArgs {
   const parsed: SmokeArgs = { versions: 'all', base: 'main', head: null, out: null, workers: Math.min(16, Math.max(2, Math.floor(cpus / 4))), allowDiff: [], chunk: 4,
     cases: 'all' };
+  const currentVersion = (text: string): number[] => {
+    if (text !== '30') throw new Error('Only gameplay 30 is supported');
+    return [30];
+  };
   const list = (text: string): number[] => text.split(',').flatMap(part => {
     const range = /^(\d+)-(\d+)$/.exec(part);
     if (range) return Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, i) => Number(range[1]) + i);
@@ -155,13 +160,13 @@ export function parseSmokeArgs(args: string[], cpus = availableParallelism()): S
   });
   for (let i = 0; i < args.length; i++) {
     const arg = args[i], value = () => { const next = args[++i]; if (next === undefined) throw new Error(`${arg} needs a value`); return next; };
-    if (arg === '--versions') { const text = value(); parsed.versions = text === 'all' ? 'all' : list(text); }
+    if (arg === '--versions') { const text = value(); parsed.versions = text === 'all' ? 'all' : currentVersion(text); }
     else if (arg === '--base') parsed.base = value();
     else if (arg === '--no-base') parsed.base = null;
     else if (arg === '--head') parsed.head = value();
     else if (arg === '--out') parsed.out = value();
     else if (arg === '--workers') { parsed.workers = Number(value()); if (!Number.isInteger(parsed.workers) || parsed.workers < 1) throw new Error('--workers: positive integer'); }
-    else if (arg === '--allow-diff') parsed.allowDiff = list(value());
+    else if (arg === '--allow-diff') parsed.allowDiff = currentVersion(value());
     else if (arg === '--chunk') parsed.chunk = Number(value());
     else if (arg === '--cases') {
       const text = value();
@@ -169,7 +174,7 @@ export function parseSmokeArgs(args: string[], cpus = availableParallelism()): S
       if (parsed.cases !== 'all' && parsed.cases.some(index => index >= SMOKE_CASES)) throw new Error(`--cases: indices 0–${SMOKE_CASES - 1}`);
       if (parsed.cases !== 'all' && parsed.cases.length === SMOKE_CASES) parsed.cases = 'all';
     }
-    else throw new Error(`unknown argument ${arg}. Usage: node tools/smoke-parallel.ts --versions 27|all [--cases quick|all|0,5,…] [--base ref | --no-base] [--head ref] [--out dir] [--workers N] [--allow-diff 27]`);
+    else throw new Error(`unknown argument ${arg}. Usage: node tools/smoke-parallel.ts --versions 30|all [--cases quick|all|0,5,…] [--base ref | --no-base] [--head ref] [--out dir] [--workers N] [--allow-diff 30]`);
   }
   return parsed;
 }
@@ -182,7 +187,6 @@ async function main(args: SmokeArgs): Promise<number> {
   const versions = args.versions === 'all' ? headSupported : args.versions;
   const unsupported = versions.filter(version => !headSupported.includes(version));
   if (unsupported.length) throw new Error(`tools/district-smoke.ts does not support gameplay ${unsupported.join(', ')} (supported: ${headSupported.join(', ')})`);
-  const { LATEST_GAMEPLAY_VERSION } = await import(pathToFileURL(join(headRoot, 'src/content/eras.ts')).href) as { LATEST_GAMEPLAY_VERSION: number };
   const clean = Boolean(args.head) || git(['status', '--porcelain', '--untracked-files=all', '--', 'src', 'tools', 'package.json']) === '';
   const baseSha = args.base === null ? null : git(['rev-parse', args.base === 'main' ? git(['merge-base', 'main', headSha]) : args.base]);
   const out = resolve(args.out ?? join(tmpdir(), `smoke-${Date.now().toString(36)}-${process.pid}`));
@@ -258,10 +262,10 @@ async function main(args: SmokeArgs): Promise<number> {
     const base = baseDirs.get(version);
     if (!baseSha) verdict = 'not compared (--no-base)';
     else if (!baseTree) verdict = 'base = head (clean tree at the base commit)';
-    else if (!base) verdict = 'new version: no base to compare';
+    else if (!base) throw new Error('Missing v30 baseline');
     else {
       const cmp = compareSmoke(base, head, subset);
-      const allowed = version > LATEST_GAMEPLAY_VERSION || args.allowDiff.includes(version);
+      const allowed = args.allowDiff.includes(version);
       verdict = cmp.differ.length === 0 ? `byte-identical (${cmp.identical}/${cmp.total} files)`
         : `${cmp.differ.length} file(s) differ${allowed ? ' (allowed)' : ' — FAIL'}: ${cmp.differ.slice(0, 4).join(', ')}${cmp.differ.length > 4 ? ' …' : ''}`;
       if (cmp.differ.length && !allowed) exit = 1;

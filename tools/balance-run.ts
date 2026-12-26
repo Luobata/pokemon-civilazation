@@ -58,7 +58,7 @@ export const PRESETS: Record<string, BalanceConfig> = {
 /** Shared with others: half the machine, never more than 32. */
 export const defaultWorkers = (cores = availableParallelism()) => Math.max(1, Math.min(32, Math.floor(cores / 2)));
 const RUN_FLAGS = ['--preset', '--gameplay', '--size', '--rounds', '--eras', '--seeds', '--players', '--mix', '--dex-mode', '--vision-occlusion', '--workers', '--patch', '--out'] as const;
-export const RUN_USAGE = 'Usage: node tools/balance-run.ts [--preset gate|full-spot|mixed|sweep] [--gameplay 1..] [--size 40x26] [--rounds 100|200|300] '
+export const RUN_USAGE = 'Usage: node tools/balance-run.ts [--preset gate|full-spot|mixed|sweep] [--gameplay 30] [--size 40x26] [--rounds 100|200|300] '
   + '[--eras simple|full] [--seeds 31-38|31,33] [--players 2|3|4] [--mix same|mixed] [--dex-mode map|rotation] [--vision-occlusion off|peaks|forest] [--workers N] [--patch p.json] --out <new-directory>';
 
 function range(from: number, to: number): number[] {
@@ -106,7 +106,7 @@ export function resolveConfig(flags: Record<string, string>): { preset: string; 
   const config: BalanceConfig = { ...PRESETS[preset], seeds: [...PRESETS[preset].seeds] };
   if (flags['--gameplay'] !== undefined) {
     const gameplay = Number(flags['--gameplay']);
-    if (!Number.isSafeInteger(gameplay) || gameplay < 4 || !isGameplayVersion(gameplay)) throw new Error(`--gameplay: 4..${LATEST_GAMEPLAY_VERSION} (nine leaders need v4+)`);
+    if (!isGameplayVersion(gameplay)) throw new Error(`--gameplay: ${LATEST_GAMEPLAY_VERSION}`);
     config.gameplay = gameplay;
   }
   if (flags['--size'] !== undefined) {
@@ -133,7 +133,6 @@ export function resolveConfig(flags: Record<string, string>): { preset: string; 
   }
   if (flags['--dex-mode'] !== undefined) {
     if (flags['--dex-mode'] !== 'map' && flags['--dex-mode'] !== 'rotation') throw new Error('--dex-mode: map or rotation');
-    if (config.gameplay < 25) throw new Error('--dex-mode needs --gameplay 25 or later (the regional Pokédex)');
     config.dexMode = flags['--dex-mode'];
   }
   if (flags['--vision-occlusion'] !== undefined) {
@@ -168,7 +167,7 @@ export type BalanceCase = LeaderBalanceCase & {
  * For four players and `same` the setups equal `leaderBalanceCases` (the district smoke's rotations 0–3 are a subset).
  */
 export function balanceCases(config: BalanceConfig): BalanceCase[] {
-  const roster = leaderRoster({ gameplayVersion: config.gameplay }), seats = range(0, config.players - 1);
+  const roster = leaderRoster(), seats = range(0, config.players - 1);
   const groups = config.mix === 'same'
     ? PERSONALITIES.map(personality => ({ group: personality, bySeat: seats.map(() => personality) }))
     : [0, 1, 2].map(k => ({ group: `mix${k}`, bySeat: seats.map(seat => PERSONALITIES[(seat + k) % PERSONALITIES.length]) }));
@@ -235,7 +234,7 @@ export type VisionRecord = { explored: Record<string, number[]>; firstContact: (
 export type BalanceGameRecord = { schemaVersion: 1; case: BalanceCase; result: LeaderGameResult; samples: RoundSample[]; curves: CurvePoint[]; world24?: World24Record;
   roster25?: Roster25Record; world26?: World26Record; pace27?: Pace27Record; vision?: VisionRecord };
 const PRODUCTION_BANDS: readonly [string, number, number][] = [['40-59', 40, 59], ['60-89', 60, 89], ['90-119', 90, 119], ['120-149', 120, 149], ['150+', 150, Infinity]];
-/** The v27 record's step observer (read-only; null before v27). */
+/** The balance record's read-only step observer. */
 export function createPace27Observer(content: Content) {
   const projects = new Map<number, Record<string, number>>(), sinks: Pace27Record['sinks'] = {}, projectRushes = { count: 0, gold: 0 };
   const production = PRODUCTION_BANDS.map(([band]) => ({ band, civRounds: 0, total: 0, wasted: 0, idleCities: 0, cities: 0 }));

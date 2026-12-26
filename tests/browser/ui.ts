@@ -1,6 +1,13 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+// Defer any incoming call to arms through the same control a player uses.
+// The normal end-of-turn rule still settles an unanswered request.
+export async function handleTurnDialogs(page: Page) {
+  await page.addLocatorHandler(page.locator('#era-review-close'), button => button.click());
+  await page.addLocatorHandler(page.locator('#cta-defer'), button => button.click());
+}
+
 /** Screens opened from the top-bar launcher (see src/browser/screens.ts). */
 export type ScreenId = 'victory' | 'research' | 'policy' | 'era' | 'legends' | 'leader' | 'diplomacy' | 'world' | 'log' | 'menu';
 

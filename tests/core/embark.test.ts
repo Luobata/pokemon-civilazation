@@ -12,12 +12,12 @@ import type { Hex } from '../../src/core/hex.ts';
 import type { GameSetup, GameState } from '../../src/core/model.ts';
 import type { MapFeatures } from '../../src/core/terrain.ts';
 
-const duel = (gameplayVersion: 27): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const empty = (): MapFeatures => ({ hills: [], peaks: [], rivers: [], lakes: [], deep: [], landmarks: [] });
 /** Columns ≥ 11 are sea (column 11–13 shallow, ≥ 14 deep); a land unit stands at (col 10, row 6), next to the shore. */
 function coast(species: SpeciesId = 'machop', techs: string[] = []): GameState {
-  const state = createGame(duel(27));
+  const state = createGame(duel());
   state.units = {}; state.diplomacy[0].status = 'war';
   const deep: number[] = [];
   for (let i = 0; i < state.map.tiles.length; i++) {
@@ -39,7 +39,7 @@ const index = (state: GameState, col: number, row: number) => hexToIndex(at(stat
 const move = (state: GameState, to: Hex) => step(state, { actorId: 0, expectedSeq: state.commandSeq, action: { type: 'Move', unitId: 9000, to } });
 
 test('v24 embark: no water without 近海航行; shallow after it, deep only after 远洋航行', () => {
-  const content = contentFor({ expansionVersion: 1, gameplayVersion: 27 });
+  const content = contentFor({ expansionVersion: 1, gameplayVersion: 30 });
   const none = coast();
   expect(waterAccess(none.players[0], content)).toBe(0);
   expect(reachablePaths(observe(none, 0), 9000)[index(none, 11, 6)]).toBeUndefined();

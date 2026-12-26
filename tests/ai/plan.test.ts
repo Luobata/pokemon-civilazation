@@ -13,8 +13,8 @@ import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { GameSession, replay } from '../../src/app/session.ts';
 import { canonicalSerialize } from '../../src/core/snapshot.ts';
 
-function quiet(personality: AiPersonality, version?: 29) {
-  const state = combatFixture(version); state.players[0].personality = personality;
+function quiet(personality: AiPersonality) {
+  const state = combatFixture(); state.players[0].personality = personality;
   state.players[0].gold = 100;
   state.players[0].research.unlockedIds = Object.keys(GAME_CONTENT.techs) as (keyof typeof GAME_CONTENT.techs)[];
   state.cities[1].queue = [{ id: 51, progress: 0, item: { kind: 'pokemon', defId: 'bulbasaur' } }];
@@ -74,18 +74,16 @@ test('expansion capture strictly below50%; conservative territory only', () => {
   view.economy.player.personality = 'conservative'; expect(canCaptureByPersonality(view, wild)).toBe(true);
   wild.position.q = 5; expect(canCaptureByPersonality(view, wild)).toBe(false);
 });
-test.each([29, undefined] as const)('aggressive capture on %s prefers distance 6 over 7 for equally eligible targets', version => {
-  const { view } = quiet('aggressive', version); view.units.push(pokemon(combatFixture(), 10, 'bulbasaur', 0, 8, 3));
+test('aggressive capture prefers distance 6 over 7 for equally eligible targets', () => {
+  const { view } = quiet('aggressive'); view.units.push(pokemon(combatFixture(), 10, 'bulbasaur', 0, 8, 3));
   view.units.push(pokemon(combatFixture(), 11, 'charmander', null, 9, 2));
   view.units.push(pokemon(combatFixture(), 12, 'charmander', null, 8, 2));
   // Remove attack candidates so this scenario isolates the documented capture preference.
   const query = { ...RULE_QUERIES, attack: () => ({ ok: false as const, reason: 'immune' }), paths: () => ({}) };
   view.economy.player.ballInventory.pokeBall = 2;
-  if (version === undefined) {
-    expect(view.gameplayVersion).toBe(30);
-    expect(planNext(view, query).action.type).toBe('EndTurn');
-    for (const target of view.units.filter(unit => unit.ownerId === null)) target.hp = 5;
-  }
+  expect(view.gameplayVersion).toBe(30);
+  expect(planNext(view, query).action.type).toBe('EndTurn');
+  for (const target of view.units.filter(unit => unit.ownerId === null)) target.hp = 5;
   expect(planNext(view, query).action).toEqual({ type: 'Capture', unitId: 10, targetUnitId: 12, ballId: 'pokeBall' });
 });
 test.each(['expansion', 'aggressive', 'conservative'] as const)('%s responds to proposals before other work', personality => {
@@ -173,19 +171,17 @@ test('injected personality thresholds change only their corresponding decisions'
   expect(canCaptureByPersonality(view, wild, { ...RULE_QUERIES, ai })).toBe(true);
 });
 
-test.each([29, undefined] as const)('territory patch on %s respects the capture floor and other personalities', version => {
-  const { view } = quiet('conservative', version);
+test('territory patch respects the capture floor and other personalities', () => {
+  const { view } = quiet('conservative');
   const wild = pokemon(combatFixture(), 11, 'charmander', null, 5, 2);
   view.units.push(pokemon(combatFixture(), 10, 'bulbasaur', 0, 4, 3), wild);
   view.economy.player.ballInventory.pokeBall = 2;
   const query = { ...RULE_QUERIES, attack: () => ({ ok: false as const, reason: 'immune' }), paths: () => ({}) };
   const experiment = parsePatch({ ai: { conservativeCaptureTerritoryOnly: false } });
   expect(planNext(view, query).action.type).toBe('EndTurn');
-  if (version === undefined) {
-    expect(planNext(view, { ...query, ...experiment }).action.type).toBe('EndTurn');
-    wild.hp = 5;
-    expect(planNext(view, query).action.type).toBe('EndTurn');
-  }
+  expect(planNext(view, { ...query, ...experiment }).action.type).toBe('EndTurn');
+  wild.hp = 5;
+  expect(planNext(view, query).action.type).toBe('EndTurn');
   expect(planNext(view, { ...query, ...experiment }).action).toMatchObject({ type: 'Capture', targetUnitId: 11 });
   expect(canCaptureByPersonality(view, { ...wild, ownerId: 1 }, { ...query, ...experiment })).toBe(false);
   for (const personality of ['expansion', 'aggressive'] as const) {
@@ -253,8 +249,8 @@ test('D41/D42 cannot distinguish hidden military, gold or city changes', () => {
   }
 });
 
-function siegePreparation(version?: 29) {
-  const { view } = quiet('aggressive', version);
+function siegePreparation() {
+  const { view } = quiet('aggressive');
   view.units.push(pokemon(combatFixture(), 10, 'bulbasaur', 0, 3, 2));
   view.diplomacy[0].status = 'war'; view.diplomacy[0].declaredBy = 0;
   view.knowledge.lastKnownCities[2] = { ownerId: 1, headquartersOf: 1, position: { q: 10, r: 2 }, lastSeenRound: 1 };
@@ -263,9 +259,13 @@ function siegePreparation(version?: 29) {
   return { view, query };
 }
 test('D43 capture bonus only ranks legal siege targets within radius while pursuing an HQ', () => {
-  const { view, query } = siegePreparation(29);
+  const { view, query } = siegePreparation();
   const ordinary = pokemon(combatFixture(), 11, 'charmander', null, 4, 2); ordinary.hp = 1;
   const siege = pokemon(combatFixture(), 12, 'geodude', null, 4, 1);
+  query.capture = (...args) => {
+    const preview = RULE_QUERIES.capture(...args);
+    return preview.ok ? { ...preview, probability: args[2] === 12 ? 35 : 95 } : preview;
+  };
   view.units.push(ordinary, siege); view.economy.player.ballInventory.pokeBall = 2;
   const target = () => planNext(view, query).action;
   expect(target()).toMatchObject({ type: 'Capture', targetUnitId: 12 });
@@ -280,9 +280,10 @@ test('D43 capture bonus only ranks legal siege targets within radius while pursu
   expect(target().type).not.toBe('Capture');
 });
 test('D43 capture movement bonus changes only an existing capture approach candidate', () => {
-  const { view, query } = siegePreparation(29);
+  const { view, query } = siegePreparation();
   view.knowledge.lastKnownCities = {}; query.ai = { ...query.ai!, aggressiveSeekUnknownHq: true };
   view.units.push(pokemon(combatFixture(), 11, 'charmander', null, 5, 2), pokemon(combatFixture(), 12, 'geodude', null, 3, 0));
+  for (const unit of view.units) if (unit.id === 11 || unit.id === 12) unit.hp = 1;
   const east = { q: 4, r: 2 }, north = { q: 3, r: 1 };
   view.visibleTileIds.push(hexToIndex(east, view.map)!, hexToIndex(north, view.map)!);
   view.economy.player.ballInventory.pokeBall = 1;

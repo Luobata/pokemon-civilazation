@@ -1,13 +1,12 @@
 import { playerGeneration } from './roster.ts';
-import type { EraProgression, GameplayVersion } from '../content/eras.ts';
+import type { EraProgression } from '../content/eras.ts';
 import type { Content, SpeciesId, UnitIdentity } from '../content/units.ts';
 import type { TechId } from '../content/economy.ts';
 import type { DoctrinePlayer, UnitRole } from './leader-doctrines.ts';
 import { doctrineEffects } from './leader-doctrines.ts';
 
 /**
- * Era-mode city assault doctrine. Legacy games (no eraProgression) keep the original
- * single siege multiplier, so saves and replays without an era mode are unchanged.
+ * Era-mode city assault doctrine.
  * Values are permille and multiply the base city damage once.
  */
 export const ROLE_CITY_ASSAULT: Readonly<Record<UnitRole, { label: string; adjacent: number; distant: number; note: string }>> = {
@@ -22,10 +21,10 @@ export const ROLE_CITY_ASSAULT: Readonly<Record<UnitRole, { label: string; adjac
 
 export const ERA_SIEGE_TECH_MULTIPLIER = 1750;
 
-/** Combined role × leader-window multiplier for attacking a city; null in legacy games. */
-export function cityAssaultMultiplier(player: DoctrinePlayer | undefined, mode: EraProgression | undefined, gameplay: GameplayVersion | undefined,
+/** Combined role × leader-window multiplier for attacking a city; null without an era or combat unit. */
+export function cityAssaultMultiplier(player: DoctrinePlayer | undefined, mode: EraProgression | undefined,
   identity: UnitIdentity, content: Content, distance: number, siegeTech: boolean): number | null {
-  if (mode === undefined || gameplay === undefined || identity.kind !== 'pokemon') return null;
+  if (mode === undefined || identity.kind !== 'pokemon') return null;
   const role = content.species[identity.speciesId].role;
   const table = ROLE_CITY_ASSAULT[role];
   const base = role === 'siege' && siegeTech ? ERA_SIEGE_TECH_MULTIPLIER : distance <= 1 ? table.adjacent : table.distant;
@@ -35,8 +34,7 @@ export function cityAssaultMultiplier(player: DoctrinePlayer | undefined, mode: 
 
 /**
  * Era-mode garrison recruits: researching a technology lets every city train one
- * regional species of a role the starter lines cannot fill. Games without a gameplay
- * pack keep the registered-species-only rule.
+ * regional species of a role the starter lines cannot fill.
  */
 export const ERA_TECH_RECRUITS: Readonly<Partial<Record<TechId, SpeciesId>>> = {
   domestication: 'rattata',
@@ -47,10 +45,10 @@ export const ERA_TECH_RECRUITS: Readonly<Partial<Record<TechId, SpeciesId>>> = {
 
 /** Species a player may train. v14 (`content.roster`): roster tech recruits plus one recruit per reached generation. */
 export function trainableSpeciesIds(player: { registeredSpeciesIds: readonly SpeciesId[]; research: { unlockedIds: readonly TechId[] } },
-  gameplay: GameplayVersion | undefined, content?: Content, mode?: EraProgression): SpeciesId[] {
+  content?: Content, mode?: EraProgression): SpeciesId[] {
   const ids = new Set(player.registeredSpeciesIds);
   const recruits = content?.roster?.techRecruits ?? ERA_TECH_RECRUITS;
-  if (gameplay !== undefined) for (const [techId, speciesId] of Object.entries(recruits) as [TechId, SpeciesId][]) {
+  for (const [techId, speciesId] of Object.entries(recruits) as [TechId, SpeciesId][]) {
     if (player.research.unlockedIds.includes(techId)) ids.add(speciesId);
   }
   if (content?.roster) {

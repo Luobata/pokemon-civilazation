@@ -14,11 +14,11 @@ import { createMapUnit } from '../../src/core/unit.ts';
 import { faithWinCount, faithWinShareView, viewFaithWinCount } from '../../src/core/opening-safety.ts';
 import { isCitySite } from '../../src/ai/query.ts';
 
-const setup = (gameplayVersion: 27): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion,
+const setup = (): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur' }, { id: 1, controller: 'ai' }] });
 /** A game with only player 0's settler on the map (every other unit removed). */
-function lonelySettler(version: 27): { state: GameState; content: Content; settler: MapUnit } {
-  const state = createGame(setup(version)), content = contentFor(state.setup);
+function lonelySettler(): { state: GameState; content: Content; settler: MapUnit } {
+  const state = createGame(setup()), content = contentFor(state.setup);
   const settler = Object.values(state.units).find(unit => unit.ownerId === 0 && unit.kind === 'logistics') as MapUnit;
   for (const id of Object.keys(state.units).map(Number)) if (id !== settler.id) delete state.units[id];
   return { state, content, settler };
@@ -32,8 +32,8 @@ function addWild(state: GameState, content: Content, near: Hex, speciesId: Speci
   return state.units[id] as MapUnit;
 }
 
-test('v27: a civilian next to a striking wild Pokémon flees to the lowest free tile 2 away from it, and nobody is struck', () => {
-  const { state, content, settler } = lonelySettler(27), from = { ...settler.position };
+test('v30: a civilian next to a striking wild Pokémon flees to the lowest free tile 2 away from it, and nobody is struck', () => {
+  const { state, content, settler } = lonelySettler(), from = { ...settler.position };
   const wild = addWild(state, content, settler.position);
   const expected = neighbors(from, state.map).filter(hex => free(state, hex) && canEnterTile(settler, state.map, hexToIndex(hex, state.map)!, content)
     && hexDistance(hex, wild.position, state.map) === 2).sort((a, b) => hexToIndex(a, state.map)! - hexToIndex(b, state.map)!)[0];
@@ -46,8 +46,8 @@ test('v27: a civilian next to a striking wild Pokémon flees to the lowest free 
   expect(state.units[wild.id].hp).toBe(content.species.rattata.maxHp);
 });
 
-test('v27: with no tile to flee to, the strike happens as before', () => {
-  const { state, content, settler } = lonelySettler(27);
+test('v30: with no tile to flee to, the strike happens as before', () => {
+  const { state, content, settler } = lonelySettler();
   const wild = addWild(state, content, settler.position);
   // Fill every tile around the settler (the blockers are own builders: no Pokémon, so nothing else is struck first).
   for (const hex of neighbors(settler.position, state.map)) if (free(state, hex)) {
@@ -60,29 +60,29 @@ test('v27: with no tile to flee to, the strike happens as before', () => {
   expect(events.some(event => event.type === 'CivilianFled')).toBe(false);
 });
 
-test('faith compensation: 65% of the counted cities in v27 (integers); the view mirrors the authority', () => {
-  const v27 = contentFor(setup(27));
-  expect([5, 6, 10, 13, 20].map(count => faithWinCount(count, v27))).toEqual([4, 4, 7, 9, 13]);
+test('faith compensation: 65% of the counted cities in v30 (integers); the view mirrors the authority', () => {
+  const v30 = contentFor(setup());
+  expect([5, 6, 10, 13, 20].map(count => faithWinCount(count, v30))).toEqual([4, 4, 7, 9, 13]);
   for (let count = 0; count <= 40; count++) {
-    expect(viewFaithWinCount({ totalCities: count, ...faithWinShareView(v27) })).toBe(faithWinCount(count, v27));
+    expect(viewFaithWinCount({ totalCities: count, ...faithWinShareView(v30) })).toBe(faithWinCount(count, v30));
   }
-  expect(faithWinShareView(v27)).toEqual({ winShare: 0.65, winSharePercent: 65 });
-  const state = createGame(setup(27));
-  expect(observe(state, 0, v27).expansion!.faith?.winSharePercent ?? 65).toBe(65);
+  expect(faithWinShareView(v30)).toEqual({ winShare: 0.65, winSharePercent: 65 });
+  const state = createGame(setup());
+  expect(observe(state, 0, v30).expansion!.faith?.winSharePercent).toBe(65);
 });
 
-test('AI city sites: v27 needs radius 2 explored (ring 3 may be unknown); the view-only fallback reads the view content', () => {
-  const state = createGame(setup(27)), v27 = contentFor(state.setup);
-  const full = observe(state, 0, v27);
+test('AI city sites: v30 needs radius 2 explored (ring 3 may be unknown); the view-only fallback reads the view content', () => {
+  const state = createGame(setup()), v30 = contentFor(state.setup);
+  const full = observe(state, 0, v30);
   full.map = { ...full.map, tiles: [...state.map.tiles] };
-  const site = state.map.tiles.map((_, index) => indexToHex(index, state.map)).find(hex => isCitySite(full, hex, v27)
+  const site = state.map.tiles.map((_, index) => indexToHex(index, state.map)).find(hex => isCitySite(full, hex, v30)
     && neighbors(hex, state.map).length === 6)!;
   expect(site).toBeDefined();
   const ring3 = state.map.tiles.map((_, index) => index).find(index => hexDistance(indexToHex(index, state.map), site, state.map) === 3)!;
   const ring2 = state.map.tiles.map((_, index) => index).find(index => hexDistance(indexToHex(index, state.map), site, state.map) === 2)!;
   const hidden3 = { ...full, map: { ...full.map, tiles: full.map.tiles.map((tile, index) => index === ring3 ? null : tile) } };
-  expect(isCitySite(hidden3, site, v27)).toBe(true);
+  expect(isCitySite(hidden3, site, v30)).toBe(true);
   expect(isCitySite(hidden3, site)).toBe(true);
   const hidden2 = { ...full, map: { ...full.map, tiles: full.map.tiles.map((tile, index) => index === ring2 ? null : tile) } };
-  expect(isCitySite(hidden2, site, v27)).toBe(false);
+  expect(isCitySite(hidden2, site, v30)).toBe(false);
 });

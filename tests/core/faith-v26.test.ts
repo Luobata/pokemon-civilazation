@@ -1,5 +1,5 @@
 // Gameplay v26 faith victory (docs/design/balance/gate-v25.md, fix 3 follow-up): every original rival must follow the faith — a living one in
-// one of its cities, an eliminated one in its former capital — so eliminating a non-follower no longer clears the condition. v25 unchanged.
+// one of its cities, an eliminated one in its former capital — so eliminating a non-follower no longer clears the condition.
 import { expect, test } from 'vitest';
 import { contentFor } from '../../src/content/units.ts';
 import { FAITH_RULES } from '../../src/content/faith-legends.ts';
@@ -12,15 +12,15 @@ import { step } from '../../src/core/step.ts';
 import { resolveFaithRound } from '../../src/core/faith-legends.ts';
 import type { GameSetup, GameState } from '../../src/core/model.ts';
 
-const setup = (gameplayVersion: 27 | 28 | 29): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-  gameplayVersion, players: [
+const setup = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
+  gameplayVersion: 30, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'misty' },
     { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
     { id: 2, controller: 'human', starterId: 'squirtle', leaderId: 'brock' },
   ] });
 /** Civilization 0's faith holds most cities and one of civilization 1's; civilization 2 is eliminated and its former capital is held by 0. */
-function table(version: 27 | 28 | 29, capitalFollows: boolean, legacyFixture = false): GameState {
-  const state = createGame(setup(version)), content = contentFor(state.setup);
+function table(capitalFollows: boolean): GameState {
+  const state = createGame(setup()), content = contentFor(state.setup);
   const civ = state.expansion!.civilization.players[0];
   civ.lifetimeOfferings = FAITH_RULES.foundLifetime; civ.offeringPoints = FAITH_RULES.foundCost + 100;
   const result = step(state, { actorId: 0, expectedSeq: state.commandSeq, action: { type: 'FoundFaith', legend: 'lugia', tenets: ['missionaries', 'shrineGold'] } }, content);
@@ -29,29 +29,27 @@ function table(version: 27 | 28 | 29, capitalFollows: boolean, legacyFixture = f
   for (let i = 0; i < 6; i++) { next.cities[960 + i] = createCity(960 + i, i < 5 ? 0 : 1, { q: hq.position.q + 2 + i, r: hq.position.r + 4 }, false); faith.cityFaith[960 + i] = 0; }
   const fallen = next.players[2];
   next.cities[fallen.headquartersCityId].ownerId = 0;
-  if (legacyFixture) fallen.eliminated = true;
-  else eliminateCivilization(next, 2, content);
+  eliminateCivilization(next, 2, content);
   if (capitalFollows) faith.cityFaith[fallen.headquartersCityId] = 0;
   else delete faith.cityFaith[fallen.headquartersCityId];
   return next;
 }
 
 test('v26+: an eliminated non-follower still blocks the faith victory until its former capital follows', () => {
-  const blocked = table(27, false, true), follows = table(27, true, true);
+  const blocked = table(false), follows = table(true);
   resolveFaithRound(blocked, contentFor(blocked.setup));
   resolveFaithRound(follows, contentFor(follows.setup));
   expect(blocked.outcome).toBeNull();
   expect(follows.outcome).toMatchObject({ kind: 'faith', winners: [0] });
 });
 
-test.each([27, 28, 29] as const)('v%i real elimination keeps the original seats and versioned faith rules', version => {
-  const state = table(version, false);
+test('real elimination keeps the original seats and faith objectives', () => {
+  const state = table(false);
   const content = contentFor(state.setup);
   expect(state.turnOrder).toEqual([0, 1]);
   const view = observe(state, 0);
   expect(view.civilizations.find(c => c.id === 2)?.eliminated).toBe(true);
   const progress = view.expansion!.faith!.victory;
-  if (version === 29) {
     expect(progress.opponents).toEqual([{ id: 1, eliminated: false, converted: true }, { id: 2, eliminated: true, converted: false }]);
     expect(progress).toMatchObject({ won: false, blocked: true, percent: 99 });
     expect(victoryProgress(state, 0)).toMatchObject({ conquest: 50, faith: 99 });
@@ -61,16 +59,12 @@ test.each([27, 28, 29] as const)('v%i real elimination keeps the original seats 
     state.expansion!.faith!.cityFaith[state.players[2].headquartersCityId] = 0;
     expect(observe(state, 0).expansion!.faith!.victory.won).toBe(true);
     expect(victoryProgress(state, 0).faith).toBe(100);
-  } else {
-    expect(progress.opponents.map(opponent => opponent.id)).toEqual([1]);
-    expect(victoryProgress(state, 0)).toMatchObject({ conquest: 0, faith: 100 });
-  }
   resolveFaithRound(state, content);
   expect(state.outcome).toMatchObject({ kind: 'faith', winners: [0] });
 });
 
-test('v29 counts neutral towns, separates the city minimum and requires a living rival to follow', () => {
-  const state = table(29, true), faith = state.expansion!.faith!;
+test('v30 counts neutral towns, separates the city minimum and requires a living rival to follow', () => {
+  const state = table(true), faith = state.expansion!.faith!;
   const neutral = state.cities[960];
   neutral.ownerId = null;
   expect(observe(state, 0).expansion!.faith!.victory.followers).toBe(8);

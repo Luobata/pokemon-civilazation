@@ -9,7 +9,7 @@ import type { GameState, MapUnit } from '../../src/core/model.ts';
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 const state = (page: Page): Promise<GameState> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'v24.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await page.locator('#animate').uncheck();

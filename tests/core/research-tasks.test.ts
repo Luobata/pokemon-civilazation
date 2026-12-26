@@ -21,7 +21,7 @@ import { isMapUnit } from '../../src/core/model.ts';
 import type { EventPayload, GameSetup, GameState, MapUnit } from '../../src/core/model.ts';
 
 const content = GAME_CONTENT, R = RESEARCH_TASK_RULES_V24;
-const duel = (gameplayVersion: 27 = 27): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const clone = (state: GameState) => JSON.parse(JSON.stringify(state)) as GameState;
 const bitOf = (task: ResearchTaskId) => 1 << RESEARCH_TASK_IDS.indexOf(task);
@@ -210,7 +210,7 @@ test('rewards: 4 tasks give +10 capture chance in the authority roll and the pre
   const state = quietGame();
   state.players[0].research.unlockedIds.push('domestication', 'ballCraft');
   state.players[0].ballInventory.greatBall = 5;
-  state.expansion!.wildEncounters!.firstBall[0] = true; // past v27 first-ball guarantee so +10 bonus is observable
+  state.expansion!.wildEncounters!.firstBall[0] = true; // past v30 first-ball guarantee so +10 bonus is observable
   const spot = pair(state, 0);
   const own = place(state, 'machamp', 0, spot.own), wild = place(state, 'rattata', null, spot.target, 1);
   refreshKnowledge(state, content);

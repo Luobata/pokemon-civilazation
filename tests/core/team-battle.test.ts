@@ -25,9 +25,9 @@ import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { rememberCityRejection } from '../../src/ai/memory.ts';
 import type { RejectedCitySite } from '../../src/ai/memory.ts';
 
-const setup = (gameplayVersion: 27, seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion,
+const setup = (seed = 31): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur' }, { id: 1, controller: 'ai' }, { id: 2, controller: 'ai' }] });
-const v26 = contentFor(setup(27));
+const v26 = contentFor(setup());
 const fighter = (id: string, speciesId: SpeciesId, extra: Partial<RelayFighter> = {}): RelayFighter => {
   const species = v26.species[speciesId];
   return { id, unitId: null, speciesId, typeIds: [species.typeId, ...(species.secondaryTypeId ? [species.secondaryTypeId] : [])], hp: species.maxHp, maxHp: species.maxHp,
@@ -103,7 +103,7 @@ const order = (state: GameState, action: Command['action']) => step(state, { act
 
 describe('v26 gyms, guardians, Elite Four and conference (§2.2)', () => {
   test('equal-size gyms at gymPowerPercent of the table; the battle draws its seed from state.rng; preview = authority', () => {
-    const state = createGame(setup(27)), gym = state.expansion!.gymCircuit!.gyms[0];
+    const state = createGame(setup()), gym = state.expansion!.gymCircuit!.gyms[0];
     // v26: the first two leaders have their own table power (GYM_RULES_V26), the rest the v24 table; all at gymPowerPercent.
     expect(leaderTeamFor(0, v26)).toMatchObject({ members: 1, power: Math.floor(GYM_RULES_V26.earlyTeamPower[0] * DEPTH26_TUNING.gymPowerPercent / 100) });
     expect(leaderTeamFor(1, v26)).toMatchObject({ members: 1, power: Math.floor(GYM_RULES_V26.earlyTeamPower[1] * DEPTH26_TUNING.gymPowerPercent / 100) });
@@ -149,7 +149,7 @@ describe('v26 gyms, guardians, Elite Four and conference (§2.2)', () => {
 
 describe('v26 AI lineups (§2.4)', () => {
   test('chooseLineup picks the counter: against a fire leader it sends the water Pokémon, whatever the id order', () => {
-    const state = createGame(setup(27)), gym = state.expansion!.gymCircuit!.gyms.find(item => item.typeId === 'fire') ?? state.expansion!.gymCircuit!.gyms[0];
+    const state = createGame(setup()), gym = state.expansion!.gymCircuit!.gyms.find(item => item.typeId === 'fire') ?? state.expansion!.gymCircuit!.gyms[0];
     gym.typeId = 'fire';
     const ids = teamAt(state, gym.id, ['bulbasaur', 'squirtle']);
     const view = observe(state, 0, v26), spec = { ...viewGymSpec(view, gym.id, v26)!, onSite: [] };
@@ -157,7 +157,7 @@ describe('v26 AI lineups (§2.4)', () => {
     expect(choice.unitIds).toEqual([ids[1]]);
   });
   test('real AI v26 games: no refused team commands, relay events only', () => {
-    let state = createGame({ ...setup(27, 33), players: [{ id: 0, controller: 'ai', personality: 'aggressive' }, { id: 1, controller: 'ai', personality: 'conservative' }, { id: 2, controller: 'ai', personality: 'expansion' }] });
+    let state = createGame({ ...setup(33), players: [{ id: 0, controller: 'ai', personality: 'aggressive' }, { id: 1, controller: 'ai', personality: 'conservative' }, { id: 2, controller: 'ai', personality: 'expansion' }] });
     const content = contentFor(state.setup), rejected: string[] = [], formats = new Set<string>(), memory: RejectedCitySite[] = [];
     while (!state.outcome && state.round <= 45) {
       const view = observe(state, state.activePlayerId, content);

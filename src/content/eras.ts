@@ -85,24 +85,9 @@ export function eraState(player: EraPlayer, mode: EraProgression = 'simple-v1'):
   };
 }
 
-/** New games use v30. Existing saves and replays retain their recorded rules. */
-export type GameplayVersion = 27 | 28 | 29 | 30;
-export const LATEST_GAMEPLAY_VERSION: GameplayVersion = 30;
-export const GAMEPLAY_VERSIONS: readonly GameplayVersion[] = [27, 28, 29, 30];
-/** Gameplay versions open to multiplayer room creation and standard browser entry. */
-export const PUBLIC_GAMEPLAY_VERSIONS: readonly GameplayVersion[] = [27, 28, 29, 30];
+/** The sole ruleset. Saves and network messages carry this discriminator. */
+export const LATEST_GAMEPLAY_VERSION = 30 as const;
+export type GameplayVersion = typeof LATEST_GAMEPLAY_VERSION;
 export function isGameplayVersion(value: unknown): value is GameplayVersion {
-  return GAMEPLAY_VERSIONS.some(version => value === version);
-}
-export function isPublicGameplayVersion(value: unknown): value is GameplayVersion {
-  return PUBLIC_GAMEPLAY_VERSIONS.some(version => value === version);
-}
-export type GameplayVersionSource =
-  | { setup?: { gameplayVersion?: GameplayVersion }; gameplayVersion?: GameplayVersion }
-  | GameplayVersion
-  | undefined;
-/** True for gameplay v30+ (accepts a GameState, GameSetup, PlayerView, or GameplayVersion). */
-export function isV30(source: GameplayVersionSource): boolean {
-  const version = typeof source === 'number' ? source : source?.setup?.gameplayVersion ?? source?.gameplayVersion;
-  return (version ?? 0) >= 30;
+  return value === LATEST_GAMEPLAY_VERSION;
 }

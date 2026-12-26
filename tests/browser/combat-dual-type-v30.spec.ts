@@ -28,7 +28,7 @@ test.use({
 
 type DuelFixture = {
   save: string;
-  gameplayVersion: 29 | 30;
+  gameplayVersion: 30;
   seed: number;
   round: number;
   unitId: number;
@@ -40,7 +40,7 @@ type DuelFixture = {
 const fixtureCache = new Map<string, DuelFixture>();
 
 function buildRealDuelSave(opts: {
-  gameplayVersion: 29 | 30;
+  gameplayVersion: 30;
   starter0: StarterId;
   starter1: StarterId;
   seed: number;
@@ -158,7 +158,7 @@ type Presented = { type: string; animated: boolean; effectiveness?: number | nul
 type AudioRecord = { id: string; atMs: number; sfxPlayedBefore: number; sfxPlayedAfter: number; audioState: string };
 
 async function importAndPrepare(page: Page, fixture: DuelFixture) {
-  await page.goto(`/?seed=${fixture.seed}${fixture.gameplayVersion >= 30 ? '&dev=1&gameplay=30' : ''}`);
+  await page.goto(`/?seed=${fixture.seed}&dev=1`);
   await page.locator('#import-save').setInputFiles({
     name: `dual-type-v${fixture.gameplayVersion}.json`,
     mimeType: 'application/json',
@@ -386,7 +386,7 @@ async function runRealAttackAndRecord(page: Page, fixture: DuelFixture, targets:
 
 const traceSummary: Record<string, unknown> = {};
 
-test('v30 vs v29 same scenario: Bulbasaur ranged duel uses poison (#B979C2, attack:water) for main + counter in v30 and preserves grass (#7FCB5C, attack:grass) in v29', async ({ page }) => {
+test('v30 same scenario: Bulbasaur ranged duel uses poison (#B979C2, attack:water) for main + counter', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', err => errors.push(String(err)));
@@ -419,36 +419,11 @@ test('v30 vs v29 same scenario: Bulbasaur ranged duel uses poison (#B979C2, atta
     expect(rec.sfxPlayedAfter).toBe(rec.sfxPlayedBefore + 1);
   }
 
-  // v29 (legacy preserved on exact same seed/setup)
-  const f29 = buildRealDuelSave({ gameplayVersion: 29, starter0: 'bulbasaur', starter1: 'bulbasaur', seed: 3 });
-  await importAndPrepare(page, f29);
-  const r29 = await runRealAttackAndRecord(page, f29, [
-    { name: 'v29-bulbasaur-main-grass-projectile', match: { effect: 'projectile', progress: 0.45, color: TYPE_COLORS.grass } },
-    { name: 'v29-bulbasaur-main-grass-impact', match: { effect: 'impact', progress: 0.15, typeId: 'grass' } },
-  ]);
-
-  expect(r29.battleEvent).toMatchObject({ type: 'BattleResolved', animated: true, attackType: 'grass', counterType: 'grass', effectiveness: 25 });
-  const effects29 = r29.frames.flatMap(f => f.frame.effects);
-  const proj29 = effects29.filter(e => e.kind === 'projectile');
-  const imp29 = effects29.filter(e => e.kind === 'impact');
-  expect(proj29.length).toBeGreaterThan(0);
-  expect(imp29.length).toBeGreaterThan(0);
-  expect(proj29.every(e => e.color === TYPE_COLORS.grass)).toBe(true);
-  expect(imp29.every(e => e.color === TYPE_COLORS.grass && e.typeId === 'grass')).toBe(true);
-  expect(effects29.some(e => e.tone === 'weak' && e.text === '效果不佳')).toBe(true);
-  const battleAudio29 = r29.audioTrace.filter(r => r.id !== 'select');
-  expect(battleAudio29.map(r => r.id)).toEqual(['attack:grass', 'hit', 'hit']);
-  for (const rec of battleAudio29) {
-    expect(rec.audioState).toBe('running');
-    expect(rec.sfxPlayedAfter).toBe(rec.sfxPlayedBefore + 1);
-  }
-
   traceSummary.bulbasaurDuelV30 = { battleEvent: r30.battleEvent, audioTrace: r30.audioTrace, combatCardText: r30.combatCardText };
-  traceSummary.bulbasaurDuelV29 = { battleEvent: r29.battleEvent, audioTrace: r29.audioTrace, combatCardText: r29.combatCardText };
   expect(errors).toEqual([]);
 });
 
-test('v30 vs v29 counterattack type: Charmander attacks Bulbasaur — counter VFX and audio follow poison (attack:water) in v30 while v29, reduced-motion, mute and animate-off boundaries hold', async ({ page }) => {
+test('v30 counterattack type: Charmander attacks Bulbasaur — counter VFX and audio follow poison (attack:water) in v30 while reduced-motion, mute and animate-off boundaries hold', async ({ page }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', err => errors.push(String(err)));
@@ -468,21 +443,6 @@ test('v30 vs v29 counterattack type: Charmander attacks Bulbasaur — counter VF
   expect(battleAudio30[2]!.atMs).toBeLessThanOrEqual(battleAudio30[3]!.atMs);
   expect(battleAudio30[3]!.atMs).toBeLessThanOrEqual(battleAudio30[4]!.atMs);
   for (const rec of battleAudio30) {
-    expect(rec.audioState).toBe('running');
-    expect(rec.sfxPlayedAfter).toBe(rec.sfxPlayedBefore + 1);
-  }
-
-  const f29 = buildRealDuelSave({ gameplayVersion: 29, starter0: 'charmander', starter1: 'bulbasaur', seed: 3 });
-  await importAndPrepare(page, f29);
-  const r29 = await runRealAttackAndRecord(page, f29, [
-    { name: 'v29-charmander-counter-grass-impact', match: { effect: 'impact', progress: 0.15, typeId: 'grass' } },
-  ]);
-  expect(r29.battleEvent).toMatchObject({ attackType: 'fire', counterType: 'grass', effectiveness: 200 });
-  const projColors29 = new Set(r29.frames.flatMap(f => f.frame.effects).filter(e => e.kind === 'projectile').map(e => e.color));
-  expect(projColors29).toEqual(new Set([TYPE_COLORS.fire, TYPE_COLORS.grass]));
-  const battleAudio29 = r29.audioTrace.filter(r => r.id !== 'select');
-  expect(battleAudio29.map(r => r.id)).toEqual(['attack:fire', 'superEffective', 'hit', 'hit']);
-  for (const rec of battleAudio29) {
     expect(rec.audioState).toBe('running');
     expect(rec.sfxPlayedAfter).toBe(rec.sfxPlayedBefore + 1);
   }
@@ -533,7 +493,6 @@ test('v30 vs v29 counterattack type: Charmander attacks Bulbasaur — counter VF
   expect(animateOffTrace.filter(r => r.id !== 'select').map(r => r.id)).toEqual(['attack:fire', 'superEffective', 'hit']);
 
   traceSummary.charmanderVsBulbasaurV30 = { battleEvent: r30.battleEvent, audioTrace: r30.audioTrace };
-  traceSummary.charmanderVsBulbasaurV29 = { battleEvent: r29.battleEvent, audioTrace: r29.audioTrace };
   traceSummary.charmanderVsBulbasaurV30ReducedMotion = { battleEvent: r30Reduced.battleEvent, audioTrace: r30Reduced.audioTrace };
   traceSummary.charmanderVsBulbasaurV30Muted = { battleEvent: r30Muted.battleEvent, audioTrace: r30Muted.audioTrace };
   traceSummary.charmanderVsBulbasaurV30AnimateOff = { audioTrace: animateOffTrace };
@@ -595,7 +554,7 @@ test('v30 KO & primary-dominant controls in real browser: poison KO plays attack
     const makeCase = async (
       label: string,
       opts: {
-        gv: 29 | 30;
+        gv: 30;
         attacker: { id: number; ownerId: number | null; kind: 'pokemon'; speciesId: string } | null;
         target: { id: number; ownerId: number | null; kind: 'pokemon'; speciesId: string } | null;
         counterDamage: number;
@@ -648,7 +607,7 @@ test('v30 KO & primary-dominant controls in real browser: poison KO plays attack
       const memory = opts.preTera ? { tera: new Map(opts.preTera) } : {};
       const look = battleLook(payload, view, known, new Map(), memory);
       const chosenSound = attackSound(look.attackType);
-      const counterSound = opts.gv >= 30 && opts.counterDamage > 0 && look.counterType ? attackSound(look.counterType) : null;
+      const counterSound = opts.counterDamage > 0 && look.counterType ? attackSound(look.counterType) : null;
       const fx = evaluateBattleHitFx({ actor: { x: 10, y: 10, footY: 16, scale: 1 }, target: { x: 80, y: 10, footY: 16, scale: 1 }, elapsedMs: 60, typeId: look.attackType, effectiveness: look.effectiveness, ko: look.targetDown });
       const beforeSfx = audio.diagnostics().sfxPlayed;
       audio.play(chosenSound);

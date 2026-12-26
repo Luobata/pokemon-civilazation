@@ -10,18 +10,17 @@ import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import { resolveFaithRound } from '../../src/core/faith-legends.ts';
 import { parseAuditAction } from '../../src/audit/commands.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 
-function setup(gameplayVersion?: GameplayVersion): GameSetup {
+function setup(): GameSetup {
   return { seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-    ...(gameplayVersion ? { gameplayVersion } : {}), players: [
+    gameplayVersion: 30, players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
     ] };
 }
 const act = (state: GameState, actorId: number, action: Command['action']) => step(state, { actorId, expectedSeq: state.commandSeq, action });
 function founded(): GameState {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   const civ = state.expansion!.civilization.players[0];
   civ.lifetimeOfferings = FAITH_RULES.foundLifetime; civ.offeringPoints = FAITH_RULES.foundCost + 100;
   const result = act(state, 0, { type: 'FoundFaith', legend: 'lugia', tenets: ['missionaries', 'shrineGold'] });
@@ -32,7 +31,7 @@ function founded(): GameState {
 test('faith initializes on games; founding needs lifetime offerings and a free legend', () => {
   expect(parseAuditAction({ type: 'FoundFaith', legend: 'kyogre', tenets: ['zealots', 'harmony'] })).toEqual({ type: 'FoundFaith', legend: 'kyogre', tenets: ['zealots', 'harmony'] });
   expect(() => parseAuditAction({ type: 'FoundFaith', legend: 'kyogre', tenets: ['zealots'] })).toThrow();
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   expect(act(state, 0, { type: 'FoundFaith', legend: 'lugia', tenets: ['missionaries', 'shrineGold'] }).ok).toBe(false);
   const next = founded();
   const hq = next.players[0].headquartersCityId;
@@ -44,7 +43,7 @@ test('faith initializes on games; founding needs lifetime offerings and a free l
 });
 
 test('faithful cities receive the legend blessing and tenet yields', () => {
-  const plain = createGame(setup(27)), next = founded();
+  const plain = createGame(setup()), next = founded();
   const id = next.players[0].headquartersCityId;
   const before = cityYield(plain, plain.cities[id]), after = cityYield(next, next.cities[id]);
   expect(after.research - before.research).toBe(1);
@@ -54,8 +53,9 @@ test('faithful cities receive the legend blessing and tenet yields', () => {
 test('spreading builds pressure and converts at the threshold; passive spread reaches nearby cities', () => {
   const state = founded();
   const hq = state.cities[state.players[0].headquartersCityId];
-  const near = createCity(950, 1, { q: hq.position.q + 3, r: hq.position.r }, false);
+  const near = createCity(950, 1, { q: hq.position.q + 1, r: hq.position.r }, false);
   state.cities[950] = near;
+  state.round++; // The founding city must have been converted for one round.
   const before = state.expansion!.civilization.players[0].offeringPoints;
   const spread = act(state, 0, { type: 'SpreadFaith', cityId: 950 });
   expect(spread.ok).toBe(true);
@@ -79,14 +79,14 @@ test('majority faith with a follower in every rival wins the faith victory', () 
 });
 
 test('gameplay v9 keeps exact save/load and replay', () => {
-  const session = new GameSession({ ...setup(27), multiplayer: undefined, players: [
+  const session = new GameSession({ ...setup(), multiplayer: undefined, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'conservative', leaderId: 'joy' }] });
   for (let turn = 0; turn < 50; turn++) {
     const current = session.getState();
     if (current.outcome) break;
     expect(session.submit({ actorId: current.activePlayerId, expectedSeq: current.commandSeq, action: { type: 'EndTurn' } }).ok).toBe(true);
   }
-  const saved = session.save(), loaded = new GameSession(setup(27));
+  const saved = session.save(), loaded = new GameSession(setup());
   loaded.load(saved);
   expect(loaded.save()).toBe(saved);
   expect(canonicalSerialize(replay(session.exportLog()))).toBe(canonicalSerialize(session.getState()));

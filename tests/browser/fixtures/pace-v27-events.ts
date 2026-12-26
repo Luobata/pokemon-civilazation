@@ -11,19 +11,19 @@ import { serializeSave } from '../../../src/app/save.ts';
 import type { CommandLog } from '../../../src/app/session.ts';
 import type { AiPersonality, Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
-// Real v27 games (pace-v27 events lane): the AI plays every seat (seat 0 is the human seat), nothing is patched, so saves replay exactly.
-const setupFor = (seed: number, personality: AiPersonality, roundLimit: 100 | 200): GameSetup => ({ seed, width: 24, height: 16, roundLimit, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+// real games (pace-v27 events lane): the AI plays every seat (seat 0 is the human seat), nothing is patched, so saves replay exactly.
+const setupFor = (seed: number, personality: AiPersonality, roundLimit: 100 | 200): GameSetup => ({ seed, width: 24, height: 16, roundLimit, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality }))] });
-export type V27Fixture = { state: GameState; save: string; seed: number };
+export type EventFixture = { state: GameState; save: string; seed: number };
 
-function play(setup: GameSetup, pick: (view: PlayerView) => boolean): V27Fixture | null {
+function play(setup: GameSetup, pick: (view: PlayerView) => boolean): EventFixture | null {
   const content = contentFor(setup);
   let state = createGame(setup, content);
   const commands: Command[] = [], memory: RejectedCitySite[] = [];
   while (!state.outcome && state.commandSeq < 100_000) {
     const view = observe(state, state.activePlayerId, content);
     if (state.activePlayerId === 0 && pick(view)) {
-      const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+      const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
       return { state, save: serializeSave(state, log), seed: setup.seed };
     }
     let command = planNext(view, { ...RULE_QUERIES, content }, memory);
@@ -38,8 +38,8 @@ function play(setup: GameSetup, pick: (view: PlayerView) => boolean): V27Fixture
   }
   return null;
 }
-const cache: Record<string, V27Fixture | null> = {};
-function first(key: string, setups: GameSetup[], pick: (view: PlayerView) => boolean): V27Fixture | null {
+const cache: Record<string, EventFixture | null> = {};
+function first(key: string, setups: GameSetup[], pick: (view: PlayerView) => boolean): EventFixture | null {
   if (key in cache) return cache[key];
   for (const setup of setups) { const found = play(setup, pick); if (found) return cache[key] = found; }
   return cache[key] = null;

@@ -1,5 +1,5 @@
 // depth-v26 §6 (presentation only): the world page opens on next-action cards with locate buttons and the conference
-// bracket; the victory page shows a pixel banner, a route map and hover-card denominators per path. A real v24 game
+// bracket; the victory page shows a pixel banner, a route map and hover-card denominators per path. A real game
 // (the AI plays every seat, nothing patched) loaded through the menu; input is real clicks, hovers and Shift+click end turn.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -12,7 +12,7 @@ import { isMapUnit } from '../../src/core/model.ts';
 const shots = process.env.E2E_SCREENSHOT_DIR ? `${process.env.E2E_SCREENSHOT_DIR}/world-ui` : 'test-results/screenshots/world-ui';
 const phase = process.env.WORLD_UI_PHASE ?? 'after';
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'late.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await page.locator('#animate').uncheck();

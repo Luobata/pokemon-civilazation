@@ -1,4 +1,5 @@
 import { clonePlain } from '../core/clone.ts';
+import { isGameplayVersion } from '../content/eras.ts';
 import { gameVersions } from '../core/versions.ts';
 import { RULE_QUERIES } from '../ai/query.ts';
 import { rememberCityRejection } from '../ai/memory.ts';
@@ -23,9 +24,10 @@ export type CommandLog = { version: 1; schemaVersion: GameState['schemaVersion']
 
 export function replay(log: CommandLog, through = log.commands.length, checkpoint?: GameState, content: Content = contentFor(log.setup), observer?: ReplayStepObserver): GameState {
   const versions = gameVersions();
+  if (!isGameplayVersion(log.setup?.gameplayVersion)) throw new Error('仅支持 v30 回放，旧版命令日志无法载入。');
   if (log.version !== 1 || log.schemaVersion !== versions.schemaVersion || log.rulesVersion !== versions.rulesVersion || log.contentVersion !== content.version
     || !Number.isInteger(through) || through < 0 || through > log.commands.length) throw new Error('Unsupported log or replay sequence.');
-  let state = createGame(log.setup, content, { replay: true });
+  let state = createGame(log.setup, content);
   if (checkpoint) {
     if (checkpoint.schemaVersion !== log.schemaVersion || !Number.isSafeInteger(checkpoint.commandSeq)
       || checkpoint.commandSeq < 0 || checkpoint.commandSeq > through) throw new Error('Checkpoint does not match this log.');

@@ -1,4 +1,4 @@
-// Gameplay v27 ⑤ (docs/design/pace-v27.md §6): Max raids — shields, phases, the den Dynamax, roles, support, contribution, catch chances
+// Gameplay v30 ⑤ (docs/design/pace-v27.md §6): Max raids — shields, phases, the den Dynamax, roles, support, contribution, catch chances
 // in id order, the reward preview = the settlement, fog and v26 neutrality; the AI's Dynamax, team and attack scores.
 import { describe, expect, test } from 'vitest';
 import { contentFor } from '../../src/content/units.ts';
@@ -20,9 +20,8 @@ import { depthWorldCards } from '../../src/browser/late-game-ui.ts';
 import { maxRaidPanelMarkup } from '../../src/browser/max-raid-ui.ts';
 import { buildScene } from '../../src/browser/render/scene.ts';
 
-type Version = 27;
-const setup = (gameplayVersion: Version = 27, players = 2): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
-  eraProgression: 'simple-v1' as const, gameplayVersion, players: [
+const setup = (players = 2): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
+  eraProgression: 'simple-v1' as const, gameplayVersion: 30, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const }, ...Array.from({ length: players - 1 }, (_, index) => ({ id: index + 1, controller: 'ai' as const })),
   ] });
 const order = (state: GameState, action: Command['action'], content: Content, actorId = 0) => step(state, { actorId, expectedSeq: state.commandSeq, action }, content);
@@ -44,8 +43,8 @@ function freeAt(state: GameState, around: Hex, distance: number, content: Conten
   return unique[skip]!;
 }
 /** A game with an open raid den at round 90 (every civilization has explored it, unless `explore` is false). */
-function openRaid(version: Version, players = 2, explore = true) {
-  const state0 = createGame(setup(version, players)), content = contentFor(state0.setup);
+function openRaid(players = 2, explore = true) {
+  const state0 = createGame(setup(players)), content = contentFor(state0.setup);
   state0.round = 84;
   let state = endRound(state0, content);
   state.round = 89;
@@ -73,16 +72,16 @@ describe('shield arithmetic (pure, shared by authority and preview)', () => {
     expect(['melee', 'fast', 'siege'].map(role => raidRole(role as never))).toEqual(['breaker', 'breaker', 'breaker']);
     expect(['ranged', 'air', 'naval'].map(role => raidRole(role as never))).toEqual(['dealer', 'dealer', 'dealer']);
     expect(raidRole('scout')).toBe('support');
-    expect(raidContribution({ 0: 30, 1: 5 }, { broken: { 1: 2, 2: 1 }, healed: { 2: 10 } }, contentFor(setup(27)))).toEqual({ 0: 30, 1: 35, 2: 25 });
+    expect(raidContribution({ 0: 30, 1: 5 }, { broken: { 1: 2, 2: 1 }, healed: { 2: 10 } }, contentFor(setup()))).toEqual({ 0: 30, 1: 35, 2: 25 });
   });
 });
 
-describe('v27 Max raid in a game', () => {
+describe('v30 Max raid in a game', () => {
   test('the boss starts with shieldBase + ⌈living / 2⌉ shields in phase one; dens are public to every civilization', () => {
-    const { raid, state, content } = openRaid(27), shields = EVENTS_TUNING.shieldBase + 1;
+    const { raid, state, content } = openRaid(), shields = EVENTS_TUNING.shieldBase + 1;
     expect(raid.max).toEqual({ shields, shieldMax: shields, phase: 1, broken: {}, healed: {}, dynamax: {} });
     expect(observe(state, 0, content).expansion!.raids!.active!.max).toMatchObject({ shields, shieldMax: shields, phase: 1, dynamaxUsed: false });
-    const hidden = openRaid(27, 2, false);
+    const hidden = openRaid(2, false);
     for (const id of [0, 1]) {
       expect(hidden.state.knowledge[id].exploredTileIds.includes(hidden.raid.tileIndex)).toBe(false);
       const view = observe(hidden.state, id, hidden.content);
@@ -92,7 +91,7 @@ describe('v27 Max raid in a game', () => {
     }
   });
   test('an attack breaks shields and deals the previewed damage; the ledger and the preview card follow', () => {
-    const { state, content, raid, boss } = openRaid(27);
+    const { state, content, raid, boss } = openRaid();
     const hitter = place(state, content, 'machamp', freeAt(state, boss.position, 1, content));
     const preview = previewAttack(observe(state, 0, content), hitter, { kind: 'unit', id: raid.unitId }, content);
     if (!preview.ok) throw new Error(preview.reason);
@@ -117,7 +116,7 @@ describe('v27 Max raid in a game', () => {
     expect(scene.units.find(item => item.unit.id === raid.unitId)?.max).toEqual({ shields: after.max!.shields, shieldMax: EVENTS_TUNING.shieldBase + 1, phase: 1 });
   });
   test('RaidDynamax: once per civilization per raid, within 2 tiles, free, until the raid ends', () => {
-    const { state, content, raid, boss } = openRaid(27);
+    const { state, content, raid, boss } = openRaid();
     const far = place(state, content, 'pidgeot', freeAt(state, boss.position, 3, content));
     const near = place(state, content, 'pidgeot', freeAt(state, boss.position, 2, content));
     const stock = JSON.stringify(state.expansion!.essences!.stock[0]);
@@ -134,7 +133,7 @@ describe('v27 Max raid in a game', () => {
     expect(planMaxRaidAction(observe(used.state, 0, content), content)).toBeNull();
   });
   test('round end: phase two strikes 2 tiles away; support heals neighbours and counts as contribution', () => {
-    const { state, content, raid, boss } = openRaid(27);
+    const { state, content, raid, boss } = openRaid();
     raid.max!.phase = 2; raid.max!.shields = 2;
     const two = place(state, content, 'machamp', freeAt(state, boss.position, 2, content), 1);
     const scout = place(state, content, 'pidgeotto', freeAt(state, boss.position, 2, content, 1));
@@ -148,7 +147,7 @@ describe('v27 Max raid in a game', () => {
     expect(next.expansion!.raids!.active!.max!.healed[0]).toBeGreaterThanOrEqual(EVENTS_TUNING.supportHeal);
   });
   test('knocked out: the top contributor gets the boss, the others with ≥ 10% roll catch chances in id order from state.rng', () => {
-    const { state, content, raid, boss } = openRaid(27, 4);
+    const { state, content, raid, boss } = openRaid(4);
     raid.damage = { 1: 40, 2: 25, 3: 2 }; raid.max!.broken = { 2: 2 };
     raid.max!.shields = 0; raid.max!.phase = 2;
     (state.units[raid.unitId] as { hp: number }).hp = 1;
@@ -175,7 +174,7 @@ describe('v27 Max raid in a game', () => {
     expect(JSON.stringify(ok(order(state, { type: 'Attack', unitId: hitter, target: { kind: 'unit', id: raid.unitId } }, content)).events)).toBe(JSON.stringify(result.events));
   });
   test('a boss that leaves pays the participation gold to every share of at least 10%', () => {
-    const { state, content, raid } = openRaid(27);
+    const { state, content, raid } = openRaid();
     raid.damage = { 0: 30, 1: 2 };
     const gold = [state.players[0].gold, state.players[1].gold];
     state.round = raid.endsAtRound;
@@ -184,14 +183,14 @@ describe('v27 Max raid in a game', () => {
     expect(next.players[0].gold - gold[0]).toBeGreaterThanOrEqual(EVENTS_TUNING.participationGold);
   });
   test('reward preview: the viewer\'s share, catch chance and gold from the public ledger', () => {
-    const { state, content, raid } = openRaid(27);
+    const { state, content, raid } = openRaid();
     raid.damage = { 0: 22, 1: 78 };
     const preview = raidPreview(observe(state, 0, content), content)!;
     expect(preview).toMatchObject({ own: 22, total: 100, sharePercent: 22, leading: false, catchChance: 52, gold: 132 });
     expect(raidPreview(observe(state, 1, content), content)).toMatchObject({ leading: true, catchChance: null });
   });
   test('AI: a lone healthy Pokémon walks to the den; attacks on the boss are military work with the role bonus', () => {
-    const { state, content, raid, boss } = openRaid(27);
+    const { state, content, raid, boss } = openRaid();
     const walker = place(state, content, 'machamp', freeAt(state, boss.position, 3, content));
     const view = observe(state, 0, content);
     expect(raidMoveTargets(view).get(walker)).toEqual(boss.position);

@@ -22,7 +22,7 @@ import type { GameSetup } from '../src/core/model.ts';
 const args = process.argv.slice(2), flag = (name: string, fallback: string) => args[args.indexOf(name) + 1] && args.includes(name) ? args[args.indexOf(name) + 1] : fallback;
 const teams = Number(flag('--teams', '1000')), [lowSeed, highSeed] = flag('--seeds', '31-38').split('-').map(Number);
 const v30Only = args.includes('--v30-only');
-const setup = (seed: number): GameSetup => ({ seed, width: 40, height: 26, roundLimit: 200, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setup = (seed: number): GameSetup => ({ seed, width: 40, height: 26, roundLimit: 200, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'ai' }, { id: 1, controller: 'ai' }, { id: 2, controller: 'ai' }, { id: 3, controller: 'ai' }] });
 const withTuning = (content: Content, patch: Partial<NonNullable<Content['depth26']>>): Content => ({ ...content, depth26: { ...content.depth26!, ...patch } });
 const withConferenceTuning = (
@@ -94,7 +94,7 @@ function measureConference(season: number, options: { npcBasePower?: number; npc
   for (const seed of seeds) {
     const content = withConferenceTuning(contentFor(setup(seed)), options);
     const pool = content.regionalDex!.speciesIds.filter(id => stageFilter === 'stage3' ? content.species[id].stage === 3 : content.species[id].stage >= 2);
-    const npcs = championshipNpcEntrants(seed, season, content, [], v30);
+    const npcs = championshipNpcEntrants(seed, season, content, []);
     for (let team = 0; team < Math.ceil(teams / 4); team++) for (const npc of npcs) {
       if (resolveTeamBattle(randomTeam(content, pool, 6, `c-${seed}-${team}`), npc.roster.map(member => fighterFromCombatant(member, content)), stableSeed('cal-c', seed, team, npc.entrantId), 'grassland').winnerSide === 'home') wins++;
       total++;
@@ -103,7 +103,7 @@ function measureConference(season: number, options: { npcBasePower?: number; npc
   return pct(wins, total);
 }
 
-lines.push('', '## Conference base power (`pace27.trainers.npcBasePower`, six random stage-3 regional Pokémon, v29)', '', '| npcBasePower | season 1 | season 3 | season 4 | season 8 |', '| --- | --- | --- | --- | --- |');
+lines.push('', '## Conference base power (`pace27.trainers.npcBasePower`, six random stage-3 regional Pokémon, v30)', '', '| npcBasePower | season 1 | season 3 | season 4 | season 8 |', '| --- | --- | --- | --- | --- |');
 for (const base of [700, 850, 1000, 1100, 1150, 1300]) {
   const cells = [1, 3, 4, 8].map(season => measureConference(season, { npcBasePower: base }, false));
   lines.push(`| ${base} | ${cells.join(' | ')} |`);

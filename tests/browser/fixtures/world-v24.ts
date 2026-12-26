@@ -13,8 +13,8 @@ import { serializeSave } from '../../../src/app/save.ts';
 import type { CommandLog } from '../../../src/app/session.ts';
 import type { Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
-// Real v24 games: the AI plays every seat (seat 0 is the human seat), nothing is patched, so saves replay exactly.
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+// real games: the AI plays every seat (seat 0 is the human seat), nothing is patched, so saves replay exactly.
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality: 'aggressive' as const }))] });
 export type V24Fixture = { state: GameState; save: string; id: number };
 
@@ -27,7 +27,7 @@ function play(seed: number, pick: (view: PlayerView) => number | undefined): V24
     const view = observe(state, state.activePlayerId, content);
     const id = state.activePlayerId === 0 ? pick(view) : undefined;
     if (id !== undefined) {
-      const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+      const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
       return { state, save: serializeSave(state, log), id };
     }
     let command = planNext(view, { ...RULE_QUERIES, content }, memory);
@@ -56,8 +56,8 @@ export const gymFixture = () => first('gym', [1, 2, 3, 4, 5], view => view.units
   const team = viewGymTeam(view, gym.id, contentFor(setupFor(1)));
   return team.length > 0 && viewGymBlocker(view, gym.id, team) === null;
 })?.id);
-/** Seat 0's turn after the first league conference was held (id = the round): gyms, nests and a bracket to show. */
-export const lateWorldFixture = () => first('late-world', [1, 2, 3], view =>
-  view.round >= 42 && view.expansion?.civilization.championship.history.length ? view.round : undefined);
+/** Seat 0's turn after the first league conference was held (id = the round): a gym and a second visible capture target to locate on round 43. */
+export const lateWorldFixture = () => first('late-world', [2], view =>
+  view.round >= 43 && view.expansion?.civilization.championship.history.length ? view.round : undefined);
 /** Seat 0 sees its rival's warning (id = the warned tile). */
 export const rivalWarningFixture = () => first('rival-warning', [1, 2], view => view.expansion?.rivals?.pending?.tileIndex);

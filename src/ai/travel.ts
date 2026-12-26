@@ -17,9 +17,7 @@ import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
 import type { Hex } from '../core/hex.ts';
 import type { MapUnit, PlayerView } from '../core/model.ts';
 import { isFlying, waterAccess } from '../core/movement.ts';
-import { featureMoveExtra, isDeep, isLandmarkTile, isPeak, riverCrossingExtra } from '../core/terrain.ts';
-import { moveTerrain, roadStepTier, terrainStepCost } from '../core/roads.ts';
-import type { MoveTerrain } from '../core/roads.ts';
+import { featureMoveExtra, isDeep, isLandmarkTile, isPeak } from '../core/terrain.ts';
 
 /** How a unit crosses the map: what it may enter is decided by its kind and, for land units, its civilization's water access. */
 export type Mover = { kind: 'flying' | 'amphibious' | 'naval' | 'land'; access: 0 | 1 | 2 };
@@ -33,7 +31,7 @@ export function moverOf(view: PlayerView, unit: UnitIdentity, content: Content =
 
 type FieldCache = { adjacency: number[][]; fields: Map<string, Int32Array>; forwardFields: Map<string, Int32Array>; ground?: string };
 /**
- * Fields across views: a field depends only on the ground the player knows (biomes and features of explored tiles, the v28 roads and
+ * Fields across views: a field depends only on the ground the player knows (biomes and features of explored tiles,
  * storms), the move costs, the mover key and whether the unit that first asked for it in a view floats (ghosts ignore hills and rivers).
  * Views are rebuilt for every command while that ground rarely changes, so a field computed for one view is reused for the next one with
  * the same `ground` string — exactly the field the view would compute itself. Bounded, least recently used first out; fields are read-only.
@@ -47,17 +45,15 @@ const BIOME_CODES: Record<string, string> = { grassland: 'g', forest: 'f', mount
 const moveCostKeys = new WeakMap<object, string>();
 function groundOf(view: PlayerView, cache: FieldCache, content: Content): string {
   if (cache.ground !== undefined) return cache.ground;
-  const map = view.map, features = map.features, terrain = moveTerrain(view);
+  const map = view.map, features = map.features;
   let costs = moveCostKeys.get(content.moveCosts);
   if (costs === undefined) { costs = JSON.stringify(content.moveCosts); moveCostKeys.set(content.moveCosts, costs); }
   let tiles = '';
   for (const biome of map.tiles) tiles += biome === null ? '.' : BIOME_CODES[biome] ?? `(${biome})`;
   const featureText = features ? [features.hills, features.peaks, features.rivers, features.lakes, features.deep].map(list => list.join(',')).join('/')
     + `/${features.landmarks.map(site => `${site.tileIndex}:${site.id}`).join(',')}` : '-';
-  let roads = '';
-  if (terrain) for (let index = 0; index < terrain.roads.length; index++) if (terrain.roads[index] || terrain.storms[index]) roads += `${index}:${terrain.roads[index]}${terrain.storms[index] ? 's' : ''},`;
   // Interned to a short id (the counter never repeats, so a cleared table never maps two grounds to one id).
-  const text = `${map.width}x${map.height}${map.wrap ? 'w' : ''}|${costs}|${tiles}|${featureText}|${roads}`;
+  const text = `${map.width}x${map.height}${map.wrap ? 'w' : ''}|${costs}|${tiles}|${featureText}`;
   let id = groundIds.get(text);
   if (id === undefined) {
     if (groundIds.size >= GROUND_IDS_MAX) groundIds.clear();
@@ -103,17 +99,6 @@ function stepCost(view: PlayerView, mover: Mover, from: number, to: number, cont
   if (mover.kind !== 'flying' && !water && biome === 'volcano' && !unitDefinition(sample, content).terrain.includes('volcano')) return INF;
   return content.moveCosts[biome] + featureMoveExtra(map, from, to, sample, content);
 }
-/**
- * v28 §1-B / §1-C: the step cost on the roads and storms the AI knows, priced as the authority does. The field loops call this only when
- * the entered tile has a road or a storm (a typed-array read), so `stepCost` keeps its v27 shape and stays inlined in the hot loops.
- * Steps priced before the plain land cost (unexplored, water, boarding / landing) are left as they are.
- */
-function terrainCost(view: PlayerView, mover: Mover, from: number, to: number, cost: number, terrain: MoveTerrain, content: Content, sample: UnitIdentity): number {
-  const map = view.map, biome = map.tiles[to], source = map.tiles[from];
-  if (biome === null || biome === 'ocean' || (mover.kind === 'land' && source === 'ocean')) return cost;
-  const tier = roadStepTier(terrain, from, to);
-  return terrainStepCost(cost, terrain, to, tier, tier ? riverCrossingExtra(map, from, to, sample, content) : 0);
-}
 /** Forward shortest-path field from a single `origin` tile (exact dual of `travelDistance(view, unit, origin, target)` for every target). */
 export function forwardTravelField(view: PlayerView, unit: UnitIdentity, origin: Hex, content: Content = contentForView(view)): Int32Array | null {
   if (!view.map.features) return null;
@@ -126,7 +111,7 @@ export function forwardTravelField(view: PlayerView, unit: UnitIdentity, origin:
   const cached = cache.forwardFields.get(key);
   if (cached) return cached;
   const dist = sharedField(view, cache, `forward:${key}`, unit, content, () => {
-    const n = view.map.tiles.length, dist = new Int32Array(n).fill(INF), terrain = moveTerrain(view);
+    const n = view.map.tiles.length, dist = new Int32Array(n).fill(INF);
     const buckets: number[][] = [[]];
     dist[start] = 0;
     buckets[0].push(start);
@@ -137,9 +122,8 @@ export function forwardTravelField(view: PlayerView, unit: UnitIdentity, origin:
         const from = bucket[k];
         if (dist[from] !== d) continue;
         for (const to of cache.adjacency[from]) {
-          let cost = stepCost(view, mover, from, to, content, unit);
+          const cost = stepCost(view, mover, from, to, content, unit);
           if (cost >= INF) continue;
-          if (terrain !== undefined && (terrain.roads[to] | terrain.storms[to]) !== 0) cost = terrainCost(view, mover, from, to, cost, terrain, content, unit);
           const next = d + cost;
           if (next < dist[to]) { dist[to] = next; (buckets[next] ??= []).push(to); }
         }
@@ -168,7 +152,7 @@ function fieldFor(view: PlayerView, mover: Mover, unit: UnitIdentity, targets: r
   const cached = cache.fields.get(key);
   if (cached) return cached;
   const dist = sharedField(view, cache, `back:${key}`, unit, content, () => {
-    const n = view.map.tiles.length, dist = new Int32Array(n).fill(INF), terrain = moveTerrain(view);
+    const n = view.map.tiles.length, dist = new Int32Array(n).fill(INF);
     // Bucket queue over small integer costs (Dial's algorithm): deterministic, linear in the map size.
     const buckets: number[][] = [[]];
     for (const index of sources) { dist[index] = 0; buckets[0].push(index); }
@@ -180,9 +164,8 @@ function fieldFor(view: PlayerView, mover: Mover, unit: UnitIdentity, targets: r
         if (dist[to] !== d) continue;
         // Backwards: a unit standing on `from` pays the cost of entering `to`.
         for (const from of cache.adjacency[to]) {
-          let cost = stepCost(view, mover, from, to, content, unit);
+          const cost = stepCost(view, mover, from, to, content, unit);
           if (cost >= INF) continue;
-          if (terrain !== undefined && (terrain.roads[to] | terrain.storms[to]) !== 0) cost = terrainCost(view, mover, from, to, cost, terrain, content, unit);
           const next = d + cost;
           if (next < dist[from]) { dist[from] = next; (buckets[next] ??= []).push(from); }
         }
@@ -224,7 +207,7 @@ export function walkerTravel(view: PlayerView, unit: UnitIdentity, from: Hex, ta
  * W5 A5 (v30): backward shortest-path travel field to `targets` that never enters any tile in `blockedTiles`
  * (used for unescorted settlers routing around tiles within 2 hexes of visible active nests).
  * Tiles inside `blockedTiles` still receive the cost of stepping out onto a safe tile, but never propagate further.
- * Does not touch `groundFields` or any v27–v29 cache.
+ * Does not touch `groundFields`.
  */
 export function avoidingTravelField(
   view: PlayerView,
@@ -265,7 +248,6 @@ export function avoidingTravelField(
   }
   const baseMover = moverOf(view, unit, content);
   const mover: Mover = walkerOnly && baseMover.kind === 'land' ? { kind: 'land', access: 0 } : baseMover;
-  const terrain = moveTerrain(view);
   for (let d = 0; d < buckets.length; d++) {
     const bucket = buckets[d];
     if (!bucket) continue;
@@ -273,11 +255,8 @@ export function avoidingTravelField(
       const to = bucket[k];
       if (dist[to] !== d) continue;
       for (const from of cache.adjacency[to]) {
-        let cost = stepCost(view, mover, from, to, content, unit);
+        const cost = stepCost(view, mover, from, to, content, unit);
         if (cost >= INF) continue;
-        if (terrain !== undefined && (terrain.roads[to] | terrain.storms[to]) !== 0) {
-          cost = terrainCost(view, mover, from, to, cost, terrain, content, unit);
-        }
         const next = d + cost;
         if (next < dist[from]) {
           dist[from] = next;

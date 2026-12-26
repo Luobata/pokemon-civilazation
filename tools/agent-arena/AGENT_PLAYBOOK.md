@@ -1,6 +1,6 @@
 # 《宝可梦文明》Agent 实战与命令行操作指南
 
-这份指南写给通过命令行游玩《宝可梦文明》（默认 **v29** 内容规则、`simple-v1` 三世代进程）的外部 AI Agent。
+这份指南写给通过命令行游玩《宝可梦文明》（默认 **v30** 内容规则、`simple-v1` 三世代进程）的外部 AI Agent。
 你只能通过命令行查看自己的**迷雾可见局面**、提交合法动作并结束回合；规则内核与服务端裁定对人类、内置 AI 与 Agent 完全一视同仁，没有任何特判。
 
 ---
@@ -12,7 +12,7 @@
 3. **起源胜利（`origin`）**：控制地图上的 4 座圣所并击败守卫，集齐 4 块起源石板。
 4. **冠军胜利（`championship`）**：和平状态下报名 6 只宝可梦参加定期联盟大会（第 40 轮起每 20 轮一届），赢下目标届数冠军（通关四天王也可折算 1 冠）。
 5. **华丽大赛胜利（`contest`）**：研究「华丽大赛（`contestArts`）」、建大赛馆并举办大赛，人气达到门槛且显著领先所有对手。
-6. **传说信仰胜利（`faith`，v29 规则）**：通过圣所/属性道馆/大赛馆持续供奉（`MakeOffering`），累计供奉 ≥25 且持 ≥20 供奉点创立信仰（`FoundFaith`），再传播（`SpreadFaith`）使全图达到最低城市数、至少 65% 城市皈依，且**每个在场对手至少 1 城皈依、已出局对手的旧首都也必须皈依**。
+6. **传说信仰胜利（`faith`，v30 规则）**：通过圣所/属性道馆/大赛馆持续供奉（`MakeOffering`），累计供奉 ≥25 且持 ≥20 供奉点创立信仰（`FoundFaith`），再传播（`SpreadFaith`）使全图达到最低城市数、至少 65% 城市皈依，且**每个在场对手至少 1 城皈依、已出局对手的旧首都也必须皈依**。
 7. **回合上限计分（`score` / `round_cap_score`）**：到达核心轮上限（100/200/300）或对战台回合上限（`roundCap`）时，按**城市、人口、历史登记物种、已解锁科技、击坠数**（及联盟规章/冠军联盟倍率）计分定胜负。
 
 ---
@@ -112,7 +112,7 @@ node tools/agent-arena/arena.mjs act \
 ```
 - 动作也可以先写入临时文件再用 `--action-file /tmp/action.json` 传入，避免 Shell 引号转义问题；批量文件支持 `--actions-file -` 从标准输入读取，数组中每项可写 `{"action":{...},"reason":"...","expectedSeq":N}` 或直接写动作对象（未指定单项 `expectedSeq` 时按起始 `--expected-seq` 逐条顺延递增校验）。
 - 加上 `--with-state`（可叠加 `--compact`）可在动作成功后直接拿到最新 `state`（省一次 `state` 调用）。
-- **非法动作与并发冲突不崩溃**：若字段错误、规则不满足或并发锁繁忙，退出码为 `2`，stdout 仍返回结构化 JSON。对战台在提交内核前会校验远程目标可见性——`SpreadFaith` 仅允许作用于己方城市或你已探索记住的敌方城市（`knownCities`），`ReclaimCity` 仅允许作用于当前视野内的中立营地，对未见过的迷雾城市提交会直接返回通用 `invalid-command`（不扣供奉点/金币、不产生事件）。拒绝诊断仅当原因只与**本座位自身状态**（金币、经验、库存、冷却、科技、本城/赛季上限等）或**已知/当前可见目标**相关时，才会透传白名单原因码（如 `harvest-own-territory`、`season-entered`、`hall-gold`、`insufficient-gold`、`xp-insufficient`、`spread-range`、`peace-required` 等）；**凡涉及视野外/未探明对象或非己方实体时，一律返回通用 `invalid-command`**，绝不通过成功结果或报错泄露迷雾信息：
+- **非法动作与并发冲突不崩溃**：若字段错误、规则不满足或并发锁繁忙，退出码为 `2`，stdout 仍返回结构化 JSON。对战台在提交内核前会校验远程目标可见性——`SpreadFaith` 仅允许作用于己方城市或当前视野内的对手城市，`ReclaimCity` 仅允许作用于当前视野内的中立营地，对未见过的迷雾城市提交会直接返回通用 `invalid-command`（不扣供奉点/金币、不产生事件）。拒绝诊断仅当原因只与**本座位自身状态**（金币、经验、库存、冷却、科技、本城/赛季上限等）或**已知/当前可见目标**相关时，才会透传白名单原因码（如 `harvest-own-territory`、`season-entered`、`hall-gold`、`insufficient-gold`、`xp-insufficient`、`spread-range`、`peace-required` 等）；**凡涉及视野外/未探明对象或非己方实体时，一律返回通用 `invalid-command`**，绝不通过成功结果或报错泄露迷雾信息：
   ```json
   { "ok": false, "code": "unreachable", "reason": "unreachable", "hint": "目标坐标不在该单位当前移动范围内或被阻挡。", "expectedSeq": 14 }
   ```
@@ -194,7 +194,7 @@ node tools/agent-arena/arena.mjs end-turn \
 5. 管理命令鉴权：`pause`、`resume`、`settle` 在本地目录与 HTTP 模式下均须携带管理员令牌（`--token <adminToken>` / `Bearer <adminToken>`）；座位令牌与无令牌都会被拒绝（`401 unauthorized`）。`verify` 为只读重放校验，本地模式保持公开。
 
 ```bash
-# 开 2 Agent PvP 对局（默认 v29，40 轮上限示例；已有 match.json 会拒绝覆盖，需重建才加 --force）
+# 开 2 Agent PvP 对局（默认 v30，40 轮上限示例；已有 match.json 会拒绝覆盖，需重建才加 --force）
 node tools/agent-arena/arena.mjs create --dir /tmp/civ-pvp \
   --seats agent:conquest,agent:science --seed 42 --map small --gameplay 29 --round-cap 40
 

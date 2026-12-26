@@ -2,7 +2,6 @@ import { expect, test } from 'vitest';
 import { GAME_CONTENT, contentFor } from '../../src/content/units.ts';
 import { LEGEND_RULES, LEGEND_WONDERS, legendCost } from '../../src/content/legend-wonders.ts';
 import type { LegendWonderId } from '../../src/content/legend-wonders.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { planNext } from '../../src/ai/plan.ts';
 import { rememberCityRejection } from '../../src/ai/memory.ts';
@@ -21,14 +20,14 @@ import { playerPolicyEffects } from '../../src/core/policies.ts';
 import { completeLegendWonder, legendWonderBlocker, recordLegends } from '../../src/core/legends.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
-const duel = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const hq = (state: GameState, playerId: number) => state.cities[state.players[playerId].headquartersCityId];
 const queueWonder = (state: GameState, playerId: number, legendId: LegendWonderId) => step({ ...state, activePlayerId: playerId },
   { actorId: playerId, expectedSeq: state.commandSeq, action: { type: 'SetProductionQueue', cityId: hq(state, playerId).id, orders: [{ item: { kind: 'legend', defId: legendId } }] } });
 
 test('legend wonders initialize deterministically; trace sites sit off cities', () => {
-  const first = createGame(duel(27)), second = createGame(duel(27));
+  const first = createGame(duel()), second = createGame(duel());
   expect(second.rng).toEqual(first.rng);
   expect(second.map).toEqual(first.map);
   expect(second.expansion!.world).toEqual(first.expansion!.world);
@@ -38,11 +37,11 @@ test('legend wonders initialize deterministically; trace sites sit off cities', 
   const tiles = Object.values(ledger.sites) as number[];
   expect(new Set(tiles).size).toBe(tiles.length);
   for (const city of Object.values(second.cities)) expect(tiles).not.toContain(hexToIndex(city.position, second.map));
-  expect(gameVersions(second.setup)).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
+  expect(gameVersions()).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
 });
 
 test('a Pokémon on a trace site finds the clue (with 野外观察); clues are private', () => {
-  const state = createGame(duel(27));
+  const state = createGame(duel());
   const site = state.expansion!.legends!.sites.articuno!;
   state.units[9000] = createMapUnit({ kind: 'pokemon', speciesId: 'pidgey' }, 9000, 0, indexToHex(site, state.map), GAME_CONTENT);
   expect(recordLegends(state, [])).toEqual([]); // no 野外观察 yet
@@ -56,7 +55,7 @@ test('a Pokémon on a trace site finds the clue (with 野外观察); clues are p
 });
 
 test('starting a wonder needs a clue, the generation and the site; completion is unique and refunds rivals', () => {
-  const state = createGame(duel(27));
+  const state = createGame(duel());
   const ledger = state.expansion!.legends!;
   expect(queueWonder(state, 0, 'mew').ok).toBe(false); // no clue
   ledger.clues[0] = ['mew']; ledger.clues[1] = ['mew'];
@@ -78,7 +77,7 @@ test('starting a wonder needs a clue, the generation and the site; completion is
 });
 
 test('a wonder adds its city yield and empire effect, and changes hands with the city', () => {
-  const state = createGame(duel(27));
+  const state = createGame(duel());
   const city = hq(state, 0), before = cityYield(state, city), effects = playerPolicyEffects(state, 0);
   state.expansion!.legends!.wonders.articuno = { cityId: city.id, builderId: 0, round: 1 };
   const after = cityYield(state, city);
@@ -89,8 +88,8 @@ test('a wonder adds its city yield and empire effect, and changes hands with the
   expect(playerPolicyEffects(state, 1).visionBonus).toBeGreaterThanOrEqual(1);
 });
 
-test('a real v27 AI game finds clues, builds wonders and replays exactly', () => {
-  const setup: GameSetup = { seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27, players: [
+test('a real AI game finds clues, builds wonders and replays exactly', () => {
+  const setup: GameSetup = { seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30, players: [
     { id: 0, controller: 'ai', personality: 'expansion', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'conservative', leaderId: 'joy' },
     { id: 2, controller: 'ai', personality: 'aggressive', leaderId: 'lance' }] };
   const content = contentFor(setup);
@@ -111,7 +110,7 @@ test('a real v27 AI game finds clues, builds wonders and replays exactly', () =>
   const ledger = state.expansion!.legends!;
   expect(Object.values(ledger.clues).flat().length).toBeGreaterThan(3);
   expect(Object.keys(ledger.wonders).length).toBeGreaterThan(0);
-  const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+  const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
   expect(state.schemaVersion).toBe(22);
   expect(canonicalSerialize(replay(log))).toBe(canonicalSerialize(state));
 }, 120_000);

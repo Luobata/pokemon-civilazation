@@ -13,7 +13,6 @@ export type DedicationAction = { type: 'ChooseDedication'; dedicationIds: Dedica
 export type DedicationEvent = { type: 'DedicationChosen'; playerId: number; eraIndex: number; dedicationIds: DedicationId[] };
 type HonorRecord = { eraIndex: number; age: EraAge; dedication?: DedicationLedger };
 
-export const usesDedications = (state: Pick<GameState, 'setup'>) => { void state; return true; };
 export const blankDedication = (): DedicationLedger => ({ pending: 0, heroic: false, chosen: [], progress: {} });
 export const isHeroic = (previous: EraAge, next: EraAge) => previous === 'dark' && next === 'golden';
 export const dedicationPicks = (age: EraAge, heroic: boolean): number => heroic ? DEDICATION_RULES.picks.heroic : DEDICATION_RULES.picks[age];

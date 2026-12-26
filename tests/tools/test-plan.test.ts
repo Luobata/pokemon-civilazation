@@ -45,14 +45,14 @@ describe('tiers', () => {
     expect(specs(plan(['src/guide/sections.ts']))).toEqual(expect.arrayContaining(['guide.spec.ts', 'civ-glossary.spec.ts']));
   });
 
-  test('core rule change: smoke for v27 and v28, related vitest, balance sweep recommended (never run)', () => {
+  test('core rule change: smoke for v30, related vitest, balance sweep recommended (never run)', () => {
     const p = plan(['src/core/combat-math.ts']);
-    expect(p.smoke).toMatchObject({ run: true, versions: [27, 28], proven: true, ruleFiles: ['src/core/combat-math.ts'] });
+    expect(p.smoke).toMatchObject({ run: true, versions: [30], proven: true, ruleFiles: ['src/core/combat-math.ts'] });
     expect(p.smoke).toMatchObject({ tier: 'quick', cases: QUICK_CASES });
-    expect(p.smoke.merge.versions).toEqual([27, 28]);
+    expect(p.smoke.merge.versions).toEqual([30]);
     expect(plan(['src/core/combat-math.ts'], { merge: true }).smoke).toMatchObject({ tier: 'merge', cases: Array.from({ length: SMOKE_CASES }, (_, i) => i) });
     expect(plan(['src/core/combat-math.ts'], { full: true }).smoke.tier).toBe('merge');
-    expect(plan(['tools/test-plan.ts']).smoke).toMatchObject({ tier: 'quick', versions: [27, 28] });
+    expect(plan(['tools/test-plan.ts']).smoke).toMatchObject({ tier: 'quick', versions: [30] });
     expect(p.vitest.files).toContain('tests/core/combat-math.test.ts');
     expect(p.vitest.files.length).toBeLessThan(p.vitest.total);
     expect(p.vitest.files).not.toContain('tests/core/hex.test.ts');
@@ -62,9 +62,9 @@ describe('tiers', () => {
     expect(specs(p)).toEqual(expect.arrayContaining(['combat.spec.ts', 'strength.spec.ts', ...always]));
   });
 
-  test('AI change: smoke for v27 and v28, AI knobs for the sweep', () => {
+  test('AI change: smoke for v30, AI knobs for the sweep', () => {
     const p = plan(['src/ai/war-plan.ts']);
-    expect(p.smoke.versions).toEqual([27, 28]);
+    expect(p.smoke.versions).toEqual([30]);
     expect(p.balance.params.some(param => param.startsWith('ai.'))).toBe(true);
     expect(p.vitest.files).toEqual(expect.arrayContaining(['tests/ai/war-continuity.test.ts']));
   });
@@ -90,7 +90,7 @@ describe('tiers', () => {
       expect(p.vitest.files).toBe('all');
       expect(p.playwright.specs).toBe('all');
       expect(p.prod.run).toBe(true);
-      expect(p.smoke.versions).toEqual([27, 28]);
+      expect(p.smoke.versions).toEqual([30]);
       expect(p.lint).toMatchObject({ tsc: true, eslint: 'all', build: true });
     }
     expect(plan(['src/core/hex.ts'], { release: true }).notes.join()).toMatch(/balance-run\.ts --preset gate/);
@@ -126,7 +126,7 @@ describe('tiers', () => {
   });
 
   test('smoke harness change runs smoke', () => {
-    expect(plan(['tools/leader-balance.ts']).smoke).toMatchObject({ run: true, versions: [27, 28] });
+    expect(plan(['tools/leader-balance.ts']).smoke).toMatchObject({ run: true, versions: [30] });
   });
 });
 
@@ -193,8 +193,13 @@ describe('mapping table stays honest', () => {
 describe('CLI and smoke runner', () => {
   test('arguments', () => {
     expect(parseCli(['--files', 'a.ts', 'b.css', '--json'])).toMatchObject({ files: ['a.ts', 'b.css'], json: true });
-    expect(parseCli(['--commit', 'abc', '--run', '--smoke-versions', '27'])).toMatchObject({ commit: 'abc', run: true, smokeVersions: [27] });
-    expect(parseCli(['--merge'])).toMatchObject({ merge: true });
+    expect(() => parseCli(['--smoke-versions', '29'])).toThrow(/30/);
+    expect(parseCli(['--commit', 'abc', '--run', '--smoke-versions', '30'])).toMatchObject({ commit: 'abc', run: true, smokeVersions: [30] });
+    expect(parseCli(['--merge', '--pw-workers=2', '--smoke-workers=4'])).toMatchObject({ merge: true, pwWorkers: 2, smokeWorkers: 4 });
+    for (const value of ['27', '28', '29', '27-30', '30,30', '30-29']) {
+      expect(() => parseSmokeArgs(['--versions', value])).toThrow(/30/);
+      expect(() => parseSmokeArgs(['--allow-diff', value])).toThrow(/30/);
+    }
     expect(parseCli(['--vitest-workers', '3'])).toMatchObject({ vitestWorkers: 3 });
     expect(() => parseCli(['--vitest-workers', '0'])).toThrow();
     const previousWorkers = process.env.VITEST_MAX_WORKERS;
@@ -217,16 +222,16 @@ describe('CLI and smoke runner', () => {
     expect(() => resolveVitestWorkers(0, undefined)).toThrow();
     expect(() => parseCli(['--commit', 'a', '--files', 'x'])).toThrow();
     expect(() => parseCli(['--bogus'])).toThrow();
-    expect(parseSmokeArgs(['--versions', '27', '--workers', '3', '--allow-diff', '27'], 64)).toMatchObject({ versions: [27], workers: 3, allowDiff: [27], base: 'main' });
+    expect(parseSmokeArgs(['--versions', '30', '--workers', '3', '--allow-diff', '30'], 64)).toMatchObject({ versions: [30], workers: 3, allowDiff: [30], base: 'main' });
     expect(parseSmokeArgs(['--no-base'], 64)).toMatchObject({ base: null, versions: 'all', workers: 16, cases: 'all' });
     expect(() => parseSmokeArgs(['--workers', '0'])).toThrow();
   });
 
   test('the parallel smoke reproduces tools/district-smoke.ts (configuration, cases, file format)', () => {
     expect(() => checkSignature(REPO_ROOT)).not.toThrow();
-    expect(supportedVersions(REPO_ROOT)).toEqual([27, 28]);
-    expect(context.supported).toEqual([27, 28]);
-    expect(Object.keys(smokeConfig(27))).toEqual(['seeds', 'seedStart', 'expansionVersion', 'eraProgression', 'gameplayVersion', 'roundLimit', 'width', 'height']);
+    expect(supportedVersions(REPO_ROOT)).toEqual([30]);
+    expect(context.supported).toEqual([30]);
+    expect(Object.keys(smokeConfig(30))).toEqual(['seeds', 'seedStart', 'expansionVersion', 'eraProgression', 'gameplayVersion', 'roundLimit', 'width', 'height']);
   });
 
   test('smoke comparison is byte-for-byte, both directions', () => {
@@ -254,17 +259,17 @@ describe('CLI and smoke runner', () => {
     });
     expect(fullSteps.find(step => step.name === 'vitest')?.args).toEqual(['vitest', 'run', '--maxWorkers=4', 'tests/tools/leader-balance.test.ts', 'tests/core/hex.test.ts']);
     expect(fullSteps.find(step => step.name === 'playwright')?.args).toEqual(['playwright', 'test', '--workers=4']);
-    const quickChunk = smokeChunk(2 * QUICK_CASES.length * COST.smokeRuns);
-    expect(steps.find(step => step.startsWith('smoke'))).toMatch(new RegExp(`^smoke QUICK .*tools/smoke-parallel\\.ts --versions 27,28 --cases quick --base abc123 --chunk ${quickChunk}$`));
+    const quickChunk = smokeChunk(QUICK_CASES.length * COST.smokeRuns);
+    expect(steps.find(step => step.startsWith('smoke'))).toMatch(new RegExp(`^smoke QUICK .*tools/smoke-parallel\\.ts --versions 30 --cases quick --base abc123 --chunk ${quickChunk}$`));
     const merge = planFor(context, { label: 't', base: 'abc123', head: 'def456', files: ['src/content/stone-evolutions.ts'] }, { merge: true });
     const mergeStep = planSteps(merge).find(step => step.name.startsWith('smoke'))!;
-    const mergeChunk = smokeChunk(2 * SMOKE_CASES * COST.smokeRuns);
-    expect(mergeStep.args.join(' ')).toBe(`tools/smoke-parallel.ts --versions 27,28 --base abc123 --head def456 --chunk ${mergeChunk}`);
+    const mergeChunk = smokeChunk(SMOKE_CASES * COST.smokeRuns);
+    expect(mergeStep.args.join(' ')).toBe(`tools/smoke-parallel.ts --versions 30 --base abc123 --head def456 --chunk ${mergeChunk}`);
     expect(mergeStep.name).not.toMatch(/QUICK/);
   });
 
   test('the quick sample covers every rotation (so every smoke leader), seed and personality', () => {
-    const cases = leaderBalanceCases(smokeConfig(27) as Parameters<typeof leaderBalanceCases>[0]).filter(match => match.rotation < SMOKE_ROTATIONS);
+    const cases = leaderBalanceCases(smokeConfig(30) as Parameters<typeof leaderBalanceCases>[0]).filter(match => match.rotation < SMOKE_ROTATIONS);
     expect(cases).toHaveLength(SMOKE_CASES);
     const quick = QUICK_CASES.map(index => cases[index]);
     expect(QUICK_CASES).toHaveLength(8);
@@ -295,7 +300,7 @@ test('optional simulation advice escalates by impact without scheduling any bala
 });
 
 test('manual advice requires an explicit version and separates exclusive calls from fixed adapters', () => {
-  for (const file of ['src/core/v28-stances.ts', 'src/core/faith-legends.ts', 'src/core/rivals.ts', 'src/core/combat-math.ts', 'src/ai/war-plan.ts']) {
+  for (const file of ['src/core/movement.ts', 'src/core/faith-legends.ts', 'src/core/rivals.ts', 'src/core/combat-math.ts', 'src/ai/war-plan.ts']) {
     const { balance } = plan([file]);
     const sample = balance.actions.find(action => action.includes('tools/balance-batch.ts'))!;
     expect(sample).toMatch(/--batch 2 .*sample-v\$GAMEPLAY/);

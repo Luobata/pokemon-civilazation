@@ -12,8 +12,8 @@ import { serializeSave } from '../../../src/app/save.ts';
 import type { CommandLog } from '../../../src/app/session.ts';
 import type { Command, GameSetup, GameState } from '../../../src/core/model.ts';
 
-// A real v18 game (the AI plays both seats; nothing is patched, so the save replays exactly).
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+// A real game (the AI plays both seats; nothing is patched, so the save replays exactly).
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'joy' }] });
 export type BuilderFixture = { state: GameState; save: string; seed: number; builderId: number };
 
@@ -27,7 +27,7 @@ function search(seed: number): BuilderFixture | null {
     if (state.activePlayerId === 0) {
       const builder = view.units.find(unit => unit.ownerId === 0 && unit.kind === 'logistics' && unit.role === 'builder' && improvementOptions(view, unit.id, content).length);
       if (builder) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return { state, save: serializeSave(state, log), seed, builderId: builder.id };
       }
     }

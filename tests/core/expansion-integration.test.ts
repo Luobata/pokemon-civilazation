@@ -22,7 +22,7 @@ import { parseAuditAction } from '../../src/audit/commands.ts';
 const setup: GameSetup = { seed: 77, width: 24, height: 16, expansionVersion: 1, multiplayer: true,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' }] };
 /** Classic leaders keep the plain expansion setup; newer leaders need gameplay v4. */
-const leaderSetup = (leaderId: LeaderId): GameSetup => (CLASSIC_LEADER_IDS as readonly string[]).includes(leaderId) ? setup : { ...setup, eraProgression: 'simple-v1', gameplayVersion: 27 };
+const leaderSetup = (leaderId: LeaderId): GameSetup => (CLASSIC_LEADER_IDS as readonly string[]).includes(leaderId) ? setup : { ...setup, eraProgression: 'simple-v1', gameplayVersion: 30 };
 function apply(state: GameState, action: Command['action']): GameState {
   const result = step(state, { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action });
   if (!result.ok) throw new Error(`Rejected ${action.type}: ${result.reason}`);

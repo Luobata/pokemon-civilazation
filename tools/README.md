@@ -15,11 +15,11 @@
 | `compare-games.ts` | `node tools/compare-games.ts /path/to/baseline /path/to/candidate`；要求两边 `games/*.json` 文件集合相同，逐字节比较，不归一化版本或 JSON。差异时非零退出。 |
 | `telemetry.ts` | 模拟器内部使用 `createTelemetry(state)`、`collectTelemetry(data, before, after, command, events)` 记录活动和战斗；`roundSnapshot(state, round)`、`uniqueScoreLeader(snapshot)` 记录第 30 轮领先者。无独立 CLI。 |
 | `regional-dex.ts` | v25 地区图鉴校验（`docs/design/roster-v25.md` §4.2）：`node tools/regional-dex.ts --eras simple --seeds 1-1000 [--size 48] [--leaders rotation\|none\|oak,misty] [--show 31] [--gaps] [--json out.json]`；用游戏里的 `drawRegionalDex` / `deriveRosterTables`，输出兵种 × 阶段矩阵与内容缺口、约束满足率、两两重合、入选率与招募槽。 |
-| `opening-probe.ts` | v27 开局探针（`docs/design/pace-v27.md` §0、§13.2）：`node tools/opening-probe.ts --gameplay 27 [--seeds 31-38] [--stop 36] [--workers 12] --out /tmp/opening-v27.jsonl` 重放 216 个门槛开局（`gate` 预设、图鉴轮换），逐文明记第三城、被野生打倒的职能单位、首捕（是否第一颗球）、御三家被打倒、受惊撤退与力竭；`--summary a.jsonl [b.jsonl]` 汇总并与基线逐局配对。 |
+| `opening-probe.ts` | v30 开局探针（`docs/design/pace-v27.md` §0、§13.2）：`node tools/opening-probe.ts --gameplay 30 [--seeds 31-38] [--stop 36] [--workers 12] --out /tmp/opening-v27.jsonl` 重放 216 个门槛开局（`gate` 预设、图鉴轮换），逐文明记第三城、被野生打倒的职能单位、首捕（是否第一颗球）、御三家被打倒、受惊撤退与力竭；`--summary a.jsonl [b.jsonl]` 汇总并与基线逐局配对。 |
 | `balance-run.ts` 等 | 平衡门槛：并行跑批、报告、参数扫描，见下方[平衡门槛](#平衡门槛balance-run--balance-report--balance-sweep)。 |
 | `rejections.ts` | 模拟器内部调用 `classifyRejection(state, command, reason, content?)`，区分迷雾下合法尝试被拒与缺陷。无独立 CLI。 |
 | `test-plan.ts` 等 | 按改动范围选择检查：`npm run check` / `check:plan` / `check:full` / `check:release`，见下方[按改动范围测试](#按改动范围测试test-plan--smoke-parallel)。 |
-| `agent-arena/` | 外部命令行 AI Agent 对战台（PvP / PvE / 混合局，默认 v29）：`node tools/agent-arena/arena.mjs --help`，含 5 份风格配置（`styles/`）与中文玩法命令指南 [agent-arena/AGENT_PLAYBOOK.md](agent-arena/AGENT_PLAYBOOK.md)。 |
+| `agent-arena/` | 外部命令行 AI Agent 对战台（PvP / PvE / 混合局，仅 v30）：`node tools/agent-arena/arena.mjs --help`，含 5 份风格配置（`styles/`）与中文玩法命令指南 [agent-arena/AGENT_PLAYBOOK.md](agent-arena/AGENT_PLAYBOOK.md)。 |
 
 ## 按改动范围测试（test-plan / smoke-parallel）
 
@@ -29,7 +29,7 @@
 | --- | --- |
 | `test-plan.ts` | `node tools/test-plan.ts [--commit sha \| --range A..B \| --base ref \| --files a b] [--json] [--run] [--merge \| --full \| --release] [--keep-going] [--smoke-versions 24-26] [--no-trace-narrowing] [--pw-workers N] [--smoke-workers N]`。默认范围 merge-base(main)..HEAD + 工作区。用导入图选出 vitest 文件、Playwright spec、是否需要 vite build / 生产构建 e2e / smoke（及哪些玩法版本）/ 平衡扫描建议，打印理由和粗略耗时；`--run` 依次执行（遇错即停）。smoke 默认 QUICK（每版本 8 局，`QUICK — not merge-proof`），`--merge`（`npm run check:merge`）/ `--full` / `--release` 跑 48 局。只改了调参模块字面值时用内容读取追踪证明并收窄版本。 |
 | `test-plan-map.ts` | 人工审阅的映射表：`SPEC_RULES`（源码 → spec）、`ALWAYS_SPECS`、`PROD_TRIGGERS`、`FULL_TRIGGERS`、`VITEST_TEXT_DEPENDENCIES`、`VERSION_SCOPED`（可证明只影响 ≥ N 版本的规则文件）、`TRACED_MODULES`（内容读取追踪的调参模块）、`INIT_COPY_SITES`（`units.ts` 里经审阅的调参拷贝行）、`BALANCE_KNOBS`、`COST`。`tests/tools/test-plan.test.ts` 检查 glob 都有匹配、没有孤立 spec、版本收窄文件的导入者未变、拷贝行未变。 |
-| `smoke-parallel.ts` | 并行版 `district-smoke.ts`：`node tools/smoke-parallel.ts --versions 24-26\|all [--cases quick\|all\|0,5,…] [--base ref \| --no-base] [--head ref] [--out 目录] [--workers N] [--chunk N] [--allow-diff 27] [--no-trace]`。每个版本同样的 48 局（或 `--cases` 选的局）、同样的输出字节（启动时核对 `district-smoke.ts` 的配置），拆到子进程；基线提交用 `git archive` 导出后同样运行，按提交缓存在 `~/.cache/pokemon-civilization/smoke/<sha>/v<N>`；逐字节比较，未完成的对局或旧版本出现差异则非零退出（比 `LATEST_GAMEPLAY_VERSION` 新的版本和 `--allow-diff` 只报告）。每个 worker 都带内容读取追踪，跑完存入追踪库。`--workers` 默认核数 / 4、最多 16。 |
+| `smoke-parallel.ts` | 并行版 `district-smoke.ts`：`node tools/smoke-parallel.ts --versions 30\|all [--cases quick\|all\|0,5,…] [--base ref \| --no-base] [--head ref] [--out 目录] [--workers N] [--chunk N] [--allow-diff 27] [--no-trace]`。每个版本同样的 48 局（或 `--cases` 选的局）、同样的输出字节（启动时核对 `district-smoke.ts` 的配置），拆到子进程；基线提交用 `git archive` 导出后同样运行，按提交缓存在 `~/.cache/pokemon-civilization/smoke/<sha>/v<N>`；逐字节比较，未完成的对局或旧版本出现差异则非零退出（比 `LATEST_GAMEPLAY_VERSION` 新的版本和 `--allow-diff` 只报告）。每个 worker 都带内容读取追踪，跑完存入追踪库。`--workers` 默认核数 / 4、最多 16。 |
 | `content-trace.ts` | 内容读取追踪：把 `TRACED_MODULES` 导出对象的叶子换成记录读取的 getter（`units.ts` 的拷贝同样处理），记录 smoke 每个版本读了哪些调参值；存于 `~/.cache/pokemon-civilization/trace/<规则形状>/v<N>/`。`node tools/content-trace.ts --case 24 0 [--tree 目录] [--rounds 30]`（追踪一局并打印）、`--values [目录]`（全部被追踪叶子的值）、`--list`（追踪库内容）。原理见 [testing.md](../docs/tech/testing.md#版本收窄的证明内容读取追踪)。 |
 
 ```sh
@@ -113,7 +113,7 @@ node tools/compare-games.ts "$sim_root/m6-release-201-300" /tmp/pokemon-release-
 npm run sim:leaders -- --seeds 10 --round-limit 100 --out /tmp/pokemon-leaders.json
 ```
 
-每个种子按三种 AI 性格分组，每组四局轮换四位领袖的座位。每局四方使用相同性格，记录胜利份额、终局分数、开局条件、缺陷与迷雾拒绝。支持 100/200/300 轮；样本数等于种子数 ×12。输出包括逐局数据、版本和源码哈希；不修改生产数值。[120 局诊断报告](../docs/design/leader-balance-report.md)说明了观测相关性和样本边界。
+每个种子按三种 AI 性格分组，每组九局轮换九位领袖的座位。每局四方使用相同性格，记录胜利份额、终局分数、开局条件、缺陷与迷雾拒绝。支持 100/200/300 轮；样本数等于种子数 ×12。输出包括逐局数据、版本和源码哈希；不修改生产数值。[120 局诊断报告](../docs/design/leader-balance-report.md)说明了观测相关性和样本边界。
 
 新增 `--expansion true --eras simple` 启用精简时代，`--eras full` 启用完整世代；`--eras none` 或省略保持原规则。报告新增真实城市/HQ 攻击和占领、战争段和停战、攻城科技与首次攻击轮次、角色构成、实际时代到达轮次。`early/middle/late` 的科技数量诊断分段独立于正式时代，不能当作完整模式的时代统计。城市占领包含中立营地，需结合 `cityEvents[].defenderId` 区分敌方城市；HQ 占领只统计原拥有者的总部。每局城市详细事件最多 2000 条，超过时 `cityEventLogTruncated=true`，汇总计数继续完整记录。
 
@@ -133,7 +133,7 @@ node tools/leader-balance.ts --seeds 4 --seed-start 21 --expansion true --eras s
 | `balance-sweep.ts` | `node tools/balance-sweep.ts --param balance.city.defense=40,50,60,70 [--param ai.aggressiveWarStrength=1250,1500] --out 新目录`：每个取值组合（加一格 stock）跑同一批对局（默认 `sweep` 预设），输出 `response.md` / `response.json` 响应表；每格目录可单独出报告。逐局与 stock 完全一致的格子标为"无影响"。 |
 
 ```sh
-node tools/balance-run.ts --preset gate --gameplay 22 --out /tmp/balance/gate-v22      # 锚点
+node tools/balance-run.ts --preset gate --gameplay 30 --out /tmp/balance/gate-v22      # 锚点
 node tools/balance-run.ts --preset gate --out /tmp/balance/gate-v23                    # 当前默认版本
 node tools/balance-report.ts /tmp/balance/gate-v23 --anchor /tmp/balance/gate-v22 --out docs/design/balance/gate-v23.md
 ```

@@ -1,4 +1,4 @@
-// Playtest 2026-11 batches A and B: saves of real v24 AI games (every seat, seat 0 included, is played by the shipped AI;
+// Playtest 2026-11 batches A and B: saves of real AI games (every seat, seat 0 included, is played by the shipped AI;
 // nothing is patched, so the saves replay exactly). Each fixture stops at the first seat-0 turn that shows the moment.
 import { contentFor, contentForView } from '../../../src/content/units.ts';
 import { stoneEvolutionsFor } from '../../../src/content/roster.ts';
@@ -17,13 +17,13 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import type { AiPersonality, Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
 type Options = { seed: number; personality: AiPersonality };
-const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality }))] });
 export type PlaytestFixture = { state: GameState; save: string; id: number };
 
 type SharedKey = 'builder' | 'stone' | 'league-eve' | 'capture';
 type SharedCursor = { content: ReturnType<typeof contentFor>; state: GameState; commands: Command[]; memory: RejectedCitySite[]; round: number; done: boolean };
-const SHARED_GAME: Options = { seed: 1, personality: 'aggressive' };
+const SHARED_GAME: Options = { seed: 7, personality: 'aggressive' };
 let sharedCursor: SharedCursor | null = null;
 const cache: Record<string, PlaytestFixture> = {};
 
@@ -39,7 +39,7 @@ function play(options: Options, pick: (view: PlayerView) => number | undefined):
       round = state.round;
       const id = pick(view);
       if (id !== undefined) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return { state, save: serializeSave(state, log), id };
       }
     }
@@ -99,11 +99,11 @@ function advanceSharedUntil(target: SharedKey): PlaytestFixture | null {
     const view = observe(state, state.activePlayerId, content);
     if (state.activePlayerId === 0 && state.round !== sharedCursor.round) {
       sharedCursor.round = state.round;
-      for (const key of ['builder', 'stone', 'league-eve', 'capture'] as const) {
+      for (const key of ['builder', 'stone', 'league-eve'] as const) {
         if (cache[key]) continue;
         const id = SHARED_PICKERS[key](view);
         if (id !== undefined) {
-          const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands: [...commands] };
+          const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands: [...commands] };
           cache[key] = { state, save: serializeSave(state, log), id };
         }
       }
@@ -141,24 +141,25 @@ export const stoneFixture = () => firstShared('stone', [{ seed: 3, personality: 
  * B1: six rounds before a league season, seat 0 is at peace with everyone, has six Pokémon on the map and has not
  * registered yet (id = the season's round). The test registers with the world page's button.
  */
-export const leagueFixture = () => first('league', LEAGUE_GAMES, view => {
+export const leagueFixture = () => first('league', SEASON_GAMES, view => {
   const league = view.expansion?.civilization?.championship;
   if (!league || league.registration || league.nextRound - view.round !== 6) return undefined;
   const peaceful = !view.diplomacy.some(pair => pair.status === 'war' && (pair.a === view.playerId || pair.b === view.playerId));
   return peaceful && own(view).filter(unit => unit.kind === 'pokemon').length >= 6 ? league.nextRound : undefined;
 });
-const LEAGUE_GAMES: Options[] = [{ seed: 1, personality: 'conservative' }, { seed: 2, personality: 'conservative' }, { seed: 2, personality: 'aggressive' }];
+const SEASON_GAMES: Options[] = [{ seed: 3, personality: 'expansion' }];
 
 // ---------- batch B ----------
 /** U8: the turn before the first league season (any registration; id = the season's round). */
-export const leagueEveFixture = () => firstShared('league-eve', []);
+export const leagueEveFixture = () => firstShared('league-eve', SEASON_GAMES);
 /**
  * U5: seat 0 can capture (taming researched, Poké Balls in stock) but its ready Pokémon has no wild Pokémon next to it,
  * and one 2–4 tiles away (id = that Pokémon; the wild one is the nearest wild unit).
  */
-export const captureFixture = () => firstShared('capture', [{ seed: 2, personality: 'aggressive' }]);
-/** U7: seat 0 held a contest and is waiting out the cooldown (id = the round the next show is ready; seed 1 ends before it). */
-export const contestFixture = () => first('contest', [{ seed: 2, personality: 'aggressive' }], view => {
+// Seed 1 keeps both the selected unit and the wild target clear of the city drawer.
+export const captureFixture = () => first('capture', [{ seed: 1, personality: 'aggressive' }], SHARED_PICKERS.capture);
+/** U7: seat 0 held a contest and is waiting out the cooldown (id = the round the next show is ready; v30 reaches this on round 67). */
+export const contestFixture = () => first('contest', SEASON_GAMES, view => {
   const contests = view.expansion?.contests;
   return contests && contests.own.halls.length > 0 && contests.own.showReadyAtRound > view.round ? contests.own.showReadyAtRound : undefined;
 });

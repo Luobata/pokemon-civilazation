@@ -24,7 +24,7 @@ import { observeBonds } from './bonds.ts';
 import { observeEraAbilities } from './era-abilities.ts';
 import { observeEssences } from './essences.ts';
 import { observePolicies, playerPolicyEffects } from './policies.ts';
-import { observeImprovements, usesImprovementsV23 } from './improvements.ts';
+import { observeImprovements } from './improvements.ts';
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 import { observeWorld } from './world-systems.ts';
 import { observeCivilization } from './civilization-systems.ts';
@@ -32,18 +32,11 @@ import { observeLeaders } from './leader-systems.ts';
 import { isMapUnit } from './model.ts';
 import { cityCounterAttack, cityYield, workCandidates } from './city.ts';
 import { projectedGoldChange } from './economy.ts';
-import { isV30 } from '../content/eras.ts';
 import { contentFor } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { hexToIndex } from './hex.ts';
 import type { GameState, PlayerView, MapUnit, RecoveringUnit, GameEvent, VisibleEvent, Diplomacy } from './model.ts';
 import { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles } from './vision-query.ts';
-import { observeRoads } from './roads.ts';
-import { disasterEventReaches, observeDisasters } from './disasters.ts';
-import { observeGovernors } from './governors.ts';
-import { observeGrievances } from './grievances.ts';
-import { cityRenamedReaches, observeCityNames } from './city-names.ts';
-import { observeGreatPeople } from './great-people.ts';
 export { emptyKnowledge, territoryOwners, unitIdentity, visibleTiles };
 
 // Called only on the new authoritative state, never as a side effect of observe.
@@ -53,9 +46,7 @@ export function refreshKnowledge(state: GameState, content: Content = contentFor
   const cities = Object.values(state.cities);
   const hqOwnerByCity = new Map<number, number>();
   for (const player of Object.values(state.players)) hqOwnerByCity.set(player.headquartersCityId, player.id);
-  const remember = usesImprovementsV23(state) ? state.expansion?.improvements?.tiles : undefined;
-  // v28 §1-B: a road is remembered as seen (the field exists only on tiles with a road, so v27 knowledge is unchanged).
-  const roads = state.expansion?.roads?.tiles;
+  const remember = state.expansion?.improvements?.tiles;
   for (const playerId of state.turnOrder) {
     const visible = visibleTiles(state, playerId, content);
     const knowledge = state.knowledge[playerId];
@@ -63,7 +54,7 @@ export function refreshKnowledge(state: GameState, content: Content = contentFor
     rememberOpening(state, playerId, visible);
     knowledge.exploredTileIds = [...new Set([...knowledge.exploredTileIds, ...visible])].sort((a, b) => a - b);
     for (const tile of visible) knowledge.rememberedTiles[tile] = { biomeId: state.map.tiles[tile], territoryOwnerIds: [...territory[tile]],
-      ...(remember?.[tile] ? { improvement: clonePlain(remember[tile]) } : {}), ...(roads?.[tile] ? { road: { ...roads[tile] } } : {}) };
+      ...(remember?.[tile] ? { improvement: clonePlain(remember[tile]) } : {}) };
     for (const [id, known] of Object.entries(knowledge.lastKnownUnits)) {
       const tile = hexToIndex(known.position, state.map)!;
       const current = state.units[Number(id)];
@@ -85,13 +76,13 @@ export function refreshKnowledge(state: GameState, content: Content = contentFor
   }
 }
 
-function projectDiplomacy(pair: Diplomacy, playerId: number, includeRivalLosses = false): Diplomacy {
+function projectDiplomacy(pair: Diplomacy, playerId: number): Diplomacy {
   const involved = pair.a === playerId || pair.b === playerId;
   const otherId = pair.a === playerId ? pair.b : pair.a;
   return { ...pair, proposal: involved && pair.proposal ? clonePlain(pair.proposal) : null,
     rejectedAtRound: pair.rejectedAtRound[playerId] === undefined ? {} : { [playerId]: pair.rejectedAtRound[playerId] },
     citiesLostSinceWar: involved
-      ? { [playerId]: pair.citiesLostSinceWar[playerId] ?? 0, ...(includeRivalLosses ? { [otherId]: pair.citiesLostSinceWar[otherId] ?? 0 } : {}) }
+      ? { [playerId]: pair.citiesLostSinceWar[playerId] ?? 0, [otherId]: pair.citiesLostSinceWar[otherId] ?? 0 }
       : {} };
 }
 
@@ -117,16 +108,13 @@ export function observeForMove(state: GameState, playerId: number, content: Cont
     }
   }
   return {
-    ...(state.expansion?.promotions || state.expansion?.roads || state.expansion?.disasters ? { expansion: {
-      ...(state.expansion.promotions ? { promotions: state.expansion.promotions } : {}),
-      // v28 §1-B: moves are priced on the roads the mover knows, as in its own view.
-      ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}),
-      // v28 §1-C: storms the mover sees raise the move cost.
-      ...(state.expansion.disasters ? { disasters: observeDisasters(state, playerId, visible) } : {}) } as unknown as NonNullable<PlayerView['expansion']> } : {}),
+    ...(state.expansion?.promotions ? { expansion: {
+      promotions: state.expansion.promotions,
+    } as NonNullable<PlayerView['expansion']> } : {}),
     ...(state.setup.eraProgression ? { eraProgression: state.setup.eraProgression } : {}),
-    ...(state.setup.gameplayVersion ? { gameplayVersion: state.setup.gameplayVersion } : {}),
+    gameplayVersion: state.setup.gameplayVersion,
+    eliminationCleanup: true,
     ...(state.setup.visionOcclusion && state.setup.visionOcclusion !== 'off' ? { visionOcclusion: state.setup.visionOcclusion } : {}),
-    ...(state.setup.eliminationCleanup ? { eliminationCleanup: true as const } : {}),
     playerId, seed: state.setup.seed, round: state.round, activePlayerId: state.activePlayerId, commandSeq: state.commandSeq,
     map: { width: map.width, height: map.height, ...(map.wrap ? { wrap: true } : {}), tiles,
       ...(map.features ? { features: viewFeatures(map, knowledge.exploredTileIds) } : {}) },
@@ -151,15 +139,13 @@ export function observe(state: GameState, playerId: number, content: Content = c
   const ownCities = Object.values(state.cities).filter(city => city.ownerId === playerId).map(city => ({
     ...clonePlain(city), yields: cityYield(state, city, content), availableTileIds: workCandidates(state, city, content),
   }));
-  const projectedNextGold = isV30(state)
-    ? state.players[playerId].gold + projectedGoldChange(
+  const projectedNextGold = state.players[playerId].gold + projectedGoldChange(
       ownCities,
       Object.values(state.units).filter(unit => unit.ownerId === playerId),
       state.round,
       playerPolicyEffects(state, playerId).upkeepReduction,
       content,
-    ).net
-    : undefined;
+    ).net;
   return {
     ...(state.expansion ? { expansion: { version: 1 as const, world: observeWorld(state, playerId, visible), civilization: observeCivilization(state, playerId, visible, { ...CIVILIZATION_CONTENT, world: content }), leaders: observeLeaders(state, playerId),
       ...(state.expansion.improvements ? { improvements: observeImprovements(state, playerId, visible) } : {}),
@@ -174,12 +160,6 @@ export function observe(state: GameState, playerId: number, content: Content = c
       ...(state.expansion.victoryWatch ? { victoryWatch: observeVictoryWatch(state, content) } : {}),
       ...(state.expansion.cityNetwork ? { cityNetwork: observeCityNetwork(state, playerId) } : {}),
       ...(state.expansion.opening ? { opening: observeOpening(state, playerId, visible) } : {}),
-      ...(state.expansion.roads ? { roads: observeRoads(state, playerId, visible) } : {}),
-      ...(state.expansion.disasters ? { disasters: observeDisasters(state, playerId, visible) } : {}),
-      ...(state.expansion.governors ? { governors: observeGovernors(state, playerId, visible) } : {}),
-      ...(state.expansion.grievances ? { grievances: observeGrievances(state, playerId, content) } : {}),
-      ...(state.expansion.cityNames ? { cityNames: observeCityNames(state, playerId, visible) } : {}),
-      ...(state.expansion.greatPeople ? { greatPeople: observeGreatPeople(state, playerId) } : {}),
       ...(state.expansion.landmarks ? { landmarks: observeLandmarks(state, playerId) } : {}),
       ...(state.expansion.gymCircuit ? { gymCircuit: observeGymCircuit(state, playerId) } : {}),
       ...(state.expansion.rivals ? { rivals: observeRivals(state, playerId, visible, content) } : {}),
@@ -196,9 +176,9 @@ export function observe(state: GameState, playerId: number, content: Content = c
       ...(state.expansion.rareBerries ? { rareBerries: observeRareBerries(state, playerId, visible) } : {}),
       ...(state.expansion.eraAbilities ? { eraAbilities: observeEraAbilities(state, playerId, visible, hex => hexToIndex(hex, state.map)) } : {}) } } : {}),
     ...(state.setup.eraProgression ? { eraProgression: state.setup.eraProgression } : {}),
-    ...(state.setup.gameplayVersion ? { gameplayVersion: state.setup.gameplayVersion } : {}),
+    gameplayVersion: state.setup.gameplayVersion,
+    eliminationCleanup: true,
     ...(state.setup.visionOcclusion && state.setup.visionOcclusion !== 'off' ? { visionOcclusion: state.setup.visionOcclusion } : {}),
-    ...(state.setup.eliminationCleanup ? { eliminationCleanup: true as const } : {}),
     ...(content.regionalDex ? { regionalDex: [...content.regionalDex.speciesIds] } : {}),
     playerId, seed: state.setup.seed, round: state.round, activePlayerId: state.activePlayerId, commandSeq: state.commandSeq,
     map: { width: state.map.width, height: state.map.height, ...(state.map.wrap ? { wrap: true } : {}),
@@ -211,7 +191,7 @@ export function observe(state: GameState, playerId: number, content: Content = c
       cities: Object.fromEntries(Object.values(state.cities).filter(city => visible.has(hexToIndex(city.position, state.map)!))
         .map(city => [city.id, { hp: city.hp, counterAttack: cityCounterAttack(city.ownerId === null ? undefined : state.players[city.ownerId], content) }])),
     },
-    visibleTileIds: [...visible], knowledge, diplomacy: state.diplomacy.map(pair => projectDiplomacy(pair, playerId, isV30(state))),
+    visibleTileIds: [...visible], knowledge, diplomacy: state.diplomacy.map(pair => projectDiplomacy(pair, playerId)),
     outcome: state.outcome && clonePlain(state.outcome), roundLimit: state.setup.roundLimit ?? 100,
     civilizations: Object.values(state.players).map(player => ({ id: player.id, eliminated: player.eliminated,
       ...(player.leaderId === undefined ? {} : { leaderId: player.leaderId }) })),
@@ -231,28 +211,17 @@ export function projectEvents(before: GameState, after: GameState, events: reado
   const projected: VisibleEvent[] = [];
   for (const event of events) {
     if (event.payload.type === 'DiplomacyChanged') {
-      projected.push({ seq: event.seq, payload: { type: 'DiplomacyChanged', relation: projectDiplomacy(event.payload.relation, playerId, isV30(after)) } });
+      projected.push({ seq: event.seq, payload: { type: 'DiplomacyChanged', relation: projectDiplomacy(event.payload.relation, playerId) } });
       continue;
     }
     // v23: pillage / repair reach the actor, the territory owner and anyone who sees the tile.
-    if (event.payload.type === 'ImprovementPillaged' || event.payload.type === 'ImprovementRepaired' || event.payload.type === 'RoadPillaged') {
+    if (event.payload.type === 'ImprovementPillaged' || event.payload.type === 'ImprovementRepaired') {
       const payload = event.payload, involved = payload.playerId === playerId || (payload.type !== 'ImprovementRepaired' && payload.ownerId === playerId);
       if (involved || visible.has(payload.tileIndex)) projected.push({ seq: event.seq, payload: clonePlain(payload) });
       continue;
     }
-    // v28 §1-C: a disaster reaches whoever sees one of its tiles or has land under it.
-    if (event.payload.type === 'DisasterWarned' || event.payload.type === 'DisasterStruck') {
-      if (disasterEventReaches(after, playerId, visible, event.payload)) projected.push({ seq: event.seq, payload: clonePlain(event.payload) });
-      continue;
-    }
-    if (event.payload.type === 'CityRenamed') {
-      if (event.payload.playerId === playerId || cityRenamedReaches(after, playerId, visible, event.payload.cityId)) {
-        projected.push({ seq: event.seq, payload: clonePlain(event.payload) });
-      }
-      continue;
-    }
     // v30 (4-A2): location-level faith events reach only the city owner or viewers who see the city in `after` (no founder exception).
-    if (isV30(after) && (event.payload.type === 'CityConverted' || event.payload.type === 'CityPurified')) {
+    if ((event.payload.type === 'CityConverted' || event.payload.type === 'CityPurified')) {
       if (faithCityEventReaches(after, playerId, afterVisible, event.payload.cityId)) {
         projected.push({ seq: event.seq, payload: clonePlain(event.payload) });
       }

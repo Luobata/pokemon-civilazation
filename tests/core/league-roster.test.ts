@@ -1,4 +1,4 @@
-// Gameplay v27 ⑥ (docs/design/pace-v27.md §7): the league roster — 8 original trainers per game (distinct names, primary types and
+// Gameplay v30 ⑥ (docs/design/pace-v27.md §7): the league roster — 8 original trainers per game (distinct names, primary types and
 // signature stage-3 Pokémon), teams that grow per season, the stage weights, who comes to a season, records and the nemesis.
 import { describe, expect, test } from 'vitest';
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
@@ -22,14 +22,14 @@ import { observe } from '../../src/core/vision.ts';
 import { nemesisTrainingBonus } from '../../src/ai/roster-plan.ts';
 
 const LEADERS = ['brock', 'misty', 'oak', 'joy', 'jenny', 'giovanni', 'lance', 'steven', 'jasmine'] as const;
-const setup = (gameplayVersion: 27, seed = 31, rotation = 0): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1,
-  eraProgression: 'simple-v1', gameplayVersion, dexSeed: stableSeed(seed, rotation, 'gate-dex'),
+const setup = (seed = 31, rotation = 0): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1,
+  eraProgression: 'simple-v1', gameplayVersion: 30 as const, dexSeed: stableSeed(seed, rotation, 'gate-dex'),
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: LEADERS[rotation % LEADERS.length] },
     ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, leaderId: LEADERS[(id + rotation) % LEADERS.length] }))] });
-const v27 = contentFor(setup(27));
+const v30 = contentFor(setup());
 /** The 72 gate Pokédexes (8 seeds × 9 leader rotations). */
 const gateDexes = (): { seed: number; content: Content }[] =>
-  [31, 32, 33, 34, 35, 36, 37, 38].flatMap(seed => Array.from({ length: 9 }, (_, rotation) => ({ seed, content: contentFor(setup(27, seed, rotation)) })));
+  [31, 32, 33, 34, 35, 36, 37, 38].flatMap(seed => Array.from({ length: 9 }, (_, rotation) => ({ seed, content: contentFor(setup(seed, rotation)) })));
 
 describe('the roster (§7.1)', () => {
   test('24 original names in 8 archetypes; the v26 twelve kept as they were; none is a rival name', () => {
@@ -68,22 +68,22 @@ describe('the roster (§7.1)', () => {
   });
 
   test('deterministic, from public setup only: the same roster for the same seed and Pokédex; the view derives the same content', () => {
-    const state = createGame(setup(27));
+    const state = createGame(setup());
     const view = observe(state, 0);
-    expect(contentForView(view)).toBe(v27);
-    expect(leagueRoster(view.seed, contentForView(view))).toBe(leagueRoster(31, v27));
-    expect(JSON.parse(JSON.stringify(leagueRoster(31, contentFor({ ...setup(27) }))))).toEqual(JSON.parse(JSON.stringify(leagueRoster(31, v27))));
-    expect(leagueRoster(32, contentFor(setup(27, 32)))).not.toEqual(leagueRoster(31, v27));
+    expect(contentForView(view)).toBe(v30);
+    expect(leagueRoster(view.seed, contentForView(view))).toBe(leagueRoster(31, v30));
+    expect(JSON.parse(JSON.stringify(leagueRoster(31, contentFor({ ...setup() }))))).toEqual(JSON.parse(JSON.stringify(leagueRoster(31, v30))));
+    expect(leagueRoster(32, contentFor(setup(32)))).not.toEqual(leagueRoster(31, v30));
   });
 });
 
 describe('growth and power (§7.1)', () => {
-  const trainer = leagueRoster(31, v27).find(item => item.signature.earlyId !== item.signature.finalId)!;
+  const trainer = leagueRoster(31, v30).find(item => item.signature.earlyId !== item.signature.finalId)!;
   test('4 Pokémon with the stage-2 signature in seasons 1–2, 5 with the evolved signature in 3–4, 6 all final from season 5', () => {
     const [one, three, five, eight] = [1, 3, 5, 8].map(season => leagueTeamSpecies(trainer, season));
     expect(one).toHaveLength(4); expect(three).toHaveLength(5); expect(five).toHaveLength(6); expect(eight).toHaveLength(6);
     expect(one.at(-1)).toEqual({ speciesId: trainer.signature.earlyId, signature: true });
-    expect(v27.species[trainer.signature.earlyId].stage).toBe(2);
+    expect(v30.species[trainer.signature.earlyId].stage).toBe(2);
     expect(three.at(-1)).toEqual({ speciesId: trainer.signature.finalId, signature: true });
     expect(three.slice(0, -1).map(entry => entry.speciesId)).toEqual(trainer.members.slice(0, 4).map(member => member.earlyId));
     expect(five.slice(0, -1).map(entry => entry.speciesId)).toEqual(trainer.members.map(member => member.finalId));
@@ -92,8 +92,9 @@ describe('growth and power (§7.1)', () => {
   test('the season power is split by stage weights 8 / 10 / 13, the signature ×1.2; integers; the total stays within the season power', () => {
     expect(TRAINERS_TUNING.stageWeights).toEqual([8, 10, 13]);
     for (const season of [1, 3, 5, 8]) for (const slot of [1, 6]) {
-      const power = leagueTeamPower(season, slot, v27), team = leagueTeam(trainer, season, power, v27);
-      expect(power).toBe(TRAINERS_TUNING.npcBasePower + season * DEPTH26_TUNING.npcSeasonPower + slot * DEPTH26_TUNING.npcSlotPower);
+      const power = leagueTeamPower(season, slot, v30), team = leagueTeam(trainer, season, power, v30);
+      const base = TRAINERS_TUNING.npcBasePower + season * DEPTH26_TUNING.npcSeasonPower + slot * DEPTH26_TUNING.npcSlotPower;
+      expect(power).toBe(Math.floor(base * (season <= 2 ? 850 : season <= 4 ? 920 : 1000) / 1000));
       const total = team.reduce((sum, member) => sum + member.maxHp + member.attack + member.defense, 0);
       expect(total).toBeLessThanOrEqual(power);
       expect(total).toBeGreaterThan(power - 6 * 4);
@@ -108,23 +109,23 @@ describe('growth and power (§7.1)', () => {
 
 describe('who comes to a season (§7.1)', () => {
   test('six distinct trainers per season in slot order; those who sat out the previous season come first', () => {
-    const one = leagueRosterEntrants(31, 1, v27)!;
+    const one = leagueRosterEntrants(31, 1, v30)!;
     expect(one).toHaveLength(CIVILIZATION_CONTENT.championship.entrantCount);
     expect(new Set(one.map(npc => npc.name)).size).toBe(6);
     expect(one.every(npc => leagueTrainerId(npc.entrantId))).toBe(true);
     // Season 1 used the first four (two civilizations entered): the other four lead season 2.
     const history = [{ season: 1, entrants: one.slice(0, 4).map(npc => ({ entrantId: npc.entrantId })) } as unknown as ChampionshipSeason];
-    const two = leagueSeasonTrainers(31, 2, v27, history).map(trainer => trainer.entrantId);
-    expect(new Set(two.slice(0, 4))).toEqual(new Set(leagueRoster(31, v27).map(trainer => trainer.entrantId).filter(id => !one.slice(0, 4).some(npc => npc.entrantId === id))));
-    expect(championshipNpcEntrants(31, 2, v27, history).map(npc => npc.entrantId)).toEqual(two.slice(0, 6));
+    const two = leagueSeasonTrainers(31, 2, v30, history).map(trainer => trainer.entrantId);
+    expect(new Set(two.slice(0, 4))).toEqual(new Set(leagueRoster(31, v30).map(trainer => trainer.entrantId).filter(id => !one.slice(0, 4).some(npc => npc.entrantId === id))));
+    expect(championshipNpcEntrants(31, 2, v30, history).map(npc => npc.entrantId)).toEqual(two.slice(0, 6));
     // Over 8 seasons with 4 NPC slots, every trainer comes at least 3 times.
     const seasons: ChampionshipSeason[] = [];
     for (let season = 1; season <= 8; season++) {
-      const npcs = championshipNpcEntrants(31, season, v27, seasons).slice(0, 4);
+      const npcs = championshipNpcEntrants(31, season, v30, seasons).slice(0, 4);
       seasons.push({ season, entrants: npcs.map(npc => ({ entrantId: npc.entrantId })), matches: [], championEntrantId: 'player-0' } as unknown as ChampionshipSeason);
     }
     const counts = leagueRecords(seasons);
-    for (const trainer of leagueRoster(31, v27)) expect(counts.get(trainer.entrantId)!.seasons.length).toBeGreaterThanOrEqual(3);
+    for (const trainer of leagueRoster(31, v30)) expect(counts.get(trainer.entrantId)!.seasons.length).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -161,11 +162,11 @@ describe('the conference with the roster (integration)', () => {
     return events;
   };
   test('NPC entrants are roster trainers with names, the view announces the same lineup, no game RNG is used', () => {
-    const state = createGame(setup(27));
+    const state = createGame(setup());
     const civilization = state.expansion!.civilization;
     civilization.championship.nextRound = state.round + 5;
     const lineup = observe(state, 0).expansion!.civilization.championship.lineup!;
-    expect(lineup.map(npc => npc.entrantId)).toEqual(championshipNpcEntrants(31, 1, v27, []).map(npc => npc.entrantId));
+    expect(lineup.map(npc => npc.entrantId)).toEqual(championshipNpcEntrants(31, 1, v30, []).map(npc => npc.entrantId));
     const rng = structuredClone(state.rng);
     const events = play(state);
     expect(state.rng).not.toEqual(rng); // relay matches draw their seeds from the game RNG (v26), the roster does not
@@ -174,13 +175,13 @@ describe('the conference with the roster (integration)', () => {
     expect(season.entrants.every(entrant => entrant.name && leagueTrainerId(entrant.entrantId))).toBe(true);
     expect(events.some(event => event.type === 'ChampionshipResolved')).toBe(true);
     // Season 2 is led by the two who sat out.
-    const second = championshipNpcEntrants(31, 2, v27, civilization.championship.history).slice(0, 2).map(npc => npc.entrantId);
+    const second = championshipNpcEntrants(31, 2, v30, civilization.championship.history).slice(0, 2).map(npc => npc.entrantId);
     expect(second.every(id => !season.entrants.some(entrant => entrant.entrantId === id))).toBe(true);
   });
 
   test('beating the own nemesis: era score +1, once per season; the AI trains counters to the nemesis type', () => {
-    const state = createGame(setup(27)), civilization = state.expansion!.civilization;
-    const roster = leagueRoster(31, v27), nemesis = roster[0]!;
+    const state = createGame(setup()), civilization = state.expansion!.civilization;
+    const roster = leagueRoster(31, v30), nemesis = roster[0]!;
     // A made-up history: the nemesis beat player 0 in season 1.
     civilization.championship.history.push({ season: 1, round: 1, entrants: [], matches: [{ label: 'final', entrantIds: ['player-0', nemesis.entrantId],
       winnerEntrantId: nemesis.entrantId, scores: [0, 0], battle: { seed: 0, rounds: [], winnerSide: 'away' } as never }], championEntrantId: nemesis.entrantId, championPlayerId: null });
@@ -196,7 +197,7 @@ describe('the conference with the roster (integration)', () => {
     matches: [{ label: 'semifinal-1', entrantIds: ['player-0', nemesis.entrantId], winnerEntrantId: 'player-0', scores: [0, 0], battle: { seed: 0, rounds: [], winnerSide: 'home' } as never },
       { label: 'final', entrantIds: ['player-0', nemesis.entrantId], winnerEntrantId: 'player-0', scores: [0, 0], battle: { seed: 0, rounds: [], winnerSide: 'home' } as never }],
     championEntrantId: 'player-0', championPlayerId: 0 });
-    const before = structuredClone(state), events = settleLeagueNemeses(state, v27);
+    const before = structuredClone(state), events = settleLeagueNemeses(state, v30);
     expect(events).toEqual([{ type: 'LeagueNemesisBeaten', playerId: 0, entrantId: nemesis.entrantId, name: nemesis.name, season: 2, eraScore: 1 }]);
     recordEraHonors(before, state, events);
     expect(ledger.score).toBe(score + 1);

@@ -1,8 +1,7 @@
 // Gameplay v26 D (docs/design/depth-v26.md §5.4.1): Max Raid dens — from round 90 every 20 rounds a regional stage-3 or rare species at a
 // public site, fought with ordinary attacks; the top damage dealer gets it. The boss is a wild unit that never moves (src/core/wild.ts
 // skips it), strikes every adjacent unit at the end of each round, cannot be caught, and leaves after `raidRounds` rounds. Sites and
-// species come from `stableSeed` (never `state.rng`); the ledger is public, the site only reaches civilizations that explored it (v26) or
-// every civilization once announced (v27, `knowsDen`).
+// species come from `stableSeed` (never `state.rng`); announced dens and the damage ledger are public.
 import { ERA_MILESTONES } from '../content/era-honors.ts';
 import { lateTuning } from '../content/depth-v26.ts';
 import type { SpeciesId } from '../content/species.ts';
@@ -19,18 +18,18 @@ import { placementBlocked, stateProtectedCivilian } from './stacking.ts';
 import { isLandmarkTile, isPeak } from './terrain.ts';
 import { createMapUnit, registerSpecies } from './unit.ts';
 import { randomBelow } from './rng.ts';
-import { initialMaxLedger, knowsDen, maxWaveRange, observeMaxRaid, raidCatchChance, raidCatchSpecies, raidContribution, raidSharers, resolveRaidSupport } from './max-raids.ts';
+import { initialMaxLedger, maxWaveRange, observeMaxRaid, raidCatchChance, raidCatchSpecies, raidContribution, raidSharers, resolveRaidSupport } from './max-raids.ts';
 import type { MaxRaidEvent, MaxRaidLedger, MaxRaidView } from './max-raids.ts';
 import { eventsTuning } from '../content/pace-v27.ts';
 import { isRaidUnit } from './state-queries.ts';
 export { isRaidUnit };
 
-/** `max`: v27 ⑤ Max raid ledger (shields, phase, shields broken, support healing, den Dynamax); absent before v27. */
+/** `max`: v27 ⑤ Max raid ledger (shields, phase, shields broken, support healing, den Dynamax). */
 export type RaidBoss = { unitId: number; tileIndex: number; endsAtRound: number; damage: Record<number, number>; speciesId: SpeciesId; maxHp: number; index: number; max?: MaxRaidLedger };
 /** `pending`: the next den, announced `raidAnnounce` rounds before it opens (site and species fixed then). */
 export type RaidDen = { tileIndex: number; speciesId: SpeciesId; round: number; index: number };
 export type RaidState = { active: RaidBoss | null; held: number; pending: RaidDen | null };
-/** `tileIndex` / `unitId` only for civilizations that explored the den's tile; the damage ledger is public. */
+/** Den location, boss ID and damage ledger are public. Terrain and units still require vision. */
 export type RaidView = { nextRound: number | null; held: number; pending: { tileIndex: number | null; speciesId: SpeciesId; round: number } | null;
   active: { unitId: number | null; tileIndex: number | null; endsAtRound: number; damage: Record<number, number>; speciesId: SpeciesId; maxHp: number; max?: MaxRaidView } | null };
 export type RaidEvent =
@@ -87,7 +86,7 @@ export function resolveRaidRound(state: GameState, content: Content): EventPaylo
   const boss = raids.active;
   if (boss && state.units[boss.unitId]) {
     const unit = state.units[boss.unitId];
-    // v27 ⑤: the Max wave reaches 2 tiles in phase two (adjacent before v27 and in phase one).
+    // v27 ⑤: the Max wave reaches 2 tiles in phase two (adjacent in phase one).
     const reach = maxWaveRange(boss.max, content);
     if (isMapUnit(unit)) for (const target of Object.values(state.units).filter(isMapUnit)
       .filter(other => other.ownerId !== null && hexDistance(other.position, unit.position, state.map) >= 1 && hexDistance(other.position, unit.position, state.map) <= reach && !stateProtectedCivilian(state, other, content))
@@ -112,13 +111,12 @@ export function resolveRaidRound(state: GameState, content: Content): EventPaylo
   }
   // Announce the next den `raidAnnounce` rounds ahead (site and species fixed now), then open it on its round.
   const tuning = lateTuning(content), next = nextRaidRound(content, state.round + 1, state.setup.roundLimit ?? 100);
-  const explored = (playerId: number, tile: number) => knowsDen(state, playerId, tile, content);
   if (!raids.pending && next !== null && next - (state.round + 1) === Math.min(tuning.raidAnnounce, tuning.raidInterval - 1)) {
     const site = raidSite(state, raids.held, content);
     if (site) {
       raids.pending = { tileIndex: site.tileIndex, speciesId: site.speciesId, round: next, index: raids.held };
       for (const playerId of [...alive(state)].sort((a, b) => a - b)) events.push({ type: 'RaidAnnounced', playerId, speciesId: site.speciesId,
-        tileIndex: explored(playerId, site.tileIndex) ? site.tileIndex : null, round: next });
+        tileIndex: site.tileIndex, round: next });
     }
   }
   const den = raids.pending;
@@ -132,7 +130,7 @@ export function resolveRaidRound(state: GameState, content: Content): EventPaylo
         max: initialMaxLedger(alive(state).length, content) };
       raids.held++;
       for (const playerId of [...alive(state)].sort((a, b) => a - b)) {
-        events.push({ type: 'RaidAppeared', playerId, speciesId: den.speciesId, tileIndex: explored(playerId, tile) ? tile : null, endsAtRound: raids.active.endsAtRound, hp: state.units[id].hp });
+        events.push({ type: 'RaidAppeared', playerId, speciesId: den.speciesId, tileIndex: tile, endsAtRound: raids.active.endsAtRound, hp: state.units[id].hp });
       }
     }
   }
@@ -182,7 +180,7 @@ export function recordRaids(before: GameState, after: GameState, events: readonl
     }
   }
   const unit = after.units[boss.unitId];
-  const shieldEvents = boss.max ? shieldNews(before, after, boss, content) : [];
+  const shieldEvents = boss.max ? shieldNews(before, after, boss) : [];
   if (unit && isMapUnit(unit)) return shieldEvents;
   if (boss.max) return [...shieldEvents, ...awardMaxRaid(after, boss, content)];
   // Knocked out: the top damage dealer gets the species and +1 era score; every share of at least the minimum earns gold.
@@ -209,14 +207,14 @@ export function recordRaids(before: GameState, after: GameState, events: readonl
   return [{ type: 'RaidDefeated', public: true, playerId: top, speciesId: boss.speciesId, unitId, damage: { ...boss.damage }, gold }];
 }
 
-/** v27 ⑤: shields broken by this command (and the phase change), for every civilization that explored the den. */
-function shieldNews(before: GameState, after: GameState, boss: RaidBoss, content: Content): EventPayload[] {
+/** v27 ⑤: shields broken by this command (and the phase change), for every living civilization. */
+function shieldNews(before: GameState, after: GameState, boss: RaidBoss): EventPayload[] {
   const was = before.expansion?.raids?.active, ledger = boss.max!;
   if (!was?.max || was.unitId !== boss.unitId) return [];
   const broken = Object.values(ledger.broken).reduce((sum, value) => sum + value, 0) - Object.values(was.max.broken).reduce((sum, value) => sum + value, 0);
   const phaseTwo = was.max.phase === 1 && ledger.phase === 2;
   if (broken <= 0 && !phaseTwo) return [];
-  return alive(after).sort((a, b) => a - b).filter(id => knowsDen(after, id, boss.tileIndex, content))
+  return alive(after).sort((a, b) => a - b)
     .map(playerId => ({ type: 'RaidShieldsBroken' as const, playerId, unitId: boss.unitId, broken: Math.max(0, broken), shields: ledger.shields, phase: ledger.phase, phaseTwo }));
 }
 /**
@@ -262,10 +260,9 @@ export function observeRaids(state: GameState, playerId: number, content: Conten
   const raids = state.expansion?.raids;
   if (!raids) return undefined;
   const boss = raids.active;
-  const knows = (tile: number) => knowsDen(state, playerId, tile, content);
-  const explored = boss ? knows(boss.tileIndex) : false, den = raids.pending;
+  const den = raids.pending;
   return { nextRound: boss ? null : den?.round ?? nextRaidRound(content, state.round + 1, state.setup.roundLimit ?? 100), held: raids.held,
-    pending: den ? { tileIndex: knows(den.tileIndex) ? den.tileIndex : null, speciesId: den.speciesId, round: den.round } : null,
-    active: boss ? { unitId: explored ? boss.unitId : null, tileIndex: explored ? boss.tileIndex : null, endsAtRound: boss.endsAtRound, damage: { ...boss.damage }, speciesId: boss.speciesId, maxHp: boss.maxHp,
-      ...(boss.max ? { max: observeMaxRaid(state, playerId, boss.damage, boss.max, explored, content) } : {}) } : null };
+    pending: den ? { tileIndex: den.tileIndex, speciesId: den.speciesId, round: den.round } : null,
+    active: boss ? { unitId: boss.unitId, tileIndex: boss.tileIndex, endsAtRound: boss.endsAtRound, damage: { ...boss.damage }, speciesId: boss.speciesId, maxHp: boss.maxHp,
+      ...(boss.max ? { max: observeMaxRaid(playerId, boss.damage, boss.max, content) } : {}) } : null };
 }

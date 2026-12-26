@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { deserializeSave, serializeSave } from '../../src/app/save.ts';
 import { parseAuditAction } from '../../src/audit/commands.ts';
@@ -6,7 +5,6 @@ import { planNext } from '../../src/ai/plan.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { AI_THRESHOLDS } from '../../src/ai/thresholds.ts';
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { DIPLOMACY_V30_TUNING } from '../../src/content/pace-v30.ts';
 import { contentFor } from '../../src/content/units.ts';
 import { resolveRelationRound } from '../../src/core/alliances.ts';
@@ -23,14 +21,14 @@ import { isCommandAction } from '../../src/network/contract.ts';
 import { projectedNextRoundGold } from '../../src/browser/diplomacy-panel.ts';
 import { toastFor, toastResolved } from '../../src/browser/notifications.ts';
 
-function threePlayerSetup(gameplayVersion: GameplayVersion = 30, controllers: ('human' | 'ai')[] = ['human', 'human', 'human']): GameSetup {
+function threePlayerSetup(controllers: ('human' | 'ai')[] = ['human', 'human', 'human']): GameSetup {
   return {
     seed: 6061,
     width: 24,
     height: 16,
     expansionVersion: 1,
     eraProgression: 'simple-v1',
-    gameplayVersion,
+    gameplayVersion: 30 as const,
     multiplayer: true,
     players: controllers.map((controller, id) => controller === 'human'
       ? { id, controller: 'human', starterId: (['bulbasaur', 'charmander', 'squirtle'] as const)[id], leaderId: (['misty', 'lance', 'brock'] as const)[id] }
@@ -38,14 +36,14 @@ function threePlayerSetup(gameplayVersion: GameplayVersion = 30, controllers: ('
   };
 }
 
-function fourPlayerSetup(gameplayVersion: GameplayVersion = 30, controllers: ('human' | 'ai')[] = ['human', 'human', 'human', 'human']): GameSetup {
+function fourPlayerSetup(controllers: ('human' | 'ai')[] = ['human', 'human', 'human', 'human']): GameSetup {
   return {
     seed: 7701,
     width: 24,
     height: 16,
     expansionVersion: 1,
     eraProgression: 'simple-v1',
-    gameplayVersion,
+    gameplayVersion: 30 as const,
     multiplayer: true,
     players: controllers.map((controller, id) => controller === 'human'
       ? { id, controller: 'human', starterId: (['bulbasaur', 'charmander', 'squirtle', 'bulbasaur'] as const)[id], leaderId: (['misty', 'lance', 'brock', 'oak'] as const)[id] }
@@ -84,7 +82,7 @@ function addPokemon(state: GameState, ownerId: number, count: number, firstId = 
 describe('W6 (v30): reparations peace & optional call-to-arms', () => {
   test('1. proposer-paid reparations escrow immediately, settle even if proposer spends remaining gold, and refund on reject/expire/recipient elimination', () => {
     // 1a. Escrow + spend remaining gold + accept succeeds
-    let state = createGame(threePlayerSetup(30));
+    let state = createGame(threePlayerSetup());
     state.players[0].gold = 120;
     state.players[1].gold = 40;
     state = ok(state, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
@@ -115,7 +113,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     });
 
     // 1b. Rejection refunds full escrow + emits private ReparationsRefunded
-    let rejectState = createGame(threePlayerSetup(30));
+    let rejectState = createGame(threePlayerSetup());
     rejectState.players[0].gold = 100;
     rejectState = ok(rejectState, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
     rejectState.round = 6;
@@ -130,7 +128,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(projectEvents(rejectState, rejected.state, rejected.events, 2).some(e => e.payload.type === 'ReparationsRefunded')).toBe(false);
 
     // 1c. Expiry on recipient EndTurn refunds full escrow
-    let expireState = createGame(threePlayerSetup(30));
+    let expireState = createGame(threePlayerSetup());
     expireState.players[0].gold = 90;
     expireState = ok(expireState, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
     expireState.round = 6;
@@ -142,7 +140,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(expired.events.some(e => e.payload.type === 'ReparationsRefunded' && e.payload.playerId === 0 && e.payload.gold === 90)).toBe(true);
 
     // 1d. Recipient eliminated refunds proposer; proposer eliminated does NOT refund
-    let elimRecipient = createGame(threePlayerSetup(30));
+    let elimRecipient = createGame(threePlayerSetup());
     elimRecipient.players[0].gold = 100;
     elimRecipient = ok(elimRecipient, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
     elimRecipient.round = 6;
@@ -152,7 +150,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(elimRecipient.players[0].gold).toBe(100);
     expect(elimEvents.some(e => e.type === 'ReparationsRefunded' && e.playerId === 0 && e.gold === 75)).toBe(true);
 
-    let elimProposer = createGame(threePlayerSetup(30));
+    let elimProposer = createGame(threePlayerSetup());
     elimProposer.players[0].gold = 100;
     elimProposer = ok(elimProposer, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
     elimProposer.round = 6;
@@ -164,7 +162,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
   });
 
   test('2. demanded reparations verify gold on acceptance, return reparations-unaffordable if short, and enforce fixed 10-round cooldown even with leagueRules', () => {
-    let state = createGame(threePlayerSetup(30));
+    let state = createGame(threePlayerSetup());
     state.players[0].gold = 50;
     state.players[1].gold = 30;
     state.players[0].research.unlockedIds.push('leagueRules');
@@ -202,7 +200,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
   });
 
   test('3. third-party views and DiplomacyChanged hide pending reparations while ReparationsPaid is public', () => {
-    let state = createGame(threePlayerSetup(30));
+    let state = createGame(threePlayerSetup());
     state.players[0].gold = 200;
     state = ok(state, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
     state.round = 6;
@@ -231,7 +229,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
 
   test('4. call-to-arms issues privately to ally, join enters war (+15 trust, loses league peace), refuse and timeout dissolve alliance (-25 trust, 10-round cooldown, no gold cost)', () => {
     // 4a. Join path
-    let state = createGame(threePlayerSetup(30));
+    let state = createGame(threePlayerSetup());
     state.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     state.expansion!.civilization.relations[relationKey(1, 2)].trust = 90;
     const beforeWar = state;
@@ -272,7 +270,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
 
     // 4b. Refuse path & 4c. Timeout path
     for (const mode of ['refuse', 'timeout'] as const) {
-      let s = createGame(threePlayerSetup(30));
+      let s = createGame(threePlayerSetup());
       s.players[2].gold = 50;
       s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
       s.expansion!.civilization.relations[relationKey(1, 2)].trust = 30;
@@ -312,7 +310,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
   });
 
   test('5. mismatched ally/defender/aggressor on RespondCallToArms is rejected', () => {
-    let state = createGame(threePlayerSetup(30));
+    let state = createGame(threePlayerSetup());
     state.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     state = ok(state, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
 
@@ -336,7 +334,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
   });
 
   test('6. triangular alliance: joining dissolves alliance with aggressor without betrayal gold/trust/cooldown penalties', () => {
-    let state = createGame(threePlayerSetup(30));
+    let state = createGame(threePlayerSetup());
     state.players[2].gold = 10; // less than 20g betrayal cost -> must still succeed!
     const rels = state.expansion!.civilization.relations;
     rels[relationKey(1, 2)].allianceSinceRound = 1;
@@ -370,7 +368,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
 
   test('7. peace cooldown suppresses call-to-arms; peace or elimination auto-revokes without reward or penalty', () => {
     // 7a. Active peace cooldown between ally 2 and aggressor 0 -> no request issued
-    const cooldownState = createGame(threePlayerSetup(30));
+    const cooldownState = createGame(threePlayerSetup());
     cooldownState.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     cooldownState.diplomacy.find(p => p.a === 0 && p.b === 2)!.cooldownUntilRound = 15;
     cooldownState.round = 5;
@@ -380,7 +378,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(decl.state.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound).toBe(1);
 
     // 7b. A and B make peace before C responds -> auto-revoked without penalty
-    let peaceState = createGame(threePlayerSetup(30));
+    let peaceState = createGame(threePlayerSetup());
     peaceState.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     peaceState.expansion!.civilization.relations[relationKey(1, 2)].trust = 20;
     peaceState = ok(peaceState, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
@@ -397,7 +395,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
 
     // 7c. Aggressor or defender eliminated before C responds -> auto-revoked without penalty
     for (const eliminatedId of [0, 1, 2] as const) {
-      let elimState = createGame(threePlayerSetup(30));
+      let elimState = createGame(threePlayerSetup());
       elimState.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
       elimState = ok(elimState, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
       expect(elimState.expansion!.civilization.callToArms).toHaveLength(1);
@@ -407,14 +405,14 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
   });
 
   test('8. v30 fixes: DeclareWar immediately clears trade; rejected/expired alliance emit exact statuses and notifications', () => {
-    const state = createGame(threePlayerSetup(30));
+    const state = createGame(threePlayerSetup());
     state.expansion!.civilization.relations[relationKey(0, 1)].tradeSinceRound = 1;
     const declared = ok(state, 0, { type: 'DeclareWar', targetPlayerId: 1 });
     expect(declared.state.expansion!.civilization.relations[relationKey(0, 1)].tradeSinceRound).toBeNull();
     expect(declared.events.some(e => e.payload.type === 'TradeChanged' && e.payload.status === 'ended' && e.payload.public === true)).toBe(true);
 
     // Rejected alliance emits status: 'rejected'
-    let rej = createGame(threePlayerSetup(30));
+    let rej = createGame(threePlayerSetup());
     rej = ok(rej, 0, { type: 'ProposeAlliance', targetPlayerId: 1 }).state;
     rej = ok(rej, 0, { type: 'EndTurn' }).state;
     const rejected = ok(rej, 1, { type: 'RespondAlliance', targetPlayerId: 0, accept: false });
@@ -425,7 +423,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(toastFor(rejectedEvent.payload, view0)?.title).toContain('拒绝了你的结盟提议');
 
     // Expired alliance proposal emits status: 'expired'
-    let exp = createGame(threePlayerSetup(30));
+    let exp = createGame(threePlayerSetup());
     exp = ok(exp, 0, { type: 'ProposeAlliance', targetPlayerId: 1 }).state;
     exp.round += CIVILIZATION_CONTENT.diplomacy.proposalExpiryRounds;
     const roundEvents: Parameters<typeof resolveRelationRound>[2] = [];
@@ -436,7 +434,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(toastFor(expiredEvent, observe(exp, 0))?.title).toContain('结盟提议已过期');
 
     // CallToArms notification resolves once answered
-    let ctaState = createGame(threePlayerSetup(30));
+    let ctaState = createGame(threePlayerSetup());
     ctaState.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     ctaState = ok(ctaState, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
     const ctaViewBefore = observe(ctaState, 2);
@@ -485,38 +483,8 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(isCommandAction({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false })).toBe(true);
   });
 
-  test('10a. v27/v28/v29 behavior and state serialization remain untouched', () => {
-    for (const version of [27, 28, 29] as const) {
-      let legacy = createGame(threePlayerSetup(version));
-      expect(legacy.expansion!.civilization.callToArms).toBeUndefined();
-      expect(observe(legacy, 0).expansion!.civilization.callToArms).toBeUndefined();
-
-      legacy.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
-      legacy.expansion!.civilization.relations[relationKey(0, 1)].tradeSinceRound = 1;
-      const decl = ok(legacy, 0, { type: 'DeclareWar', targetPlayerId: 1 });
-      legacy = decl.state;
-      // Legacy does not immediately clear trade or trigger call-to-arms
-      expect(legacy.expansion!.civilization.relations[relationKey(0, 1)].tradeSinceRound).toBe(1);
-      expect(legacy.expansion!.civilization.callToArms).toBeUndefined();
-      expect(decl.events.some(e => e.payload.type === 'CallToArmsIssued')).toBe(false);
-
-      legacy.round = 6;
-      expect(exec(legacy, 0, { type: 'MakePeace', targetPlayerId: 1, reparations: { payerId: 0, gold: 50 } }))
-        .toEqual({ ok: false, reason: 'diplomacy-unavailable' });
-      expect(exec(legacy, 0, { type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: true }))
-        .toEqual({ ok: false, reason: 'invalid-command' });
-
-      // Legacy alliance rejection still emits 'dissolved'
-      let legacyRej = createGame(threePlayerSetup(version));
-      legacyRej = ok(legacyRej, 0, { type: 'ProposeAlliance', targetPlayerId: 1 }).state;
-      legacyRej = ok(legacyRej, 0, { type: 'EndTurn' }).state;
-      const rejRes = ok(legacyRej, 1, { type: 'RespondAlliance', targetPlayerId: 0, accept: false });
-      expect(rejRes.events.some(e => e.payload.type === 'AllianceChanged' && e.payload.status === 'dissolved')).toBe(true);
-    }
-  }, 30_000);
-
   test('10b. AI follows v30 reparations and call-to-arms rules using view-only data', () => {
-    const aiState = createGame(threePlayerSetup(30, ['ai', 'ai', 'ai']));
+    const aiState = createGame(threePlayerSetup(['ai', 'ai', 'ai']));
     aiState.round = 6;
     aiState.players[0].personality = 'expansion';
     aiState.players[0].gold = 200;
@@ -584,7 +552,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
       .toEqual({ type: 'RespondPeace', targetPlayerId: 1, accept: true });
 
     // Third party >= 75% victory watch alarm causes AI to accept even below gold threshold
-    const watchGame = createGame(threePlayerSetup(30, ['ai', 'ai', 'ai']));
+    const watchGame = createGame(threePlayerSetup(['ai', 'ai', 'ai']));
     watchGame.players[0].research.techId = 'domestication';
     watchGame.players[0].gold = 0;
     watchGame.round = 6;
@@ -600,7 +568,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
       .toEqual({ type: 'RespondPeace', targetPlayerId: 1, accept: true });
 
     // AI call-to-arms decision: trust >= 20, combat ratio >= 0.6 (0.4 aggressive), conservative blocks within 10 rounds of league
-    let ctaAi = createGame(threePlayerSetup(30, ['human', 'human', 'ai']));
+    let ctaAi = createGame(threePlayerSetup(['human', 'human', 'ai']));
     ctaAi.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     ctaAi.expansion!.civilization.relations[relationKey(1, 2)].trust = 20;
     ctaAi = ok(ctaAi, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
@@ -623,7 +591,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
       .toEqual({ type: 'RespondCallToArms', defenderId: 1, aggressorId: 0, join: false });
   }, 30_000);
 
-  test('10c. v30 reparations/call-to-arms save and legacy v29 save round-trip cleanly', () => {
+  test('10c. v30 reparations/call-to-arms save round-trip cleanly', () => {
     const saveSetup: GameSetup = {
       seed: 6099, width: 24, height: 16, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30, multiplayer: true,
       players: [
@@ -667,16 +635,11 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     const loaded = deserializeSave(serialized);
     expect(canonicalSerialize(loaded.state)).toBe(canonicalSerialize(sim));
 
-    // 10d. Legacy v29 fixture save still loads and replays byte-identically
-    const legacyText = readFileSync('tests/core/fixtures/legacy-v29-eliminated-save.json', 'utf8');
-    const legacyLoaded = deserializeSave(legacyText);
-    expect(legacyLoaded.state.setup.gameplayVersion).toBe(29);
-    expect(legacyLoaded.state.expansion!.civilization.callToArms).toBeUndefined();
   }, 30_000);
 
   test('11. consecutive wars preserve all valid call-to-arms requests across same defender, independent wars, and distinct allies (1-to-1 with events)', () => {
     // 11a. Two aggressors consecutively declare war on the SAME defender (P1 allied with P2)
-    let sameDef = createGame(fourPlayerSetup(30));
+    let sameDef = createGame(fourPlayerSetup());
     sameDef.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     sameDef = ok(sameDef, 0, { type: 'EndTurn' }).state;
     sameDef = ok(sameDef, 1, { type: 'EndTurn' }).state;
@@ -712,7 +675,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(sameDef.expansion!.civilization.callToArms).toEqual([]);
 
     // 11b. Independent wars consecutively invite DIFFERENT allies (P3->P2 invites P1, then P0->P1 invites P2)
-    let indep = createGame(fourPlayerSetup(30));
+    let indep = createGame(fourPlayerSetup());
     indep.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     indep = ok(indep, 0, { type: 'EndTurn' }).state;
     indep = ok(indep, 1, { type: 'EndTurn' }).state;
@@ -741,7 +704,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(indep.expansion!.civilization.callToArms).toEqual([]);
 
     // 11c. Direct war revokes obsolete CTA while still recording new CTA for another ally without dropping it
-    let directRevoke = createGame(fourPlayerSetup(30));
+    let directRevoke = createGame(fourPlayerSetup());
     directRevoke.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     directRevoke.expansion!.civilization.relations[relationKey(0, 2)].allianceSinceRound = 1;
     directRevoke = ok(directRevoke, 0, { type: 'EndTurn' }).state;
@@ -769,7 +732,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
   test('12. refusing or timing out revokes other calls with same defender without affecting other allies/defenders, penalizes once, and blocks AI/manual stale join', () => {
     // Helper: real consecutive wars P3->P1 and P0->P1, with P1 allied to P2 (trust 50)
     const buildTwoCallsSameDefender = (controllers: ('human' | 'ai')[] = ['human', 'human', 'human', 'human']) => {
-      let s = createGame(fourPlayerSetup(30, controllers));
+      let s = createGame(fourPlayerSetup(controllers));
       s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
       s.expansion!.civilization.relations[relationKey(1, 2)].trust = 50;
       s = ok(s, 0, { type: 'EndTurn' }).state;
@@ -833,7 +796,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
 
     // 12c. Refusing/timing out by ally P2 does NOT affect another ally P3's call from the same defender P1
     {
-      let s = createGame(fourPlayerSetup(30));
+      let s = createGame(fourPlayerSetup());
       s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
       s.expansion!.civilization.relations[relationKey(1, 3)].allianceSinceRound = 1;
       s = ok(s, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
@@ -857,7 +820,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
 
     // 12d. AI refuses strong aggressor P3 -> alliance dissolves & P0 call revoked -> AI never joins for ex-ally P1
     {
-      let s = createGame(fourPlayerSetup(30, ['human', 'human', 'ai', 'human']));
+      let s = createGame(fourPlayerSetup(['human', 'human', 'ai', 'human']));
       s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
       s.expansion!.civilization.relations[relationKey(1, 2)].trust = 50;
       const hq2 = s.cities[s.players[2].headquartersCityId].position;
@@ -886,7 +849,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
 
     // 12e. Defensive test for stale/legacy state where a CTA lingered after alliance dissolution
     {
-      let stale = createGame(fourPlayerSetup(30, ['human', 'human', 'ai', 'human']));
+      let stale = createGame(fourPlayerSetup(['human', 'human', 'ai', 'human']));
       stale.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
       stale.expansion!.civilization.relations[relationKey(1, 2)].trust = 40;
       stale = ok(stale, 0, { type: 'DeclareWar', targetPlayerId: 1 }).state;
@@ -914,7 +877,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
 
   test('13. invited ally cannot bypass call-to-arms via DissolveAlliance, while normal/defender dissolve, betrayal, stale-CTA dissolve, and Golden Age gold projection work', () => {
     // 13a. Invited ally blocked from DissolveAlliance while active CTA from target is pending
-    let s = createGame(fourPlayerSetup(30));
+    let s = createGame(fourPlayerSetup());
     s.expansion!.civilization.relations[relationKey(1, 2)].allianceSinceRound = 1;
     s.expansion!.civilization.relations[relationKey(1, 2)].trust = 30;
     s.expansion!.civilization.relations[relationKey(2, 3)].allianceSinceRound = 1;
@@ -956,7 +919,7 @@ describe('W6 (v30): reparations peace & optional call-to-arms', () => {
     expect(dissolvedStale.state.expansion!.civilization.callToArms).toEqual([]);
 
     // 13b. Suggestion 1: projectedNextRoundGold matches resolveEconomy under Golden Age wildExpedition upkeep reduction
-    let ga = createGame(fourPlayerSetup(30));
+    let ga = createGame(fourPlayerSetup());
     ga.players[0].gold = 100;
     const hq0 = ga.cities[ga.players[0].headquartersCityId].position;
     ga.units[950] = createMapUnit({ kind: 'pokemon', speciesId: 'pikachu' }, 950, 0, { q: hq0.q + 1, r: hq0.r }, contentFor(ga.setup));

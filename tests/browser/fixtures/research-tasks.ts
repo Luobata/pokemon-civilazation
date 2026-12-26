@@ -14,8 +14,8 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import type { SpeciesId } from '../../../src/content/species.ts';
 import type { Command, GameSetup, GameState } from '../../../src/core/model.ts';
 
-// Real v24 games: the AI plays every seat (seat 0 is the human seat), nothing is patched, so saves replay exactly.
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+// real games: the AI plays every seat (seat 0 is the human seat), nothing is patched, so saves replay exactly.
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality: 'aggressive' as const }))] });
 export type ResearchFixture = { state: GameState; save: string; unitId: number; targetId: number; targetPosition: Hex; speciesId: SpeciesId };
 
@@ -35,7 +35,7 @@ function play(seed: number): ResearchFixture | null {
           if (target.kind !== 'pokemon') continue;
           const tried = step(state, { actorId: 0, expectedSeq: state.commandSeq, action: { type: 'Attack', unitId: unit.id, target: { kind: 'unit', id: target.id } } }, content);
           if (!tried.ok || !tried.events.some(event => event.payload.type === 'ResearchTaskCompleted' && event.payload.playerId === 0 && event.payload.task === 'knockouts')) continue;
-          const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+          const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
           return { state, save: serializeSave(state, log), unitId: unit.id, targetId: target.id, targetPosition: { ...target.position }, speciesId: target.speciesId };
         }
       }

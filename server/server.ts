@@ -7,7 +7,7 @@ import { step } from '../src/core/step.ts';
 import { observe } from '../src/core/vision.ts';
 import { canonicalSerialize } from '../src/core/snapshot.ts';
 import { replay } from '../src/app/session.ts';
-import { serializeSave } from '../src/app/save.ts';
+import { serializeSave, supportsSaveRules, UNSUPPORTED_SAVE_MESSAGE, type SaveFile } from '../src/app/save.ts';
 import type { CommandLog } from '../src/app/session.ts';
 import { contentFor } from '../src/content/units.ts';
 import type { Content } from '../src/content/units.ts';
@@ -47,15 +47,6 @@ type Room = {
   createdAt: number;
   updatedAt: number;
   pending: Promise<void>;
-};
-
-type SaveFile = Parameters<typeof serializeSave>[0] extends never ? never : {
-  formatVersion: 1;
-  schemaVersion: GameState['schemaVersion'];
-  rulesVersion: GameState['rulesVersion'];
-  contentVersion: string;
-  state: GameState;
-  log: CommandLog;
 };
 
 const SLOT_PATTERN = /^slot-(?:[1-9]|0[1-9]|10)$/;
@@ -122,7 +113,6 @@ function buildSetup(request: ValidRoomCreateRequest): GameSetup {
     expansionVersion: request.expansionVersion,
     eraProgression: request.eraProgression,
     gameplayVersion: request.gameplayVersion,
-    ...(request.disasters ? { disasters: request.disasters } : {}),
     multiplayer: true,
     players,
   } as GameSetup;
@@ -412,6 +402,7 @@ export class NetworkGameServer {
       if (info.size > MAX_SAVE_BYTES) throw new Error('Save is too large');
       save = JSON.parse(await readFile(target, 'utf8')) as SaveFile;
     } catch { return json({ code: 'save-unavailable', reason: 'Save slot is missing or invalid.' }, 404); }
+    if (!supportsSaveRules(save)) return json({ code: 'save-invalid', reason: UNSUPPORTED_SAVE_MESSAGE }, 400);
     const invalid = save?.formatVersion !== 1 || save.schemaVersion !== room.state.schemaVersion || save.rulesVersion !== room.state.rulesVersion
       || save.contentVersion !== room.content.version || save.state?.setup === undefined || save.log?.commands === undefined
       || canonicalSerialize(save.state.setup) !== canonicalSerialize(room.state.setup)

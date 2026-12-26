@@ -1,4 +1,4 @@
-// Gameplay v27 ⑥ (docs/design/pace-v27.md §7.4): the league trainers on screen, on the save of a real v27 AI game (every seat played by
+// Gameplay v30 ⑥ (docs/design/pace-v27.md §7.4): the league trainers on screen, on the save of a real AI game (every seat played by
 // the shipped AI, tests/browser/fixtures/league-v27.ts): the original portraits in the conference bracket and the result card, the
 // league roster on the world page with the nemesis, the profile hover card (theme types, signature sprite, record), the lineup picker's
 // opponent column; then registration and the turn ended with Shift+click until the season is played.
@@ -6,14 +6,14 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { TRAINER_ARCHETYPES } from '../../src/content/conference.ts';
 import type { PlayerView } from '../../src/core/model.ts';
-import { closeScreen, openScreen } from './ui.ts';
+import { closeScreen, openScreen, handleTurnDialogs } from './ui.ts';
 import { leagueFixture } from './fixtures/league-v27.ts';
 import { leagueNemesis } from '../../src/core/league-roster.ts';
 
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 const view = (page: Page): Promise<PlayerView> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).session.getView(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=27');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'league.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 120_000 });
   await page.locator('#animate').uncheck();
@@ -28,6 +28,7 @@ test('league trainers: roster, nemesis, profile card, lineup picker, bracket por
   test.setTimeout(600_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
+  await handleTurnDialogs(page);
   const fixture = leagueFixture();
   await importSave(page, fixture.save);
   const card = page.locator('#trainer-card');

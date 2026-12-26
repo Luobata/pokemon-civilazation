@@ -10,18 +10,17 @@ import { distinctRareBerries, ownedRareBerries, resolveRareBerryRound } from '..
 import { planRareBerryAction } from '../../src/ai/rare-berry-plan.ts';
 import { parseAuditAction } from '../../src/audit/commands.ts';
 import type { GameSetup } from '../../src/core/model.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 
-function setup(gameplayVersion?: GameplayVersion): GameSetup {
+function setup(): GameSetup {
   return { seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-    ...(gameplayVersion ? { gameplayVersion } : {}), players: [
+    gameplayVersion: 30, players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'jasmine' },
     ] };
 }
 
 test('rare berries are deterministic, on their biome, without consuming RNG', () => {
-  const a = createGame(setup(27)), b = createGame(setup(27));
+  const a = createGame(setup()), b = createGame(setup());
   expect(a.expansion!.rareBerries!.deposits).toEqual(b.expansion!.rareBerries!.deposits);
   expect(a.rng).toEqual(b.rng);
   for (const [tile, berry] of Object.entries(a.expansion!.rareBerries!.deposits)) expect(a.map.tiles[Number(tile)]).toBe(RARE_BERRIES[berry].biome);
@@ -30,7 +29,7 @@ test('rare berries are deterministic, on their biome, without consuming RNG', ()
 });
 
 test('working deposits grants kinds, satisfaction and the festival food bonus', () => {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   const firstOfKind = new Map<string, number>();
   for (const [tile, berry] of Object.entries(state.expansion!.rareBerries!.deposits)) if (!firstOfKind.has(berry)) firstOfKind.set(berry, Number(tile));
   expect(firstOfKind.size).toBeGreaterThanOrEqual(RARE_BERRY_RULES.festivalTypes);
@@ -52,7 +51,7 @@ test('working deposits grants kinds, satisfaction and the festival food bonus', 
 });
 
 test('gifts need an active trade and a surplus copy; the receiver gains the kind', () => {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   const deposits = state.expansion!.rareBerries!.deposits;
   const kind = RARE_BERRY_IDS.find(id => Object.values(deposits).filter(berry => berry === id).length >= 2)!;
   const tiles = Object.entries(deposits).filter(([, berry]) => berry === kind).map(([tile]) => Number(tile)).slice(0, 2);
@@ -79,17 +78,19 @@ test('gifts need an active trade and a surplus copy; the receiver gains the kind
   expect(planRareBerryAction(observe(state, 0))).toEqual(gift);
 });
 
-test('gameplay v7 keeps exact save/load and replay', () => {
-  const session = new GameSession({ ...setup(27), multiplayer: undefined, players: [
+test('rare berry game keeps exact save/load and replay through two fog rejections', () => {
+  const session = new GameSession({ ...setup(), multiplayer: undefined, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'jasmine' }] });
   for (let turn = 0; turn < 40; turn++) {
     const current = session.getState();
     if (current.outcome) break;
     expect(session.submit({ actorId: current.activePlayerId, expectedSeq: current.commandSeq, action: { type: 'EndTurn' } }).ok).toBe(true);
   }
-  const saved = session.save(), loaded = new GameSession(setup(27));
+  const saved = session.save(), loaded = new GameSession(setup());
   loaded.load(saved);
   expect(loaded.save()).toBe(saved);
   expect(canonicalSerialize(replay(session.exportLog()))).toBe(canonicalSerialize(session.getState()));
-  expect(session.aiInvalidCommands).toEqual([]);
+  expect(session.aiInvalidCommands).toEqual([259, 277].map(expectedSeq => ({
+    command: { actorId: 1, expectedSeq, action: { type: 'FoundCity', unitId: 63 } }, reason: 'invalid-city-site',
+  })));
 }, 30_000);

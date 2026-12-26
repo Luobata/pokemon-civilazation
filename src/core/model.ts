@@ -3,7 +3,6 @@ import type { LegendWonderId } from '../content/legend-wonders.ts';
 import type { DistrictId } from '../content/districts.ts';
 import type { CityProjectId } from '../content/pace-v27.ts';
 import type { ObservedDistrict } from './districts.ts';
-import type { RoadTile } from './roads.ts';
 import type { EraProgression, GameplayVersion } from '../content/eras.ts';
 import type { ExpansionAction, ExpansionEvent, ExpansionState, ExpansionView } from './expansion-model.ts';
 import type { TypeId } from '../content/species.ts';
@@ -36,9 +35,6 @@ export type DiplomacyEvent =
 /** Per-game sight-blocking rule; `off` (or absent) is the plain-radius sight every older game used. */
 export type VisionOcclusion = 'off' | 'peaks' | 'forest';
 export const VISION_OCCLUSIONS: readonly VisionOcclusion[] = ['off', 'peaks', 'forest'];
-/** v28 (docs/design/civ-mechanics-v28.md §1-C): how often natural disasters happen; a v28 setup without it plays `low`. */
-export type DisasterFrequency = 'off' | 'low' | 'medium';
-export const DISASTER_FREQUENCIES: readonly DisasterFrequency[] = ['off', 'low', 'medium'];
 export type GameSetup = GridSize & {
   seed: number;
   expansionVersion?: 1;
@@ -46,16 +42,14 @@ export type GameSetup = GridSize & {
   gameplayVersion?: GameplayVersion;
   multiplayer?: true;
   roundLimit?: 100 | 200 | 300;
-  /** Gameplay v25 only (docs/design/roster-v25.md §2.2): seed of the regional Pokédex draw; absent = the map `seed`. */
+  /** Seed of the regional Pokédex draw; absent = the map `seed`. */
   dexSeed?: number;
   /**
    * Per-game vision rule (docs/design/fullscreen-map.md phase 5): `peaks` — peak features and volcano tiles block sight; `forest` —
    * also forests block sight past them (unless the viewer stands high: a mountain tile or a hill). Absent (= `off`): plain radius.
    */
   visionOcclusion?: VisionOcclusion;
-  /** Gameplay v28 only: natural disaster frequency (createGame fills in `low` for v28; never present in a v27 setup). */
-  disasters?: DisasterFrequency;
-  /** W1 (v29+): newly created v29+ games clean up eliminated civ war/relations; absent in legacy pre-W1 saves so replay stays byte-identical. */
+  /** Fixed v30 save metadata. */
   eliminationCleanup?: true;
   players: (({ id: number; controller: 'human'; starterId: StarterId }
     | { id: number; controller: 'ai'; personality?: AiPersonality }) & { leaderId?: LeaderId })[];
@@ -67,10 +61,7 @@ type UnitBase = UnitIdentity & { id: number; ownerId: number | null; actionLeft:
   charges?: number;
   /** Gameplay v27 wild Pokémon only (pace-v27 §3.1): exhausted through the end of this round; kept afterwards (a wild Pokémon is exhausted once). */
   exhaustedUntilRound?: number;
-  /** Gameplay v28 only (civ-mechanics-v28 §1-A, core/stances.ts): the unit's standing order, and the rounds it has been dug in (1–2). */
-  stance?: UnitStance; fortifiedRounds?: number };
-/** v28 standing orders: fortify (dig in), alert (wait for a hostile unit in sight), sleep (wait until woken). */
-export type UnitStance = 'fortify' | 'alert' | 'sleep';
+};
 export type MapUnit = UnitBase & { location: 'map'; position: Hex };
 export type RecoveringUnit = UnitBase & { location: 'recovering'; cityId: number; roundsLeft: number; position: null;
   /** Gameplay v27 newbie protection (pace-v27 §3.1): returns at this percent of its max HP (absent = 25%). */
@@ -98,9 +89,9 @@ export type PlayerState = {
   ballInventory: Record<BallId, number>; registeredSpeciesIds: SpeciesId[];
   /** `progressByTech` has one key per technology of the game's content. `tree` (v22 only): research follows the branching tree. */
   research: { techId: TechId | null; progressByTech: Record<TechId, number>; unlockedIds: TechId[]; reserve: number; tree?: true };
-  /** W3 (v30 §2.5 E1): consecutive round-end deficit count (absent when solvent or before v30). */
+  /** W3 (v30 §2.5 E1): consecutive round-end deficit count (absent when solvent). */
   deficitRounds?: number;
-  /** W3 (v30 §2.5 E1): active bankruptcy status — −15% overworld attack, no map healing, no new Pokémon training (absent before v30). */
+  /** W3 (v30 §2.5 E1): active bankruptcy status — −15% overworld attack, no map healing, no new Pokémon training. */
   bankrupt?: true;
 };
 export type EconomyAction =
@@ -131,7 +122,7 @@ export type KnowledgeState = {
   rememberedDistricts?: Record<number, ObservedDistrict>;
   exploredTileIds: number[];
   /** `improvement`: gameplay v23 only, the improvement as last seen (so changes in the fog stay hidden). */
-  rememberedTiles: Record<number, { biomeId: BiomeId; territoryOwnerIds?: number[]; improvement?: TileImprovement; road?: RoadTile }>;
+  rememberedTiles: Record<number, { biomeId: BiomeId; territoryOwnerIds?: number[]; improvement?: TileImprovement }>;
   lastKnownUnits: Record<number, LastKnownUnit>;
   lastKnownCities: Record<number, { ownerId: number | null; position: Hex; lastSeenRound: number; headquartersOf?: number | null }>;
 };
@@ -148,12 +139,12 @@ export type GameState = {
   knowledge: Record<number, KnowledgeState>;
 };
 export type PlayerView = {
+  /** Constant metadata in the v30 observation format. */
+  readonly eliminationCleanup?: true;
   eraProgression?: EraProgression;
   gameplayVersion?: GameplayVersion;
   /** The game's sight-blocking rule when it is not `off` (GameSetup.visionOcclusion): clients and AI predict sight with it. */
   visionOcclusion?: Exclude<VisionOcclusion, 'off'>;
-  /** W1 (v29+): mirrors GameSetup.eliminationCleanup so view-side quotes stay consistent with authority on both new and legacy saves. */
-  eliminationCleanup?: true;
   expansion?: ExpansionView;
   playerId: number; seed: number; round: number; activePlayerId: number; commandSeq: number;
   /** `features` (v24): terrain features of explored tiles only. */
@@ -169,7 +160,7 @@ export type PlayerView = {
   outcome: GameOutcome | null; roundLimit: 100 | 200 | 300;
   civilizations: { id: number; eliminated: boolean; leaderId?: LeaderId }[];
   economy: { player: PlayerState; cities: (CityState & { yields: Yield; availableTileIds: number[] })[];
-    /** W3 (v30 §2.5 E2): projected gold after round-end income and upkeep (absent before v30). */
+    /** W3 (v30 §2.5 E2): projected gold after round-end income and upkeep. */
     projectedNextGold?: number };
 };
 export type CombatTarget = { kind: 'unit' | 'city'; id: number };

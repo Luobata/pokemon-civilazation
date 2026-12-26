@@ -24,15 +24,15 @@ test('city rejection memory consumes only the actor observation and stays player
   expect(rejectedCitySite([], view, unit.position)).toBe(false);
 });
 
-test.each([29, undefined] as const)('seed5 unit6 on %s never retries its rejected site and moves elsewhere', version => {
-  const game = simulateMatch({ id: 'smoke-5', seed: 5, mode: 'smoke', leg: 0, personalities: ['expansion', 'aggressive', 'conservative'] }, 100, undefined, version);
+test('seed5 unit6 never retries its rejected site and moves elsewhere', () => {
+  const game = simulateMatch({ id: 'smoke-5', seed: 5, mode: 'smoke', leg: 0, personalities: ['expansion', 'aggressive', 'conservative'] }, 100, undefined);
   expect(game.defect).toBe(false); expect(game.aborted).toBe(false);
   const firstSiteRejection = game.invalid.find(item => item.reason === 'invalid-city-site');
   expect(firstSiteRejection).toMatchObject({ round: 13, reason: 'invalid-city-site', command: { actorId: 2, action: { type: 'FoundCity', unitId: 6 } } });
   const rejectedSeq = firstSiteRejection!.seq;
-  expect(rejectedSeq).toBe(version === 29 ? 176 : 190);
+  expect(rejectedSeq).toBe(190);
   let state = createGame(game.setup);
-  expect(state.setup.gameplayVersion).toBe(version ?? 30);
+  expect(state.setup.gameplayVersion).toBe(30);
   const rejected = new Set<string>();
   for (const command of game.commands) {
     for (const item of game.invalid.filter(item => item.seq === state.commandSeq)) {
@@ -51,8 +51,8 @@ test.each([29, undefined] as const)('seed5 unit6 on %s never retries its rejecte
   expect(state.outcome).toEqual(game.outcome);
 }, 180_000);
 
-test.each([29, undefined] as const)('real rejection on %s survives save/load, continuation and rewind with identical commands and outcome', gameplayVersion => {
-  const setup = { gameplayVersion, seed: 10, width: 24, height: 16, players: [
+test('real rejection survives save/load, continuation and rewind with identical commands and outcome', () => {
+  const setup = { seed: 10, width: 24, height: 16, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const },
     { id: 1, controller: 'ai' as const, personality: 'aggressive' as const },
     { id: 2, controller: 'ai' as const, personality: 'conservative' as const },
@@ -70,8 +70,8 @@ test.each([29, undefined] as const)('real rejection on %s survives save/load, co
   while (!uninterrupted.getView().outcome && !uninterrupted.exportLog().aiRejectedCitySites!.length) advance(uninterrupted);
   const memory = uninterrupted.exportLog().aiRejectedCitySites!;
   expect(memory).toHaveLength(1); expect(memory[0]).toMatchObject({ playerId: 1 });
-  expect(memory[0].seq).toBe(gameplayVersion === 29 ? 41 : 42);
-  expect(uninterrupted.getView().gameplayVersion).toBe(gameplayVersion ?? 30);
+  expect(memory[0].seq).toBe(42);
+  expect(uninterrupted.getView().gameplayVersion).toBe(30);
   expect(replay(uninterrupted.exportLog(), memory[0].seq).round).toBe(3);
   const saved = uninterrupted.save(), resumed = new GameSession(setup);
   expect(resumed.exportLog().aiRejectedCitySites).toEqual([]); // distinct game, no global cache

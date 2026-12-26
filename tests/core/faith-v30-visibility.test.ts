@@ -7,7 +7,6 @@ import { toastFor } from '../../src/browser/notifications.ts';
 import { PresentationController } from '../../src/browser/shell/presentation.ts';
 import type { PresentationHost } from '../../src/browser/shell/presentation.ts';
 import { CIVILIZATION_CONTENT } from '../../src/content/civilization-systems.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { FAITH_RULES } from '../../src/content/faith-legends.ts';
 import type { TenetId } from '../../src/content/faith-legends.ts';
 import { FAITH_V30_TUNING } from '../../src/content/pace-v30.ts';
@@ -37,12 +36,9 @@ import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import { step } from '../../src/core/step.ts';
 import { eliminateCivilization } from '../../src/core/victory.ts';
 import { observe, projectEvents, refreshKnowledge, visibleTiles } from '../../src/core/vision.ts';
-import { planNext } from '../../src/ai/plan.ts';
-import { rememberCityRejection } from '../../src/ai/memory.ts';
-import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { faithV30Fixture } from '../browser/fixtures/faith-v30.ts';
 
-function makeSetup(gameplayVersion: GameplayVersion, players = 4, seed = 2027): GameSetup {
+function makeSetup(players = 4, seed = 2027): GameSetup {
   const starters = ['bulbasaur', 'charmander', 'squirtle'] as const;
   const leaders = ['oak', 'lance', 'brock', 'misty'] as const;
   return {
@@ -53,7 +49,7 @@ function makeSetup(gameplayVersion: GameplayVersion, players = 4, seed = 2027): 
     expansionVersion: 1,
     multiplayer: true,
     eraProgression: 'simple-v1',
-    gameplayVersion,
+    gameplayVersion: 30 as const,
     players: Array.from({ length: players }, (_, id) => ({
       id,
       controller: 'human' as const,
@@ -159,7 +155,7 @@ function findMovableFogPair(state: GameState, viewerId: number, excludeTiles: re
 }
 
 function createFoundedV30FourPlayer(tenets: [TenetId, TenetId] = ['shrineGold', 'harmony']): { state: GameState; fogPos: Hex } {
-  let state = createGame(makeSetup(30, 4, 2027));
+  let state = createGame(makeSetup(4, 2027));
   const civ0 = state.expansion!.civilization.players[0];
   civ0.lifetimeOfferings = FAITH_RULES.foundLifetime;
   civ0.offeringPoints = FAITH_RULES.foundCost + 40;
@@ -1084,81 +1080,8 @@ describe('W2 Pack 1 (4-A2): v30 FaithView & event projection isolation (no found
   });
 });
 
-describe('W2 Pack 1: legacy v27–v29 isolation, offerings/phantoms invariance, and no new config/view fields', () => {
-  test('T1-7 & T4-6: v27, v28, v29 keep legacy viewSpreadTargetStatus (alive & eliminated), fog SpreadFaith, full FaithView dicts, and public CityConverted/CityPurified unchanged; v30 eliminated returns faith-unavailable', () => {
-    for (const gv of [27, 28, 29] as const) {
-      let state = createGame(makeSetup(gv, 3, 2027));
-      const content = contentFor(state.setup);
-      const civ0 = state.expansion!.civilization.players[0];
-      civ0.lifetimeOfferings = FAITH_RULES.foundLifetime;
-      civ0.offeringPoints = FAITH_RULES.foundCost + 60;
-      const founded = submit(state, 0, { type: 'FoundFaith', legend: 'lugia', tenets: ['missionaries', 'shrineGold'] });
-      expect(founded.ok).toBe(true);
-      if (!founded.ok) return;
-      state = founded.state;
-
-      const hq0 = state.cities[state.players[0].headquartersCityId];
-      const fogPos = findIsolatedFogTile(state, 0, hq0.position, 5, 8);
-      const outPos = findIsolatedFogTile(state, 0, hq0.position, 10, 14, [fogPos]);
-      state.cities[950] = createCity(950, 1, fogPos, false);
-      state.cities[951] = createCity(951, 1, outPos, false);
-      state.cities[952] = { ...createCity(952, 1, fogPos, false), ownerId: null };
-      state.cities[953] = createCity(953, 2, fogPos, false);
-      state.players[2].eliminated = true;
-
-      // Legacy v27–v29 alive viewSpreadTargetStatus: unseen city in range is ok, out-of-range is spread-range, neutral/eliminated remembered owner is spread-unavailable, low points is faith-offering.
-      const aliveView0 = observe(state, 0, content);
-      expect(viewSpreadTargetStatus(aliveView0, { id: 950, ownerId: 1, position: fogPos })).toEqual({
-        ok: true, cost: 15, hostile: false, reason: null,
-      });
-      expect(viewSpreadTargetStatus(aliveView0, { id: 951, ownerId: 1, position: outPos })).toEqual({
-        ok: false, cost: 15, hostile: false, reason: 'spread-range',
-      });
-      expect(viewSpreadTargetStatus(aliveView0, { id: 952, ownerId: null, position: fogPos })).toEqual({
-        ok: false, cost: 15, hostile: false, reason: 'spread-unavailable',
-      });
-      expect(viewSpreadTargetStatus(aliveView0, { id: 953, ownerId: 2, position: fogPos })).toEqual({
-        ok: false, cost: 15, hostile: false, reason: 'spread-unavailable',
-      });
-      const lowState = clonePlain(state);
-      lowState.expansion!.civilization.players[0].offeringPoints = 10;
-      expect(viewSpreadTargetStatus(observe(lowState, 0, content), { id: 950, ownerId: 1, position: fogPos })).toEqual({
-        ok: false, cost: 15, hostile: false, reason: 'faith-offering',
-      });
-
-      // Legacy v27–v29 eliminated actor with faith: viewSpreadTargetStatus preserves exact 3b050cd legacy return (does NOT short-circuit to faith-unavailable!), while authority validateFaithAction remains faith-unavailable.
-      const elimNoCity = clonePlain(state);
-      elimNoCity.players[0].eliminated = true;
-      elimNoCity.cities[hq0.id].ownerId = 1;
-      expect(viewSpreadTargetStatus(observe(elimNoCity, 0, content), { id: 950, ownerId: 1, position: fogPos })).toEqual({
-        ok: false, cost: 15, hostile: false, reason: 'spread-range',
-      });
-      expect(validateFaithAction(elimNoCity, 0, { type: 'SpreadFaith', cityId: 950 }, content)).toBe('faith-unavailable');
-
-      const elimWithCity = clonePlain(state);
-      elimWithCity.players[0].eliminated = true;
-      expect(viewSpreadTargetStatus(observe(elimWithCity, 0, content), { id: 950, ownerId: 1, position: fogPos })).toEqual({
-        ok: true, cost: 15, hostile: false, reason: null,
-      });
-      expect(validateFaithAction(elimWithCity, 0, { type: 'SpreadFaith', cityId: 950 }, content)).toBe('faith-unavailable');
-
-      // Legacy v27–v29 authority SpreadFaith still allows unseen city.
-      expect(validateFaithAction(state, 0, { type: 'SpreadFaith', cityId: 950 }, content)).toBeNull();
-      const s1 = submit(state, 0, { type: 'SpreadFaith', cityId: 950 });
-      expect(s1.ok).toBe(true);
-      if (!s1.ok) return;
-      const s2 = submit(s1.state, 0, { type: 'SpreadFaith', cityId: 950 });
-      expect(s2.ok).toBe(true);
-      if (!s2.ok) return;
-
-      // Legacy observeFaith still exposes unseen city keys in cityFaith & ownPressure.
-      const view2 = observe(s2.state, 2, content);
-      expect(view2.expansion!.faith!.cityFaith[950]).toBe(0);
-      expect(view2.expansion!.faith!.ownPressure[950]).toBe(0);
-      // Legacy projectEvents still projects CityConverted publicly to unseen seat 2.
-      expect(projectEvents(s1.state, s2.state, s2.events, 2, content).some(e => e.payload.type === 'CityConverted' && e.payload.cityId === 950)).toBe(true);
-    }
-
+describe('W2 Pack 1: offerings/phantoms invariance, and no new config/view fields', () => {
+  test('An eliminated actor cannot spread faith in preview or authority', () => {
     // v30 eliminated actor aligns viewSpreadTargetStatus with validateFaithAction ('faith-unavailable').
     const { state: v30Base, fogPos: v30Pos } = createFoundedV30FourPlayer(['missionaries', 'shrineGold']);
     const v30Content = contentFor(v30Base.setup);
@@ -1187,7 +1110,7 @@ describe('W2 Pack 1: legacy v27–v29 isolation, offerings/phantoms invariance, 
       'spreadSourceMinRounds',
     ]);
 
-    const state = createGame(makeSetup(30, 3, 2027));
+    const state = createGame(makeSetup(3, 2027));
     const content = contentFor(state.setup);
     const civContent = { ...CIVILIZATION_CONTENT, world: content };
     const hq0 = state.players[0].headquartersCityId;
@@ -1255,7 +1178,7 @@ describe('W2 Pack 1: legacy v27–v29 isolation, offerings/phantoms invariance, 
   });
 });
 
-describe('W2 Pack 1 (Suggestion 8): 4-class save compatibility matrix', () => {
+describe('W2 Pack 1 (Suggestion 8): v30 save integrity', () => {
   /** Builds a genuine command-driven v30 prefix where seat 0 founds faith, scouts seat 1's city, and then retreats into fog (keeping city in lastKnownCities). */
   function buildGenuineV30ScoutAndRetreatLog() {
     const fixture = faithV30Fixture();
@@ -1371,130 +1294,4 @@ describe('W2 Pack 1 (Suggestion 8): 4-class save compatibility matrix', () => {
     expect(() => deserializeSave(midAfterFogSaveJson, content)).toThrow('扩展存档命令无法重放。');
   }, 60_000);
 
-  test('Class 4: official v27, v28, v29 saves (including genuine v29 unseen fog SpreadFaith) remain 100% compatible', () => {
-    for (const gv of [27, 28, 29] as const) {
-      const setup: GameSetup = {
-        seed: 12345,
-        width: 24,
-        height: 16,
-        roundLimit: 100,
-        expansionVersion: 1,
-        eraProgression: 'simple-v1',
-        gameplayVersion: gv,
-        players: [
-          { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
-          { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'joy' },
-        ],
-      };
-      const session = new GameSession(setup);
-      const content = contentFor(setup);
-      const mem: { playerId: number; position: Hex; seq: number }[] = [];
-      for (let i = 0; i < 10; i++) {
-        if (session.getState().outcome) break;
-        const view = session.getView();
-        const planned = planNext(view, { ...RULE_QUERIES, content }, mem);
-        const res = session.issue(planned.action);
-        if (!res.ok) {
-          rememberCityRejection(mem, view, planned, res.reason);
-          session.issue({ type: 'EndTurn' });
-        }
-        session.skipAnimations();
-      }
-      const saved = session.save();
-      const loaded = new GameSession(setup);
-      loaded.load(saved);
-      expect(loaded.save()).toBe(saved);
-      expect(canonicalSerialize(replay(session.exportLog()))).toBe(canonicalSerialize(session.getState()));
-    }
-
-    // Genuine command-driven v29 save containing an unseen-in-fog SpreadFaith (seed 4 has HQ0↔HQ1 distance 8).
-    const setup29: GameSetup = {
-      seed: 4,
-      width: 24,
-      height: 16,
-      roundLimit: 100,
-      expansionVersion: 1,
-      eraProgression: 'simple-v1',
-      gameplayVersion: 29,
-      players: [
-        { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
-        { id: 1, controller: 'ai', personality: 'conservative', leaderId: 'joy' },
-      ],
-    };
-    const content29 = contentFor(setup29);
-    const session29 = new GameSession(setup29, content29);
-    const hq0 = session29.getState().players[0].headquartersCityId;
-    const hq1 = session29.getState().players[1].headquartersCityId;
-    const map29 = session29.getState().map;
-    const hq1Idx = hexToIndex(session29.getState().cities[hq1].position, map29)!;
-    const landDist29 = (from: Hex, to: Hex) => {
-      const start = hexToIndex(from, map29), goal = hexToIndex(to, map29);
-      if (start === null || goal === null) return Infinity;
-      const queue: [number, number][] = [[start, 0]];
-      const seen = new Set<number>([start]);
-      while (queue.length) {
-        const [cur, dist] = queue.shift()!;
-        if (cur === goal) return dist;
-        for (const n of neighbors(indexToHex(cur, map29), map29)) {
-          const idx = hexToIndex(n, map29);
-          if (idx !== null && !seen.has(idx) && map29.tiles[idx] !== 'ocean' && !map29.features?.peaks?.includes(idx)) {
-            seen.add(idx);
-            queue.push([idx, dist + 1]);
-          }
-        }
-      }
-      return Infinity;
-    };
-    const sanctuaries = session29.getState().expansion!.civilization.sanctuaries;
-    const goalSite = [...sanctuaries].sort((a, b) =>
-      landDist29(session29.getState().cities[hq0].position, a.position)
-      - landDist29(session29.getState().cities[hq0].position, b.position))[0]!;
-    let didV29FogSpread = false;
-    for (let steps = 0; steps < 250 && !session29.getState().outcome && !didV29FogSpread; steps++) {
-      const st = session29.getState();
-      const civ = st.expansion!.civilization;
-      const faith = st.expansion!.faith!;
-      const vis0 = visibleTiles(st, 0, content29);
-      const mySanctuary = civ.sanctuaries.find(s => s.ownerId === 0);
-      if (!mySanctuary) {
-        const onSite = Object.values(st.units).find(u => u.ownerId === 0 && isMapUnit(u) && hexDistance(u.position, goalSite.position, st.map) === 0);
-        if (onSite && st.players[0].gold >= 80 && session29.issue({ type: 'EstablishSanctuary', siteId: goalSite.id, unitId: onSite.id }).ok) continue;
-        const view0 = session29.getView();
-        let moved = false;
-        for (const u of Object.values(st.units)) {
-          if (!isMapUnit(u) || u.ownerId !== 0 || u.kind !== 'pokemon' || u.actionLeft <= 0) continue;
-          const dNow = landDist29(u.position, goalSite.position);
-          let bestPos: Hex | null = null;
-          let bestDist = dNow;
-          for (const [idxText, path] of Object.entries(reachablePaths(view0, u.id, content29))) {
-            if (path.length <= 1) continue;
-            const pos = indexToHex(Number(idxText), st.map);
-            const d = landDist29(pos, goalSite.position);
-            // Avoid accidentally spotting HQ1 while walking to the sanctuary.
-            if (d < bestDist && hexDistance(pos, st.cities[hq1].position, st.map) > 3) { bestDist = d; bestPos = pos; }
-          }
-          if (bestPos && session29.issue({ type: 'Move', unitId: u.id, to: bestPos }).ok) { moved = true; break; }
-        }
-        if (moved) continue;
-      } else {
-        if (session29.issue({ type: 'MakeOffering', cityId: hq0, resource: 'food' }).ok) continue;
-        if (st.players[0].gold >= 20 && session29.issue({ type: 'MakeOffering', cityId: hq0, resource: 'gold' }).ok) continue;
-        if (!faith.faiths[0] && civ.players[0].lifetimeOfferings >= FAITH_RULES.foundLifetime && civ.players[0].offeringPoints >= FAITH_RULES.foundCost) {
-          if (session29.issue({ type: 'FoundFaith', legend: 'lugia', tenets: ['missionaries', 'shrineGold'] }).ok) continue;
-        }
-        if (faith.faiths[0] && civ.players[0].offeringPoints >= 15 && !vis0.has(hq1Idx)) {
-          const res = session29.issue({ type: 'SpreadFaith', cityId: hq1 });
-          if (res.ok) { didV29FogSpread = true; break; }
-        }
-      }
-      session29.issue({ type: 'EndTurn' });
-      session29.skipAnimations();
-    }
-    expect(didV29FogSpread).toBe(true);
-    const saved29 = session29.save();
-    const loaded29 = new GameSession(setup29, content29);
-    loaded29.load(saved29);
-    expect(loaded29.save()).toBe(saved29);
-    expect(canonicalSerialize(replay(session29.exportLog()))).toBe(canonicalSerialize(session29.getState()));
-  }, 60_000);
 });

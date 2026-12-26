@@ -1,6 +1,6 @@
 // Playtest 2026-11b batches C and D (docs/design/playtest-2026-11b/report.md): the rival's foggy arrival (N2) and the duel conditions
 // (O2), tile coordinates (U-f), the research queue, the conference reminder (O3), gold sinks where they are legal (U-c) and an idle
-// city's quick fill. Real input on saves of real v26 games; turns end with Shift+click.
+// city's quick fill. Real input on saves of real games; turns end with Shift+click.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { PlayerView } from '../../src/core/model.ts';
@@ -15,7 +15,7 @@ const dir = `${process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots'}/fix
 test.use({ viewport: { width: 1280, height: 900 } });
 const view = (page: Page): Promise<PlayerView> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).session.getView(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=26');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'save.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 120_000 });
   await page.locator('#animate').uncheck();

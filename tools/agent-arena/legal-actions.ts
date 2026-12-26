@@ -9,7 +9,6 @@ import { ERA_ABILITIES, ERA_ABILITY_RULES, WEATHER_IDS, WEATHERS } from '../../s
 import { ESSENCE_IDS, ESSENCE_RULES, ESSENCES, TYPE_ESSENCE } from '../../src/content/essences.ts';
 import { FAITH_RULES, LEGEND_IDS, LEGENDS, TENET_IDS } from '../../src/content/faith-legends.ts';
 import type { LegendId, TenetId } from '../../src/content/faith-legends.ts';
-import { GOVERNOR_IDS, GOVERNOR_RULES, GOVERNORS, promoteCost } from '../../src/content/governors.ts';
 import { GYM_RULES_V24 } from '../../src/content/gym-circuit.ts';
 import { IMPROVEMENTS } from '../../src/content/improvements.ts';
 import { LEGEND_WONDER_IDS, LEGEND_WONDERS } from '../../src/content/legend-wonders.ts';
@@ -34,29 +33,26 @@ import { districtBlocker, districtViewInput } from '../../src/core/districts.ts'
 import { canResearch } from '../../src/core/economy-commands.ts';
 import { canMega, primaryEssence } from '../../src/core/era-abilities.ts';
 import { viewGoldSinkQuote, viewTmTypes } from '../../src/core/gold-sinks.ts';
-import { GRIEVANCE_RULES } from '../../src/core/grievances.ts';
 import { leaderTeamFor, viewGymBlocksCity } from '../../src/core/gym-circuit.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../../src/core/hex.ts';
 import type { Hex } from '../../src/core/hex.ts';
-import { improvementOptions, usesBuilders } from '../../src/core/improvements.ts';
+import { improvementOptions } from '../../src/core/improvements.ts';
 import { evolutionGold, LEADER_KITS } from '../../src/core/leader-systems.ts';
 import { viewLegendCost } from '../../src/core/legend-favor.ts';
 import { legendSiteBiome } from '../../src/core/legends.ts';
 import { viewRaidDynamaxBlocker } from '../../src/core/max-raids.ts';
 import type { MapUnit, PlayerView, ProductionItem } from '../../src/core/model.ts';
-import { deploymentTileExists, harborTiles, movementBudget, pathCost, reachablePaths, usesMovementPoints } from '../../src/core/movement.ts';
+import { deploymentTileExists, harborTiles, movementBudget, pathCost, reachablePaths } from '../../src/core/movement.ts';
 import { viewPillage, viewRepairs } from '../../src/core/pillage.ts';
 import { ballPrice, charterAvailable, fitsSlots, viewPolicyEffects } from '../../src/core/policies.ts';
 import { previewAttack, previewCapture } from '../../src/core/preview.ts';
 import { pendingPromotions, traitsOf } from '../../src/core/promotions.ts';
 import { viewRivalDuelBlocker, viewRivalLineup } from '../../src/core/rival-duels.ts';
-import { moveTerrain } from '../../src/core/roads.ts';
 import { trainableSpeciesIds } from '../../src/core/role-tactics.ts';
 import { evolutionBlocker, evolutionOptions, generationAllows, playerGeneration } from '../../src/core/roster.ts';
 import { treeGateOpen } from '../../src/core/tech-tree.ts';
 import { isEmbarked, workableFeature } from '../../src/core/terrain.ts';
 import { candyGold, classTrainingBlocker, viewBadges } from '../../src/core/unit-classes.ts';
-import { usesV28 } from '../../src/core/v28.ts';
 import { knownCities } from '../../src/ai/query.ts';
 import type {
   LegalActionCatalog,
@@ -239,7 +235,6 @@ function buildPolicyPresets(view: PlayerView): LegalActionEntry[] {
 }
 
 type MoveContext = {
-  roads: ReturnType<typeof moveTerrain>;
   harbors: ReturnType<typeof harborTiles>;
   knownForeign: ReturnType<typeof knownCities>;
   visibleEnemies: PlayerView['units'];
@@ -251,7 +246,6 @@ type MoveContext = {
 
 function createMoveContext(view: PlayerView, content: Content): MoveContext {
   return {
-    roads: moveTerrain(view),
     harbors: harborTiles(view.map, view.cities, view.playerId, content),
     knownForeign: knownCities(view).filter(c => c.ownerId !== view.playerId),
     visibleEnemies: view.units.filter(u => u.ownerId !== view.playerId),
@@ -275,7 +269,7 @@ function summarizeMoveDestinations(
   const indices = Object.keys(paths).map(Number);
   if (!indices.length) return null;
 
-  const { roads, harbors, knownForeign, visibleEnemies, resourceIndices, sanctuaryIndices, gymIndices, nestIndices } = moveCtx;
+  const { harbors, knownForeign, visibleEnemies, resourceIndices, sanctuaryIndices, gymIndices, nestIndices } = moveCtx;
   const budget = movementBudget(view, unit, content);
   const spent = unit.movesSpent ?? 0;
   const isSettler = unit.kind === 'logistics' && unit.role === 'settler';
@@ -284,9 +278,7 @@ function summarizeMoveDestinations(
     const path = paths[index]!;
     const to = indexToHex(index, view.map);
     const biome = view.map.tiles[index]!;
-    const cost = usesMovementPoints(view)
-      ? pathCost(unit, view.map, path, content, { budget, spent, harbors }, roads)
-      : 1;
+    const cost = pathCost(unit, view.map, path, content, { budget, spent, harbors });
     const flags: string[] = [];
     let score = 0;
 
@@ -440,7 +432,7 @@ export function buildLegalActions(
   for (const unit of ownUnits) {
     const def = unitDefinition(unit, content);
     const budget = movementBudget(view, unit, content);
-    const movesLeft = unit.actionLeft ? (usesMovementPoints(view) ? Math.max(0, budget - (unit.movesSpent ?? 0)) : 1) : 0;
+    const movesLeft = unit.actionLeft ? (Math.max(0, budget - (unit.movesSpent ?? 0))) : 0;
     const embarked = isEmbarked(unit, view.map, content);
 
     const attacks: LegalActionEntry[] = [];
@@ -515,7 +507,7 @@ export function buildLegalActions(
           if (evolutionBlocker(content, evo, { generation: gen, round: view.round, biome })) continue;
           if (evo.requiresTraining && !player.research.unlockedIds.includes('training')) continue;
           const baseGold = evolutionGold(player, evo.gold);
-          const candy = unit.xp < evo.xp ? candyGold(view, player, view.eraProgression, content.species[unit.speciesId].stage, baseGold) : null;
+          const candy = unit.xp < evo.xp ? candyGold(player, view.eraProgression, content.species[unit.speciesId].stage, baseGold) : null;
           const costGold = unit.xp >= evo.xp ? baseGold : candy;
           if (costGold !== null && player.gold >= costGold) {
             evolutions.push({
@@ -676,11 +668,6 @@ export function buildLegalActions(
           tmAdded++;
         }
       }
-      // Stances (v28 only)
-      if (usesV28(view)) {
-        if (unit.actionLeft && unit.stance !== 'fortify') stances.push({ label: '驻守防御(fortify)', action: { type: 'SetStance', unitId: unit.id, stance: 'fortify' } });
-        if (unit.stance) stances.push({ label: '解除姿态(none)', action: { type: 'SetStance', unitId: unit.id, stance: 'none' } });
-      }
     }
 
     const move = summarizeMoveDestinations(view, unit, content, moveCtx, options.rejectedCitySites);
@@ -759,16 +746,16 @@ export function buildLegalActions(
     }
     // Logistics
     pushProd('职能:开拓队(settler)', { kind: 'logistics', defId: 'settler' }, '建立新城市（需距已有城≥4格）');
-    if (usesBuilders(view)) pushProd('职能:工匠(builder)', { kind: 'logistics', defId: 'builder' }, '改良地块与建造矿场');
+    pushProd('职能:工匠(builder)', { kind: 'logistics', defId: 'builder' }, '改良地块与建造矿场');
     if (exp?.cityNetwork && city.buildingIds.includes(CITY_NETWORK_RULES.trader.building)) {
       pushProd('职能:商队(trader)', { kind: 'logistics', defId: 'trader' }, '开通国内商路增加粮食与金币');
     }
     // Trainable Pokémon (check deployment tile existence too; cache by terrain/role capability per city)
     const deployCache = new Map<string, boolean>();
-    for (const speciesId of trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression)) {
+    for (const speciesId of trainableSpeciesIds(player, content, view.eraProgression)) {
       const s = content.species[speciesId];
       if (s.role === 'fast' && !player.research.unlockedIds.includes('riding')) continue;
-      if (classTrainingBlocker(view, player, view.eraProgression, badges, speciesId, content)) continue;
+      if (classTrainingBlocker(player, view.eraProgression, badges, speciesId, content)) continue;
       const deployKey = `${s.terrain.join(',')}|${s.role === 'naval' ? 'N' : s.typeId === 'flying' ? 'F' : 'G'}`;
       let canDeploy = deployCache.get(deployKey);
       if (canDeploy === undefined) {
@@ -921,26 +908,6 @@ export function buildLegalActions(
       }
     }
 
-    // Governors (v28 only)
-    const governors: LegalActionEntry[] = [];
-    const govLedger = exp?.governors;
-    if (govLedger) {
-      const seated = GOVERNOR_IDS.find(id => govLedger.governors[id]?.cityId === city.id);
-      if (seated) {
-        const item = govLedger.governors[seated]!;
-        if (item.level < GOVERNOR_RULES.maxLevel && govLedger.points >= promoteCost(item.level)) {
-          governors.push({ label: `晋升馆主「${GOVERNORS[seated].name}」`, action: { type: 'PromoteGovernor', governorId: seated } });
-        }
-      } else {
-        for (const id of GOVERNOR_IDS) {
-          const existing = govLedger.governors[id];
-          if (existing !== undefined || govLedger.points >= GOVERNOR_RULES.recruitCost) {
-            governors.push({ label: `${existing ? '派驻' : '招募'}馆主「${GOVERNORS[id].name}」`, action: { type: 'AppointGovernor', governorId: id, cityId: city.id } });
-          }
-        }
-      }
-    }
-
     // Leader city actions
     const leaderCityActions: LegalActionEntry[] = [];
     if (leaderKit && exp?.leaders && city.capturedAtRound !== view.round) {
@@ -968,7 +935,6 @@ export function buildLegalActions(
       rushProduction,
       weather,
       reclaim: null,
-      governors,
       leaderCityActions,
     });
   }
@@ -996,13 +962,6 @@ export function buildLegalActions(
       if (pair.status === 'war' && !pair.proposal && view.round - pair.changedAtRound >= 5
         && (pair.rejectedAtRound[view.playerId] === undefined || view.round - pair.rejectedAtRound[view.playerId] >= 5)) {
         diplomacy.push({ label: `向文明 ${civ.id} 提议停战`, action: { type: 'MakePeace', targetPlayerId: civ.id } });
-      }
-      // v28 Denounce
-      if (exp?.grievances && pair.status === 'peace') {
-        const last = exp.grievances.denounced.find(d => d.actorId === view.playerId && d.targetId === civ.id);
-        if (!last || view.round - last.round >= GRIEVANCE_RULES.denounceCooldown) {
-          diplomacy.push({ label: `谴责文明 ${civ.id}`, action: { type: 'Denounce', targetPlayerId: civ.id } });
-        }
       }
     }
     if (rel && rel.atPeace && !rel.targetEliminated) {
@@ -1076,7 +1035,7 @@ export function buildLegalActions(
   if (exp?.contests && exp.contests.own.halls.length > 0 && view.round >= exp.contests.own.showReadyAtRound && player.gold >= CONTEST_RULES.showGold) {
     global.push({ label: `举办华丽大赛(${CONTEST_RULES.showGold}金)`, action: { type: 'HoldContest' } });
   }
-  if (exp?.civilization && !usesV28(view)) {
+  if (exp?.civilization) {
     const civP = exp.civilization.player;
     if (civP.offeringPoints >= civP.nextPhantomCost) {
       for (const def of CIVILIZATION_CONTENT.phantoms.definitions) {

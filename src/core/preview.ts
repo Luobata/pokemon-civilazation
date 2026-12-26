@@ -1,5 +1,3 @@
-import { fortifyFactors } from './stances.ts';
-import { governorDefenseFactors } from './governors.ts';
 import { encounterCaptureChance, isExhausted, viewFirstBallUsed } from './wild-encounters.ts';
 import { wallBonus } from './opening.ts';
 import { viewResearchCaptureBonus } from './research-tasks.ts';
@@ -10,7 +8,6 @@ import { viewIsRaidUnit } from './raids.ts';
 import { viewMaxRaidDamage } from './max-raids.ts';
 import { bankruptAttackPermille, cityCounterBreakdown, cityFactors, cityStrengthBreakdown, strengthDamage, strikeFactors, unitStrengthBreakdown } from './strength.ts';
 import type { StrengthBreakdown } from './strength.ts';
-import { isV30 } from '../content/eras.ts';
 import { affinityPermille, classCounterPermille } from './unit-classes.ts';
 import { contentForView } from '../content/units.ts';
 import { leaderEffects } from '../content/leaders.ts';
@@ -52,15 +49,14 @@ export function previewAttack(view: PlayerView, unitId: number, target: CombatTa
   if (!from || !to || distance < 1 || distance > range || ('kind' in defender && defender.kind === 'logistics' && distance !== 1)) return { ok: false, reason: 'out-of-range' };
   if ('kind' in defender && protectedCivilian(view.units, defender, view.map, content)) return { ok: false, reason: 'escorted' };
   const techs = view.economy.player.research.unlockedIds;
-  const v30 = isV30(view);
-  const bankrupt = bankruptAttackPermille(view, view.economy.player, content);
+  const bankrupt = bankruptAttackPermille(view.economy.player, content);
   const baseMultiplier = leaderEffects(view.economy.player.leaderId).activeAttackMultiplier;
   const attackMultiplier = view.economy.player.leaderId === 'lance' && (view.expansion?.leaders.activeUntilRound ?? 0) >= view.round ? Math.floor(baseMultiplier * 1150 / 1000) : baseMultiplier;
   let min: number, max: number, counter = 0, canCounter: boolean, hp: number, strength: StrengthBreakdown;
   if (target.kind === 'unit') {
     const defendingUnit = view.units.find(unit => unit.id === target.id)!;
     hp = defendingUnit.hp;
-    const flank = flankBonus(view, unit, defendingUnit, view.units, view.map);
+    const flank = flankBonus(unit, defendingUnit, view.units, view.map);
     const mapView = {
       map: view.map as never,
       expansion: view.expansion ? { leaders: { players: { [view.playerId]: view.expansion.leaders } } } as never : undefined,
@@ -76,9 +72,9 @@ export function previewAttack(view: PlayerView, unitId: number, target: CombatTa
       eraAttack: eraAttackMultiplier(era, unit, content, false, false),
       eraDefense: eraDefenseMultiplier(era, defendingUnit), zealot: viewZealotMultiplier(view, unit.position),
       assault: promotionStrikeMultiplier(view, unit.id, -1, false), bulwark: promotionStrikeMultiplier(view, -1, defendingUnit.id, false),
-      classCounter: classCounterPermille(view, unit, defendingUnit, content), affinity: affinityPermille(view, unit, content),
+      classCounter: classCounterPermille(unit, defendingUnit, content), affinity: affinityPermille(unit, content),
       bankrupt,
-    }), teraTypes(era, defendingUnit.id), [...unitStrikeTerrain(view.map, unit, defendingUnit, false, content), ...fortifyFactors(view, defendingUnit, false)], { attacker: 0, defender: viewRivalSpirit(view, defendingUnit.id) }, v30);
+    }), teraTypes(era, defendingUnit.id), unitStrikeTerrain(view.map, unit, defendingUnit, false, content), { attacker: 0, defender: viewRivalSpirit(view, defendingUnit.id) });
     min = strengthDamage(strength, 85, false, hp);
     max = strengthDamage(strength, 100, false, hp);
     if (canCounter) counter = strengthDamage(unitStrengthBreakdown(defendingUnit, unit, to, from, view.combat.units[defendingUnit.id].typeResearch, content, strikeFactors({
@@ -86,24 +82,24 @@ export function previewAttack(view: PlayerView, unitId: number, target: CombatTa
       misty: mistyWaterMultiplier(mapView, defendingUnit.ownerId, defendingUnit, content), home: home(unit, from),
       eraAttack: eraAttackMultiplier(era, defendingUnit, content, false, true), eraDefense: eraDefenseMultiplier(era, unit), zealot: 1000,
       assault: promotionStrikeMultiplier(view, defendingUnit.id, -1, true), bulwark: promotionStrikeMultiplier(view, -1, unit.id, true),
-      classCounter: classCounterPermille(view, defendingUnit, unit, content), affinity: affinityPermille(view, defendingUnit, content),
-    }), teraTypes(era, unit.id), unitStrikeTerrain(view.map, defendingUnit, unit, true, content), { attacker: viewRivalSpirit(view, defendingUnit.id), defender: 0 }, v30), 100, true, unit.hp);
+      classCounter: classCounterPermille(defendingUnit, unit, content), affinity: affinityPermille(defendingUnit, content),
+    }), teraTypes(era, unit.id), unitStrikeTerrain(view.map, defendingUnit, unit, true, content), { attacker: viewRivalSpirit(view, defendingUnit.id), defender: 0 }), 100, true, unit.hp);
   } else {
     const city = view.combat.cities[defender.id]; hp = city.hp;
-    const assault = cityAssaultMultiplier(view.economy.player, view.eraProgression, view.gameplayVersion, unit, content, distance, techs.includes('siegeCraft'));
+    const assault = cityAssaultMultiplier(view.economy.player, view.eraProgression, unit, content, distance, techs.includes('siegeCraft'));
     canCounter = distance <= 2 && city.counterAttack > 0;
     strength = cityStrengthBreakdown(unit, from, to, content, cityFactors({
       assault: assault ?? (content.species[unit.speciesId].role === 'siege' && techs.includes('siegeCraft') ? content.balance.effects.siegeMultiplier : 1000),
       leader: attackMultiplier, eraAttack: eraAttackMultiplier(viewCombatContext(view), unit, content, true, false), enraged: unit.enraged,
-      breacher: promotionCityMultiplier(view, unit.id), affinity: affinityPermille(view, unit, content), bankrupt,
-    }), wallBonus(view.round, isOwnCapital(view.cities.find(item => item.id === defender.id))), [...cityStrikeTerrain(view.map, unit, defender.position, content), ...governorDefenseFactors(view, defender.id)]);
+      breacher: promotionCityMultiplier(view, unit.id), affinity: affinityPermille(unit, content), bankrupt,
+    }), wallBonus(view.round, isOwnCapital(view.cities.find(item => item.id === defender.id))), cityStrikeTerrain(view.map, unit, defender.position, content));
     min = strengthDamage(strength, 85, false, hp);
     max = strengthDamage(strength, 100, false, hp);
     if (canCounter) counter = strengthDamage(cityCounterBreakdown(city.counterAttack, unit, to, from, content, cityCounterTerrain(view.map, defender.position, unit, content)), 100, true, unit.hp);
   }
   const shielded = target.kind === 'unit' && 'kind' in defender ? viewMaxRaidDamage(view, unit, defender, { min, max }, content) : null;
   if (shielded) { min = shielded.min; max = shielded.max; }
-  const rangedCityNoCapture = target.kind === 'city' && v30 && distance > 1;
+  const rangedCityNoCapture = target.kind === 'city' && distance > 1;
   const trigger = !canCounter ? 'never' : rangedCityNoCapture ? 'always' : min >= hp ? 'never' : max >= hp ? 'possible' : 'always';
   return {
     ok: true, damage: { min, max }, counter: { trigger, damage: trigger === 'never' ? 0 : counter }, strength,

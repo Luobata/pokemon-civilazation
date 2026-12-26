@@ -26,7 +26,7 @@ export function rewardLine(view: PlayerView, preview: RaidPreview, content: Cont
     : `你 ${preview.sharePercent}%（贡献 ≥ ${lateTuning(content).raidMinSharePercent}% 才有捕捉机会）`;
   return `${preview.leading ? '' : `第一必得首领 + 时代分 +1；`}${chance}；金币 +${preview.gold}`;
 }
-/** Status, extra tip lines and the Dynamax action for the next-action raid card (null before v27 or with no open Max den). */
+/** Status, extra tip lines and the Dynamax action for the next-action raid card (null with no open Max den). */
 export function maxRaidCardParts(view: PlayerView, content: Content): { status: string; tip: string; action?: { label: string; command: Command['action']; available: boolean; reason?: string } } | null {
   const preview = raidPreview(view, content);
   if (!preview) return null;

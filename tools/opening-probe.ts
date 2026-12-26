@@ -2,10 +2,10 @@
  * Opening probe (docs/design/pace-v27.md §0, §11): replays the gate openings (preset `gate`, regional Pokédex rotation; same loop as the
  * balance runner: AI commands, an illegal one becomes EndTurn and its city site is remembered) up to a stop round, and records per
  * civilization the third city, civilians knocked out by wild Pokémon, the first capture, the starter knocked out, startled civilians and
- * exhausted wild Pokémon. Two runs (e.g. --gameplay 26 and 27) pair game by game.
+ * exhausted wild Pokémon. Two runs (e.g. stock and patched v30) pair game by game.
  *
- *   node tools/opening-probe.ts --gameplay 27 [--seeds 31-38] [--stop 36] [--workers 12] --out /tmp/opening-v27.jsonl
- *   node tools/opening-probe.ts --summary /tmp/opening-v26.jsonl [/tmp/opening-v27.jsonl]
+ *   node tools/opening-probe.ts --gameplay 30 [--seeds 31-38] [--stop 36] [--workers 12] --out /tmp/opening-v30.jsonl
+ *   node tools/opening-probe.ts --summary /tmp/opening-v30.jsonl
  */
 import { fork } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';

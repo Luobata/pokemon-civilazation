@@ -33,8 +33,8 @@ export function renderLeaderPanel(view: PlayerView): void {
   const root = document.querySelector<HTMLElement>('#leader-panel')!;
   const leader = player.leaderId === undefined ? null : LEADERS[player.leaderId];
   const starterName = speciesDisplay(player.starterId).name;
-  root.innerHTML = `<div class="subpanel-head"><strong>当前领袖</strong><span>${leader ? '本局生效' : '旧局规则'}</span></div>
-    ${leader ? `<div class="current-leader"><img class="current-leader-art" src="${leaderArtPath(leader.id)}" width="72" height="72" alt="${leader.name}像素头像"><div class="current-leader-copy"><strong>${leader.name}</strong><small>${leader.specialty} · ${leader.title}</small><span class="current-leader-ability">${leader.ability}</span></div><p class="current-leader-description">${leader.description}</p></div>` : '<div class="current-leader legacy"><div class="current-leader-copy"><strong>氏族领袖</strong><p class="current-leader-description">此存档沿用原有御三家羁绊，经典领袖需开启新游戏</p></div></div>'}
+  root.innerHTML = `<div class="subpanel-head"><strong>当前领袖</strong><span>${leader ? '本局生效' : '未选择领袖'}</span></div>
+    ${leader ? `<div class="current-leader"><img class="current-leader-art" src="${leaderArtPath(leader.id)}" width="72" height="72" alt="${leader.name}像素头像"><div class="current-leader-copy"><strong>${leader.name}</strong><small>${leader.specialty} · ${leader.title}</small><span class="current-leader-ability">${leader.ability}</span></div><p class="current-leader-description">${leader.description}</p></div>` : '<div class="current-leader legacy"><div class="current-leader-copy"><strong>氏族领袖</strong><p class="current-leader-description">本局使用御三家羁绊，开新局时可以选择领袖</p></div></div>'}
     <div class="current-leader-footer"><span>当前御三家 · ${starterName}</span><button id="choose-leader" type="button">选择下局领袖</button></div>`;
   root.querySelector<HTMLButtonElement>('#choose-leader')!.addEventListener('click', () => {
     const setup = document.querySelector<HTMLElement>('#leader-setup')!;

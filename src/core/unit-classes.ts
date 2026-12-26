@@ -12,8 +12,6 @@ import { playerGeneration } from './roster.ts';
 import { stateCircuitBadges, viewCircuitBadges } from './gym-circuit.ts';
 import type { GymCircuitState, GymCircuitView } from './gym-circuit.ts';
 
-type Versioned = { setup?: { gameplayVersion?: number }; gameplayVersion?: number };
-export const usesUnitClasses = (_source?: Versioned) => { void _source; return true; };
 
 const speciesOf = (identity: UnitIdentity, content: Content) => identity.kind === 'pokemon' ? content.species[identity.speciesId] : null;
 /** Whether a Pokémon's primary or secondary type is native to its class. */
@@ -22,28 +20,25 @@ export function hasAffinity(identity: UnitIdentity, content: Content): boolean {
   return species !== null && CLASS_NATIVE_TYPES[species.role].some(type => type === species.typeId || type === species.secondaryTypeId);
 }
 /** Permille class factor on one strike between Pokémon (counter, siege penalty and the attacker's affinity). */
-export function classStrikeMultiplier(source: Versioned, attacker: UnitIdentity, defender: UnitIdentity, content: Content): number {
-  if (!usesUnitClasses(source)) return 1000;
+export function classStrikeMultiplier(attacker: UnitIdentity, defender: UnitIdentity, content: Content): number {
   const a = speciesOf(attacker, content), d = speciesOf(defender, content);
   if (!a || !d) return 1000;
   const counter = CLASS_COUNTERS[a.role].beats.includes(d.role) ? CLASS_RULES.counter : a.role === 'siege' ? CLASS_RULES.siegeVsUnits : 1000;
   return counter * (hasAffinity(attacker, content) ? CLASS_RULES.affinity : 1000) / 1000;
 }
 /** The two parts of `classStrikeMultiplier`, for labelled combat-strength bonuses (v20). */
-export function classCounterPermille(source: Versioned, attacker: UnitIdentity, defender: UnitIdentity, content: Content): number {
-  if (!usesUnitClasses(source)) return 1000;
+export function classCounterPermille(attacker: UnitIdentity, defender: UnitIdentity, content: Content): number {
   const a = speciesOf(attacker, content), d = speciesOf(defender, content);
   if (!a || !d) return 1000;
   return CLASS_COUNTERS[a.role].beats.includes(d.role) ? CLASS_RULES.counter : a.role === 'siege' ? CLASS_RULES.siegeVsUnits : 1000;
 }
-export const affinityPermille = (source: Versioned, attacker: UnitIdentity, content: Content) =>
-  usesUnitClasses(source) && hasAffinity(attacker, content) ? CLASS_RULES.affinity : 1000;
+export const affinityPermille = (attacker: UnitIdentity, content: Content) =>
+  hasAffinity(attacker, content) ? CLASS_RULES.affinity : 1000;
 /** Permille factor on a Pokémon's city attack (affinity only). */
-export const classCityMultiplier = (source: Versioned, attacker: UnitIdentity, content: Content) =>
-  usesUnitClasses(source) && hasAffinity(attacker, content) ? CLASS_RULES.affinity : 1000;
+export const classCityMultiplier = (attacker: UnitIdentity, content: Content) =>
+  hasAffinity(attacker, content) ? CLASS_RULES.affinity : 1000;
 /** Player-facing labels for the class factors of an attack (empty before v19). */
-export function classModifierLabels(source: Versioned, attacker: UnitIdentity, defender: UnitIdentity | null, content: Content): string[] {
-  if (!usesUnitClasses(source)) return [];
+export function classModifierLabels(attacker: UnitIdentity, defender: UnitIdentity | null, content: Content): string[] {
   const a = speciesOf(attacker, content), d = defender ? speciesOf(defender, content) : null, labels: string[] = [];
   if (a && d && CLASS_COUNTERS[a.role].beats.includes(d.role)) labels.push(`兵种克制（${CLASS_NAMES[a.role]}克${CLASS_NAMES[d.role]}）×1.2`);
   else if (a && d && a.role === 'siege') labels.push('攻城打宝可梦 ×0.8');
@@ -55,10 +50,9 @@ export function classModifierLabels(source: Versioned, attacker: UnitIdentity, d
 export type BadgeSource = { gyms: readonly { cityId: number; essence: EssenceId }[]; ownCityIds: ReadonlySet<number> };
 export const ownBadges = (source: BadgeSource): Set<EssenceId> => new Set(source.gyms.filter(gym => source.ownCityIds.has(gym.cityId)).map(gym => gym.essence));
 export type TrainingBlocker = { kind: 'hm' | 'tech' | 'generation' | 'badge'; text: string };
-/** Why a city may not train this species (null = it may). Older versions: never blocked here. */
-export function classTrainingBlocker(version: Versioned, player: { research: { unlockedIds: readonly string[]; tree?: true } }, mode: EraProgression | undefined,
+/** Why a city may not train this species (null = it may). */
+export function classTrainingBlocker(player: { research: { unlockedIds: readonly string[]; tree?: true } }, mode: EraProgression | undefined,
   badges: ReadonlySet<EssenceId>, speciesId: SpeciesId, content: Content): TrainingBlocker | null {
-  if (!usesUnitClasses(version)) return null;
   const species = content.species[speciesId];
   if (!species) return null;
   const hm = classHms()[species.role];
@@ -72,9 +66,9 @@ export function classTrainingBlocker(version: Versioned, player: { research: { u
   return null;
 }
 /** Rare Candy: a stage-1 Pokémon may evolve without the XP from generation 2, paying this much gold (null = not applicable). */
-export function candyGold(version: Versioned, player: { research: { unlockedIds: readonly string[] } }, mode: EraProgression | undefined,
+export function candyGold(player: { research: { unlockedIds: readonly string[] } }, mode: EraProgression | undefined,
   stage: number, evolutionGold: number): number | null {
-  if (!usesUnitClasses(version) || stage !== 1 || playerGeneration(player, mode) < CLASS_RULES.candyGeneration) return null;
+  if (stage !== 1 || playerGeneration(player, mode) < CLASS_RULES.candyGeneration) return null;
   return evolutionGold * CLASS_RULES.candyGoldMultiplier;
 }
 

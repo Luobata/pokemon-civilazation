@@ -11,7 +11,7 @@ import { suggestCitySites } from '../../src/browser/city-sites.ts';
 import { sitePinsMarkup } from '../../src/browser/site-pins.ts';
 
 function game(seed = 12345) {
-  return new GameSession({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+  return new GameSession({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
     players: [{ id: 0, controller: 'human', starterId: 'bulbasaur' }, { id: 1, controller: 'ai', personality: 'expansion' }, { id: 2, controller: 'ai', personality: 'conservative' }] });
 }
 const settlerOf = (view: PlayerView) => view.units.find(unit => unit.ownerId === view.playerId && unit.kind === 'logistics')!;
@@ -106,7 +106,7 @@ describe('go-to planning (player view only)', () => {
   });
 
   it('a settler sent 6+ tiles away arrives over several turns with ordinary Move commands, then founds a city', () => {
-    const driver = game(), session = driver.asPlayerSession();
+    const driver = game(1), session = driver.asPlayerSession();
     let view = session.getView();
     const settler = settlerOf(view), debug = driver.getDebugView();
     const orders = new GoToOrders();

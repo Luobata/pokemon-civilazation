@@ -8,11 +8,11 @@ import { isNight } from '../../../src/content/era-abilities.ts';
 import type { Hex } from '../../../src/core/hex.ts';
 import type { GameSetup } from '../../../src/core/model.ts';
 
-// Presentation batch 3 (review 3-audio-visual V8–V11, A3, A5): real v23 games on the wrapping 24×16 map with the full
+// Presentation batch 3 (review 3-audio-visual V8–V11, A3, A5): real games on the wrapping 24×16 map with the full
 // era progression (so era forms unlock). The AI plays every seat through the normal GameSession, so each save replays
 // exactly; nothing is patched. Each situation is saved at player 0's turn, before the command (or end turn) that the
 // test then issues with real input.
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'full-v1', gameplayVersion: 27,
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'full-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'charmander', leaderId: 'oak' },
     { id: 1, controller: 'ai', personality: 'aggressive', leaderId: 'lance' }, { id: 2, controller: 'ai', personality: 'aggressive', leaderId: 'giovanni' }] });
 
@@ -29,7 +29,7 @@ export type NightFixture = Base;
 export type EndingFixture = Base & { won: boolean };
 type Found = { found?: FoundFixture; form?: FormFixture; wonder?: WonderFixture; night?: NightFixture; ending?: EndingFixture };
 /** Seeds known to reach each situation early (searched first; the search falls back to seeds 1–10). */
-const PREFERRED: Record<keyof Found, number> = { found: 1, form: 3, wonder: 8, night: 1, ending: 1 };
+const PREFERRED: Record<keyof Found, number> = { found: 1, form: 3, wonder: 4, night: 1, ending: 1 };
 const FORMS = new Set(['MegaEvolve', 'Dynamax', 'PrimeZMove', 'Terastallize']);
 
 function search(seed: number, found: Found, need: keyof Found) {
@@ -77,7 +77,7 @@ function find<K extends keyof Found>(need: K): NonNullable<Found[K]> {
   const seeds = [PREFERRED[need], ...Array.from({ length: 10 }, (_, index) => index + 1).filter(seed => seed !== PREFERRED[need])];
   for (const seed of seeds) { if (found[need]) break; search(seed, found, need); }
   const fixture = found[need];
-  if (!fixture) throw new Error(`No v23 game reached the ${need} situation for player 0`);
+  if (!fixture) throw new Error(`No game reached the ${need} situation for player 0`);
   return fixture as NonNullable<Found[K]>;
 }
 export const foundFixture = (): FoundFixture => find('found');

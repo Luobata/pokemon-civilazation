@@ -3,7 +3,7 @@
 // - attacks on a Max boss are military work (300 + the hit while the raid team may go, else 150, so a unit beside the den strikes instead
 //   of wandering off but a defence against enemies still comes first), with the role bonus: while shields stand breakers and
 //   super-effective hits +40, once they are down damage dealers +40.
-// Team building and the walk to the den are in src/ai/raid-plan.ts. Nothing here runs before v27.
+// Team building and the walk to the den are in src/ai/raid-plan.ts.
 import type { Content } from '../content/units.ts';
 import type { AttackPreview } from '../core/preview.ts';
 import { hexDistance } from '../core/hex.ts';

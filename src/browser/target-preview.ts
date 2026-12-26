@@ -31,7 +31,7 @@ export function targetPreviews(view: PlayerView, unitId: number | null, index: n
       const counter = preview.counter.trigger === 'never' ? '无反击' : `${preview.counter.trigger === 'possible' ? '可能' : ''}反击 −${preview.counter.damage}（你的 HP ${unit.hp}）`;
       const defender = kind === 'unit' ? view.units.find(item => item.id === id) ?? null : null;
       const totals = preview.strength ? strengthTotals(preview.strength) : null;
-      const modifiers = totals ? ` · 战斗力 ${totals.attack} 对 ${totals.defense}` : classModifierLabels(view, unit, defender, content).map(label => ` · ${label}`).join('');
+      const modifiers = totals ? ` · 战斗力 ${totals.attack} 对 ${totals.defense}` : classModifierLabels(unit, defender, content).map(label => ` · ${label}`).join('');
       return { label: '攻击', ok: true, text: `伤害 ${preview.damage.min}–${preview.damage.max}（对方 HP ${hp}）${knockdown} · ${counter}${modifiers}`, action: { type: 'Attack', unitId: unit.id, target: { kind, id } }, short: `攻击 ${preview.damage.min}–${preview.damage.max}` };
     }
     const distance = hexDistance(unit.position, position, view.map);

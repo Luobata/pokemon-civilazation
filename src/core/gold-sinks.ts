@@ -12,7 +12,6 @@
 // Each command has one blocker shared by the authority, the panels and the AI (`goldSinkQuote`), so preview = resolution.
 import { ESSENCE_RULES, TYPE_ESSENCE } from '../content/essences.ts';
 import type { EssenceId } from '../content/essences.ts';
-import { isV30 } from '../content/eras.ts';
 import { lateTuning } from '../content/depth-v26.ts';
 import { leaderEffects } from '../content/leaders.ts';
 import type { TypeId } from '../content/species.ts';
@@ -48,12 +47,12 @@ export type GoldSinkKind = GoldSinkAction['type'];
  */
 export type GoldSinkState = { trainedAt: Record<number, Record<number, number>>; moves: Record<number, TypeId>; rushedAt: Record<number, number>;
   freeUsed: Record<number, TypeId[]>; spent: Record<number, Partial<Record<GoldSinkKind, number>>>;
-  /** v27 ⑦: contest prize TMs not yet taught, per player (free, no badge needed; absent before v27). */
+  /** v27 ⑦: contest prize TMs not yet taught, per player (free, no badge needed). */
   prizeTms?: Record<number, TypeId[]> };
 /** The viewer's own: TM types of its units, special-training rounds, cities rushed this round, free TMs left, gold spent per sink. */
 export type GoldSinkView = { moves: Record<number, TypeId>; trainedAt: Record<number, number>; rushedCityIds: number[]; freeTms: TypeId[];
   spent: Partial<Record<GoldSinkKind, number>>;
-  /** v27 ⑦: the viewer's contest prize TMs (also in `freeTms`); absent before v27. */
+  /** v27 ⑦: the viewer's contest prize TMs (also in `freeTms`). */
   prizeTms?: TypeId[] };
 export type GoldSinkEvent = { type: 'GoldSinkUsed'; playerId: number; kind: GoldSinkKind; gold: number; cityId?: number; unitId?: number; typeId?: TypeId; free?: true };
 const TYPES = ['RushProduction', 'RushRecovery', 'SpecialTraining', 'TeachMove'] as const;
@@ -151,10 +150,10 @@ export function goldSinkQuote(state: GameState, actorId: number, action: GoldSin
     if (ledger.rushedAt[city.id] === state.round) return fail('rushed');
     const trainingDiscount = playerPolicyEffects(state, actorId).trainingDiscountPercent;
     const projectsDone = stateProjectsDone(state, actorId);
-    const isEliminated = state.setup.eliminationCleanup ? (id: number) => Boolean(state.players[id]?.eliminated) : undefined;
+    const isEliminated = (id: number) => Boolean(state.players[id]?.eliminated);
     const gold = rushGold(city.queue[0], content, player, trainingDiscount, atWarWith(state.diplomacy, actorId, isEliminated), projectsDone);
     if (gold === null) return fail('nothing-to-buy');
-    if (isV30(state) && city.queue.length === 1) {
+    if (city.queue.length === 1) {
       const ownActiveCities = Object.values(state.cities)
         .filter(other => other.ownerId === actorId && other.capturedAtRound !== state.round)
         .sort((a, b) => a.id - b.id);
@@ -265,10 +264,10 @@ export function viewGoldSinkQuote(view: PlayerView, action: GoldSinkAction, cont
     if (sinks.rushedCityIds.includes(city.id)) return fail('rushed');
     const trainingDiscount = viewPolicyEffects(view).trainingDiscountPercent;
     const projectsDone = viewProjectsDone(view);
-    const isEliminated = view.eliminationCleanup ? (id: number) => Boolean(view.civilizations.find(civ => civ.id === id)?.eliminated) : undefined;
+    const isEliminated = (id: number) => Boolean(view.civilizations.find(civ => civ.id === id)?.eliminated);
     const gold = rushGold(city.queue[0], content, player, trainingDiscount, atWarWith(view.diplomacy, view.playerId, isEliminated), projectsDone);
     if (gold === null) return fail('nothing-to-buy');
-    if (isV30(view) && city.queue.length === 1) {
+    if (city.queue.length === 1) {
       const ownActiveCities = view.economy.cities
         .filter(other => other.capturedAtRound !== view.round)
         .sort((a, b) => a.id - b.id);

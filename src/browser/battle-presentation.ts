@@ -2,9 +2,8 @@
 // viewer's PlayerView only (no rule state, no damage recomputation): attack types, range, the type
 // matchup for the "super effective" hint, and who goes down. The event itself is unchanged.
 import { contentForView } from '../content/units.ts';
-import { isV30 } from '../content/eras.ts';
 import type { TypeId } from '../content/species.ts';
-import { bestAttackType, effectiveness, speciesAttackTypes } from '../core/combat-math.ts';
+import { bestAttackType, speciesAttackTypes } from '../core/combat-math.ts';
 import { teraTypes, viewCombatContext } from '../core/era-abilities.ts';
 import { hexDistance, hexToIndex } from '../core/hex.ts';
 import type { PlayerView, VisibleEvent } from '../core/model.ts';
@@ -47,7 +46,6 @@ export function battleLook(
   memory: BattleVisibleMemory = {},
 ): BattleLook {
   const content = contentForView(view);
-  const v30 = isV30(view);
   const liveUnit = (id: number) => view.units.find(unit => unit.id === id);
   const identity = (id: number): UnitMarkIdentity | undefined => liveUnit(id) ?? view.recoveringUnits.find(unit => unit.id === id) ?? known.get(id);
   const attacker = identity(payload.attackerId);
@@ -96,7 +94,7 @@ export function battleLook(
     if (!aSpecies || !defenseTypes) {
       return { attackType: fallbackType, effectiveness: null };
     }
-    const best = bestAttackType(speciesAttackTypes(aSpecies, true), defenseTypes, researchedOf(striker, strikerId));
+    const best = bestAttackType(speciesAttackTypes(aSpecies), defenseTypes, researchedOf(striker, strikerId));
     // If a knockdown record's effectiveness disagrees with legally visible inputs (e.g. unseen Tera, tech, or evolution
     // in fog), never infer hidden state — keep the safe primary-type fallback.
     if (recordedEffectiveness !== null && best.effectiveness !== recordedEffectiveness) {
@@ -113,26 +111,13 @@ export function battleLook(
   let attackType: TypeId | null;
   let counterType: TypeId | null;
   let matchup: number | null = mainRecordMatchup;
-  if (v30) {
+  {
     const mainStrike = resolveV30Strike(attacker, payload.attackerId, target, mainRecordMatchup);
     attackType = mainStrike.attackType;
     if (matchup === null) matchup = mainStrike.effectiveness;
     counterType = payload.target.kind === 'unit' && payload.counterDamage
       ? resolveV30Strike(target, payload.target.id, attacker, counterRecordMatchup).attackType
       : null;
-  } else {
-    attackType = primaryTypeOf(attacker, payload.attackerId);
-    counterType = payload.target.kind === 'unit' && payload.counterDamage ? primaryTypeOf(target, payload.target.id) : null;
-    if (matchup === null && attackType && target?.kind === 'pokemon') {
-      const species = content.species[target.speciesId];
-      if (species) {
-        const researched = view.combat.units[payload.attackerId]?.typeResearch ?? false;
-        const aSpecies = attacker?.kind === 'pokemon' ? content.species[attacker.speciesId] : undefined;
-        matchup = view.expansion
-          ? bestAttackType(aSpecies ? speciesAttackTypes(aSpecies, false) : [attackType], teraTypes(era, target.id) ?? [species.typeId, ...(species.secondaryTypeId ? [species.secondaryTypeId] : [])], researched).effectiveness
-          : effectiveness(attackType, species.typeId, species.immunities, researched);
-      }
-    }
   }
   const ranged = hexDistance(payload.positions[0], payload.positions[1], view.map) > 1;
 

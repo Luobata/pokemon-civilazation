@@ -1,4 +1,4 @@
-// depth-v26 presentation batch (battle replays, evolution): saves of real v24 AI games (the shipped AI plays every seat,
+// depth-v26 presentation batch (battle replays, evolution): saves of real AI games (the shipped AI plays every seat,
 // seat 0 included; nothing is patched, so the saves replay exactly). Each fixture stops at the first seat-0 turn start
 // that shows the moment.
 import { contentFor } from '../../../src/content/units.ts';
@@ -19,7 +19,7 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import type { AiPersonality, Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
 type Options = { seed: number; personality: AiPersonality };
-const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality }))] });
 export type BattleEvoFixture = { state: GameState; save: string; id: number };
 
@@ -41,7 +41,7 @@ type Picker = (state: GameState, view: PlayerView, content: Content) => number |
 type Cursor = { content: Content; state: GameState; commands: Command[]; memory: RejectedCitySite[]; round: number; done: boolean };
 const cursors = new Map<string, Cursor>();
 const cache: Partial<Record<BattleEvoKey, BattleEvoFixture>> = {};
-const GAMES: Options[] = [{ seed: 1, personality: 'aggressive' }, { seed: 2, personality: 'aggressive' }, { seed: 3, personality: 'aggressive' }];
+const GAMES: Options[] = [{ seed: 17, personality: 'aggressive' }, { seed: 1, personality: 'aggressive' }, { seed: 2, personality: 'aggressive' }, { seed: 3, personality: 'aggressive' }];
 
 const PICKERS: Record<BattleEvoKey, Picker> = {
   guardian: (_state, view) => {
@@ -89,7 +89,7 @@ function advanceGameUntil(options: Options, target: BattleEvoKey): BattleEvoFixt
         if (cache[key]) continue;
         const id = PICKERS[key](state, view, content);
         if (id !== undefined) {
-          const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands: [...commands] };
+          const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands: [...commands] };
           cache[key] = { state, save: serializeSave(state, log), id };
         }
       }

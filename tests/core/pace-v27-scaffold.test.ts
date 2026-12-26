@@ -11,16 +11,16 @@ import type { GameSetup } from '../../src/core/model.ts';
 import { parsePatch } from '../../tools/patch.ts';
 
 const setup = (extra: { dexSeed?: number } = {}): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100 as const, expansionVersion: 1 as const,
-  eraProgression: 'simple-v1' as const, gameplayVersion: 27, ...extra, players: [
+  eraProgression: 'simple-v1' as const, gameplayVersion: 30, ...extra, players: [
     { id: 0, controller: 'human' as const, starterId: 'bulbasaur' as const }, { id: 1, controller: 'ai' as const },
   ] });
 
-test('v27 envelope: schema 22, rules pace-v27, single stock baseline GAME_CONTENT', () => {
-  expect(gameVersions({ gameplayVersion: 27 })).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
-  expect(isGameplayVersion(27)).toBe(true);
+test('v30 envelope: schema 22, rules pace-v27, single stock baseline GAME_CONTENT', () => {
+  expect(gameVersions()).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
+  expect(isGameplayVersion(30)).toBe(true);
   expect(isGameplayVersion(26)).toBe(false);
   expect(LATEST_GAMEPLAY_VERSION).toBe(30);
-  expect(contentFor({ expansionVersion: 1, gameplayVersion: 27 })).toBe(GAME_CONTENT);
+  expect(contentFor({ expansionVersion: 1, gameplayVersion: 30 })).toBe(GAME_CONTENT);
   expect(GAME_CONTENT.version).toBe('pace-v27');
   expect(STOCK_CONTENTS).toEqual([GAME_CONTENT]);
   expect(GAME_CONTENT.pace27).toEqual(PACE27_TUNING);
@@ -29,7 +29,7 @@ test('v27 envelope: schema 22, rules pace-v27, single stock baseline GAME_CONTEN
   expect(GAME_CONTENT.depth26).not.toBe(DEPTH26_TUNING);
 });
 
-test('a v27 game uses its regional Pokédex draw and validates dexSeed; the view derives the same content object', () => {
+test('a v30 game uses its regional Pokédex draw and validates dexSeed; the view derives the same content object', () => {
   const content = contentFor(setup());
   expect(content.regionalDex!.speciesIds).toEqual(regionalDexDraw({ ...setup(), eraProgression: 'simple-v1' }).speciesIds);
   expect(contentFor(setup())).toBe(content);
@@ -58,7 +58,7 @@ test('RaidDynamax and unready late-game commands are refused cleanly', () => {
   }
 });
 
-test('the pace27 knobs patch v27 content cleanly without mutating the baseline', () => {
+test('the pace27 knobs patch v30 content cleanly without mutating the baseline', () => {
   const base = contentFor(setup());
   const tuned = parsePatch({ pace27: { opening: { faithWinSharePercent: 75 }, economy: { projectCost: { festival: 80 } }, events: { circuitGold: { 1: 20 } }, trainers: { stageWeights: { 2: 14 } } } }, base).content;
   expect(tuned.pace27!.opening.faithWinSharePercent).toBe(75);

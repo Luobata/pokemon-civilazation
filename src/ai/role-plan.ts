@@ -10,7 +10,7 @@ import { RECRUIT_SLOTS } from '../content/recruit-slots.ts';
 import { recruitSlotsFor } from '../content/roster.ts';
 import { trainableSpeciesIds } from '../core/role-tactics.ts';
 
-const hasGameplayPack = (view: PlayerView) => hasEraProgression(view) && view.gameplayVersion !== undefined;
+const hasGameplayPack = (view: PlayerView) => hasEraProgression(view);
 
 /**
  * Era-mode army composition and research doctrine. Everything here reads the AI's own
@@ -78,7 +78,7 @@ export function roleTrainingBonus(view: PlayerView, speciesId: SpeciesId, conten
 
 /** v25 (roster-v25 §6): what the civilization could train now, by class, and whether any of it fits its leader's current doctrine. */
 function trainableGaps(view: PlayerView, content: Content) {
-  const player = view.economy.player, trainable = trainableSpeciesIds(player, view.gameplayVersion, content, view.eraProgression);
+  const player = view.economy.player, trainable = trainableSpeciesIds(player, content, view.eraProgression);
   const roles = new Set(trainable.map(id => content.species[id]?.role));
   const doctrine = activeDoctrine(player, view.eraProgression)?.definition ?? null;
   const doctrineCovered = doctrine === null || trainable.some(id => isDoctrineTarget({ kind: 'pokemon', speciesId: id }, content, doctrine));

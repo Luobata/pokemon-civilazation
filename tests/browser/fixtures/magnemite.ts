@@ -24,7 +24,7 @@ export function magnemiteSetup(): GameSetup {
 
 // On the same map, explicitly research the regional recruit and train it in
 // the capital. The other three seats are driven by the normal game session.
-export function trainedRoute(gameplayVersion?: 29) {
+export function trainedRoute(gameplayVersion?: 30) {
   const session = new GameSession({ ...magnemiteSetup(), ...(gameplayVersion ? { gameplayVersion } : {}) });
   const issue = (action: Command['action']) => {
     const result = session.issue(action);

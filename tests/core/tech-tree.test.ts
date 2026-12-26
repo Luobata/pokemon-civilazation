@@ -19,10 +19,9 @@ import { districtTech } from '../../src/content/districts.ts';
 import { techUnlocks } from '../../src/browser/tech-info.ts';
 import { treeResearchBenefit } from '../../src/ai/role-plan.ts';
 import type { GameSetup, GameState } from '../../src/core/model.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 
-const setup = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 4242, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-  gameplayVersion, players: [
+const setup = (): GameSetup => ({ seed: 4242, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
+  gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
     { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
   ] });
@@ -30,7 +29,7 @@ const ids = Object.keys(GAME_CONTENT.techs) as TechId[];
 const research = (state: GameState, techId: TechId) => step(state, { actorId: 0, expectedSeq: state.commandSeq, action: { type: 'SetResearch', techId } }, GAME_CONTENT);
 const learn = (state: GameState, ...techs: TechId[]) => { state.players[0].research.unlockedIds.push(...techs); state.players[0].research.unlockedIds.sort(); return state; };
 
-test('v27 has 30 techs in 6 era columns and 6 lines, keeping the 12 core ids', () => {
+test('v30 has 30 techs in 6 era columns and 6 lines, keeping the 12 core ids', () => {
   expect(ids).toHaveLength(30);
   expect(TREE_NEW_TECH_IDS).toHaveLength(18);
   for (const id of Object.keys(TECHS)) expect(ids).toContain(id);
@@ -67,7 +66,7 @@ test('prerequisites exist, sit in earlier columns, the graph is acyclic and ever
 
 test('every v22 tech unlocks something concrete and has exactly one discovery', () => {
   for (const id of ids) {
-    expect(techUnlocks(id, GAME_CONTENT, 22).length, id).toBeGreaterThan(0);
+    expect(techUnlocks(id, GAME_CONTENT).length, id).toBeGreaterThan(0);
     expect(DISCOVERIES[id], id).toBeDefined();
   }
   expect(Object.keys(DISCOVERIES).sort()).toEqual([...ids].sort());
@@ -79,7 +78,7 @@ test('every v22 tech unlocks something concrete and has exactly one discovery', 
 });
 
 test('research is refused without all prerequisites and accepted with them', () => {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   expect(state.players[0].research.tree).toBe(true);
   expect(Object.keys(state.players[0].research.progressByTech)).toHaveLength(30);
   expect(research(state, 'typeResearch')).toMatchObject({ ok: false, reason: 'research-unavailable' });
@@ -97,7 +96,7 @@ test('research is refused without all prerequisites and accepted with them', () 
   expect(canResearch(state.players[0], 'electricity', GAME_CONTENT)).toBe(true);
 });
 
-test('v27 era thresholds: same era order, spread over 30 techs', () => {
+test('v30 era thresholds: same era order, spread over 30 techs', () => {
   const player = (count: number, tree?: true) => ({ research: { unlockedIds: ids.slice(0, count), ...(tree ? { tree } : {}) } });
   expect(TREE_ERA_THRESHOLDS['simple-v1']).toHaveLength(ERA_DEFINITIONS['simple-v1'].length);
   expect(TREE_ERA_THRESHOLDS['full-v1']).toHaveLength(ERA_DEFINITIONS['full-v1'].length);
@@ -113,19 +112,19 @@ test('v27 era thresholds: same era order, spread over 30 techs', () => {
   }
 });
 
-test('v27 gates: gyms, contest halls and final-stage training wait for their techs; bonuses match in state and view', () => {
-  const state = createGame(setup(27));
+test('v30 gates: gyms, contest halls and final-stage training wait for their techs; bonuses match in state and view', () => {
+  const state = createGame(setup());
   const city = Object.values(state.cities).find(item => item.ownerId === 0)!;
   state.players[0].gold = 500;
   state.expansion!.essences!.stock[0].life = 99;
   expect(validateEssenceAction(state, 0, { type: 'BuildGym', cityId: city.id, essence: 'life' })).toBe('gym-tech-locked');
   expect(validateContestAction(state, 0, { type: 'BuildContestHall', cityId: city.id })).toBe('hall-tech-locked');
   const finalStage = Object.keys(GAME_CONTENT.species).find(id => GAME_CONTENT.species[id].stage === 3 && GAME_CONTENT.species[id].role === 'melee')!;
-  expect(classTrainingBlocker(state, state.players[0], 'simple-v1', new Set(), finalStage as never, GAME_CONTENT)?.kind).toBe('tech');
+  expect(classTrainingBlocker(state.players[0], 'simple-v1', new Set(), finalStage as never, GAME_CONTENT)?.kind).toBe('tech');
   learn(state, 'typeResearch', 'contestArts', 'eliteTraining', 'lureCraft', 'steelworks');
   expect(validateEssenceAction(state, 0, { type: 'BuildGym', cityId: city.id, essence: 'life' })).toBeNull();
   expect(validateContestAction(state, 0, { type: 'BuildContestHall', cityId: city.id })).toBeNull();
-  expect(classTrainingBlocker(state, state.players[0], 'simple-v1', new Set(), finalStage as never, GAME_CONTENT)?.kind).not.toBe('tech');
+  expect(classTrainingBlocker(state.players[0], 'simple-v1', new Set(), finalStage as never, GAME_CONTENT)?.kind).not.toBe('tech');
   const effects = playerPolicyEffects(state, 0);
   expect(effects).toMatchObject({ captureBonus: 10, cityProduction: 1, trainedXp: 10 });
   expect(viewPolicyEffects(observe(state, 0))).toEqual(effects);
@@ -133,7 +132,7 @@ test('v27 gates: gyms, contest halls and final-stage training wait for their tec
 });
 
 test('冠军联盟 multiplies the score on the tech tree', () => {
-  const state = learn(createGame(setup(27)), 'championLeague');
+  const state = learn(createGame(setup()), 'championLeague');
   const withMultiplier = scorePlayer(state, 0).total;
   delete state.players[0].research.tree;
   const plain = scorePlayer(state, 0).total;
@@ -142,14 +141,14 @@ test('冠军联盟 multiplies the score on the tech tree', () => {
 });
 
 test('new-tech discoveries fire on the 30-tech tree', () => {
-  const before = createGame(setup(27)), next = structuredClone(before);
+  const before = createGame(setup()), next = structuredClone(before);
   next.players[0].gold = 150;
   const events = recordDiscoveries(before, next, { actorId: 0, expectedSeq: 0, action: { type: 'EndTurn' } }, [], GAME_CONTENT);
   expect(events).toContainEqual(expect.objectContaining({ type: 'DiscoveryMade', playerId: 0, techId: 'commerce', bonus: 20 }));
 });
 
 test('the AI prefers its leader line among researchable techs', () => {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   learn(state, 'domestication', 'berryCultivation', 'stoneCraft', 'seafaring');
   const view = observe(state, 0);
   const open = ids.filter(id => canResearch(state.players[0], id, GAME_CONTENT));

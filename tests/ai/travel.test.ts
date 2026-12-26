@@ -8,12 +8,12 @@ import type { Hex } from '../../src/core/hex.ts';
 import type { GameSetup, GameState, MapUnit } from '../../src/core/model.ts';
 import { safeToBoard, travelCloser, travelDistance } from '../../src/ai/travel.ts';
 
-const setup = (gameplayVersion: 27): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const setup = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const at = (col: number, row: number): Hex => ({ q: col - Math.floor(row / 2), r: row });
 /** Land at columns ≤ 10 and 16–22, shallow straits at 11–15 and 23 (the map wraps); a peak wall at column 5 except row 12. */
 function strait(techs: string[] = []): GameState {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   state.units = {};
   const peaks: number[] = [];
   for (let i = 0; i < state.map.tiles.length; i++) {

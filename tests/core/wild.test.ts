@@ -25,7 +25,7 @@ test('fixed seed1 failed spawn only draws decision; seed30 success draws decisio
   const random = vi.spyOn(rng, 'randomBelow'); expect(spawnWild(state)).toEqual([]);
   expect(random.mock.calls.map(call => call[1])).toEqual([100]);
   random.mockClear(); state.rng = rng.createRng(30); expect(spawnWild(state)).toHaveLength(1);
-  expect(random.mock.calls.map(call => call[1])).toEqual([100, 64, 62, 64]); // v27 regional ocean wheel (seed 12345)
+  expect(random.mock.calls.map(call => call[1])).toEqual([100, 64, 62, 64]); // v30 regional ocean wheel (seed 12345)
   expect(Object.values(state.units).every(unit => unit.kind === 'pokemon' && unit.speciesId !== 'dratini')).toBe(true);
 });
 

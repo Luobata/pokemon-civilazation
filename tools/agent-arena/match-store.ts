@@ -506,11 +506,8 @@ function isExpansionTargetVisibleToSeat(view: PlayerView, actorId: number, actio
     case 'BuildLeaderBuilding':
     case 'RecruitLeaderUnit':
     case 'SummonWeather':
-    case 'AppointGovernor':
-    case 'RenameCity':
       return ownCityIds.has(action.cityId);
     case 'ActivatePhantom':
-    case 'ActivateGreatPerson':
       return action.cityId === undefined || ownCityIds.has(action.cityId);
     case 'ProposeAlliance':
     case 'RespondAlliance':
@@ -519,7 +516,6 @@ function isExpansionTargetVisibleToSeat(view: PlayerView, actorId: number, actio
     case 'ProposeTrade':
     case 'RespondTrade':
     case 'GiftBerry':
-    case 'Denounce':
       return view.civilizations.some(c => c.id === action.targetPlayerId && c.id !== actorId && !c.eliminated);
     default:
       return true;
@@ -747,8 +743,8 @@ export function buildGameSetup(input: MatchConfigInput): { setup: GameSetup; rou
   if (!Number.isSafeInteger(roundCap) || roundCap < 1 || roundCap > roundLimit) {
     throw new Error(`roundCap must be an integer in 1..${roundLimit}.`);
   }
-  const gameplayVersion = input.gameplayVersion ?? LATEST_GAMEPLAY_VERSION;
-  if (!isGameplayVersion(gameplayVersion)) throw new Error('gameplayVersion must be 27, 28, or 29.');
+  const gameplayVersion = input.gameplayVersion === undefined ? LATEST_GAMEPLAY_VERSION : input.gameplayVersion;
+  if (!isGameplayVersion(gameplayVersion)) throw new Error('仅支持 v30 对局。');
   const eraProgression = input.eraProgression ?? 'simple-v1';
   if (!isEraProgression(eraProgression)) throw new Error('eraProgression must be simple-v1 or full-v1.');
 
@@ -768,7 +764,6 @@ export function buildGameSetup(input: MatchConfigInput): { setup: GameSetup; rou
     gameplayVersion,
     multiplayer: true,
     ...(input.visionOcclusion ? { visionOcclusion: input.visionOcclusion } : {}),
-    ...(input.disasters ? { disasters: input.disasters } : {}),
     players,
   };
   return { setup, roundCap, roundLimit, width, height };
@@ -1324,7 +1319,6 @@ function projectMetaForSeat(meta: MatchMeta, fullSummary: MatchSummary, viewerSe
     gameplayVersion: meta.gameplayVersion,
     eraProgression: meta.eraProgression,
     ...(meta.visionOcclusion ? { visionOcclusion: meta.visionOcclusion } : {}),
-    ...(meta.disasters ? { disasters: meta.disasters } : {}),
     seats,
     commandSeq: meta.commandSeq,
     round: meta.round,
@@ -1694,7 +1688,6 @@ export async function createMatch(
       gameplayVersion: setup.gameplayVersion ?? LATEST_GAMEPLAY_VERSION,
       eraProgression: setup.eraProgression ?? 'simple-v1',
       ...(setup.visionOcclusion ? { visionOcclusion: setup.visionOcclusion } : {}),
-      ...(setup.disasters ? { disasters: setup.disasters } : {}),
       seats: input.seats.map(seat => ({ ...seat })),
       eliminatedSeatIds: [],
       saveSha256: '',

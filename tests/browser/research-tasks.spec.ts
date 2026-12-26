@@ -9,7 +9,7 @@ import { tasksDone } from '../../src/core/research-tasks.ts';
 import type { Hex } from '../../src/core/hex.ts';
 import type { GameState } from '../../src/core/model.ts';
 
-// v24 D (docs/design/world-v24.md §5): a real v24 AI game, real input. Seat 0's attack finishes "knock out 2" on a wild species.
+// v24 D (docs/design/world-v24.md §5): a real AI game, real input. Seat 0's attack finishes "knock out 2" on a wild species.
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 const state = (page: Page): Promise<GameState> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState(); });
 async function clickHex(page: Page, hex: Hex) {
@@ -31,7 +31,7 @@ test('v24 research tasks: the unit panel card follows the target, a knockout com
   const R = RESEARCH_TASK_RULES_V24, before = tasksDone(fixture.state.expansion!.researchTasks![0]![fixture.speciesId]!.tasks), after = before + 1;
   const reward = after === R.notesAt ? { hint: '调查笔记', toast: `调查笔记：科研 +${R.notesResearch}`, research: R.notesResearch }
     : after === R.captureAt ? { hint: `捕捉率 +${R.captureBonus}`, toast: `捕捉率 +${R.captureBonus}`, research: 0 } : null;
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'v24.json', mimeType: 'application/json', buffer: Buffer.from(fixture.save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await verifyImportedReplay(page, fixture.save);

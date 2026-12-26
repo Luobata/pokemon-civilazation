@@ -11,16 +11,16 @@ import { serializeSave } from '../../../src/app/save.ts';
 import type { CommandLog } from '../../../src/app/session.ts';
 import type { Command, GameSetup, GameState } from '../../../src/core/model.ts';
 
-// The v13 rules are pinned explicitly so the fixture keeps working when the default version moves on.
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+// Both seats use the live rules and the same content as the importer.
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'lance' }, { id: 1, controller: 'ai', personality: 'aggressive', leaderId: 'giovanni' }] });
 const logFor = (state: GameState, commands: Command[]): CommandLog =>
-  ({ version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands });
+  ({ version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands });
 
 export type PromotionFixture = { state: GameState; log: CommandLog; save: string; unitId: number; enemyId: number; seed: number };
 
 /**
- * A real v13 game (the AI plays both sides; no snapshot is patched). It stops on player 0's turn right
+ * A real game (the AI plays both sides; no snapshot is patched). It stops on player 0's turn right
  * before the AI would choose a first promotion for a deployed Pokémon that still has its action point,
  * while player 0 is at war with player 1 and sees a promoted unit of player 1.
  */
@@ -52,17 +52,15 @@ function search(seed: number): PromotionFixture | null {
 }
 
 let cached: PromotionFixture | undefined;
-/** Candidate seeds in order; the first one that reaches the scenario is used. */
+/** Seed 1 reaches this combination on round 82. */
 export function promotionFixture(): PromotionFixture {
   if (cached) return cached;
-  for (const seed of [40, 26, 39]) {
-    const found = search(seed);
-    if (found) return cached = found;
-  }
-  throw new Error('No candidate seed reached a pending first promotion next to a promoted enemy at war');
+  const found = search(1);
+  if (found) return cached = found;
+  throw new Error('Seed 1 did not reach a pending first promotion next to a promoted enemy at war');
 }
 
-/** A fresh v13 game: nobody has fought yet, so no unit has merit. */
+/** A fresh game: nobody has fought yet, so no unit has merit. */
 export function freshPromotionFixture() {
   const setup = setupFor(1), state = createGame(setup, contentFor(setup)), log = logFor(state, []);
   return { state, log, save: serializeSave(state, log) };

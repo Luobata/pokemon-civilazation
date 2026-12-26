@@ -3,7 +3,7 @@ import { contentFor } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import type { CombatEvent, DiplomacyEvent, EventPayload, GameState, Score, GameOutcome } from './model.ts';
 import { TREE_RULES } from '../content/tech-tree.ts';
-import { isV30, pace30Tuning } from '../content/pace-v30.ts';
+import { pace30Tuning } from '../content/pace-v30.ts';
 import { onTechTree, treeGateOpen } from './tech-tree.ts';
 
 export function scorePlayer(state: GameState, playerId: number, content: Content = contentFor(state.setup)): Score {
@@ -14,7 +14,7 @@ export function scorePlayer(state: GameState, playerId: number, content: Content
     species: player.registeredSpeciesIds.length, techs: player.research.unlockedIds.length, knockdowns: player.knockdownCount, total: 0 };
   const weights = content.balance.score;
   const base = score.cities * weights.cities + score.population * weights.population + score.species * weights.species + score.techs * weights.techs + score.knockdowns * weights.knockdowns;
-  const leagueMultiplier = isV30(state) ? pace30Tuning(content).world.leagueScoreMultiplier : content.balance.effects.leagueScoreMultiplier;
+  const leagueMultiplier = pace30Tuning(content).world.leagueScoreMultiplier;
   score.total = Math.floor(base * (player.research.unlockedIds.includes('leagueRules') ? leagueMultiplier : 1000) / 1000);
   // v22 冠军联盟: a further multiplier on top.
   if (onTechTree(player) && treeGateOpen(player, 'championScore')) score.total = Math.floor(score.total * TREE_RULES.championScorePermille / 1000);
@@ -29,22 +29,12 @@ export function finishGame(state: GameState, kind: GameOutcome['kind'], winners?
   state.outcome = { kind, winners: winners ?? alive.filter(score => compareScores(score, alive[0]) === 0).map(score => score.playerId), ranking, round: state.round };
   return [{ type: 'GameEnded', outcome: clonePlain(state.outcome) }];
 }
-/**
- * W1 (v29+ new games, gated by `setup.eliminationCleanup`): end residual wars, alliances, trades and pending proposals
- * involving an eliminated civilization. Legacy pre-W1 saves lack the flag so replay remains byte-identical.
- * Hook point (module-plan §3.5): W6 extends this cleanup (for v30+) to revoke pending call-to-arms requests
- * and refund escrowed peace reparations.
- */
+/** End wars, revoke agreements and pending calls, and refund surviving payers. */
 export function cleanupEliminatedDiplomacy(state: GameState, playerId: number): DiplomacyEvent[] {
   const events: DiplomacyEvent[] = [];
-  if (!state.setup.eliminationCleanup) {
-    for (const pair of state.diplomacy) if (pair.a === playerId || pair.b === playerId) pair.proposal = null;
-    return events;
-  }
-  const v30 = isV30(state);
   for (const pair of state.diplomacy) {
     if (pair.a !== playerId && pair.b !== playerId) continue;
-    if (v30 && pair.proposal?.reparations?.escrowed) {
+    if (pair.proposal?.reparations?.escrowed) {
       const payerId = pair.proposal.reparations.payerId;
       if (payerId !== playerId && !state.players[payerId]?.eliminated) {
         state.players[payerId].gold += pair.proposal.reparations.gold;
@@ -67,7 +57,7 @@ export function cleanupEliminatedDiplomacy(state: GameState, playerId: number): 
     relation.tradeSinceRound = null;
     relation.tradeProposal = null;
   }
-  if (v30 && civ.callToArms) {
+  if (civ.callToArms) {
     civ.callToArms = civ.callToArms.filter(
       req => req.allyId !== playerId && req.aggressorId !== playerId && req.defenderId !== playerId,
     );

@@ -18,7 +18,6 @@ import { playerPolicyEffects } from './policies.ts';
 /** `damaged` / `damagedAtRound` / `crew` / `repairedAtRound` are written only in gameplay v23. */
 export type TileImprovement = { kind: ImprovementId; builtBy: number; builtAtRound: number; crew?: CrewSpecialty; damaged?: true; damagedAtRound?: number; repairedAtRound?: number };
 export type ImprovementProject = { kind: ImprovementId; playerId: number; progress: number };
-/** Present only when setup.gameplayVersion >= 2. */
 export type ImprovementState = { tiles: Record<number, TileImprovement>; projects: Record<number, ImprovementProject> };
 export type ImprovementAction = { type: 'ImproveTile'; unitId: number; tileIndex: number; kind: ImprovementId };
 export type ImprovementEvent = { type: 'TileWorked'; playerId: number; unitId: number; tileIndex: number; position: Hex;
@@ -32,9 +31,6 @@ export type ImprovementView = { tiles: (TileImprovement & { tileIndex: number; p
 export function usesImprovements(state: GameState): boolean {
   return state.expansion !== undefined;
 }
-type VersionSource = { setup?: { gameplayVersion?: number }; gameplayVersion?: number };
-export const usesBuilders = (_source?: VersionSource) => { void _source; return true; };
-export const usesImprovementsV23 = (_source?: VersionSource) => { void _source; return true; };
 export function initializeImprovements(state: GameState): void {
   if (usesImprovements(state)) state.expansion!.improvements = { tiles: {}, projects: {} };
 }
@@ -49,8 +45,8 @@ export function crewPoints(identity: UnitIdentity, content: Content, kind: Impro
   return types.some(type => IMPROVEMENTS[kind].crewTypes.includes(type)) ? IMPROVEMENT_WORK.crew : IMPROVEMENT_WORK.other;
 }
 /** v23: the specialty a builder brings from its escort (primary type), if any. */
-export function builderCrew(unit: { kind: string; role?: string; escortId?: SpeciesId } | undefined, content: Content, source: VersionSource): CrewSpecialty | undefined {
-  if (!usesImprovementsV23(source) || !unit || unit.kind !== 'logistics' || unit.role !== 'builder' || !unit.escortId) return undefined;
+export function builderCrew(unit: { kind: string; role?: string; escortId?: SpeciesId } | undefined, content: Content): CrewSpecialty | undefined {
+  if (!unit || unit.kind !== 'logistics' || unit.role !== 'builder' || !unit.escortId) return undefined;
   const species = content.species[unit.escortId];
   return species ? crewSpecialtyFor(species.typeId) : undefined;
 }
@@ -76,7 +72,7 @@ export function improvementTileYield(improvement: Pick<TileImprovement, 'kind' |
 export function tileImprovementYield(state: GameState, tileIndex: number, player: Pick<PlayerState, 'research'>): Yield | null {
   const improvement = state.expansion?.improvements?.tiles[tileIndex];
   if (!improvement) return null;
-  return usesImprovementsV23(state) ? improvementTileYield(improvement, state.map.tiles[tileIndex], player) : improvementYield(improvement.kind, player);
+  return improvementTileYield(improvement, state.map.tiles[tileIndex], player);
 }
 /** Whether a placed improvement currently works (exists and is not damaged). */
 export const improvementIntact = (improvement: Pick<TileImprovement, 'damaged'> | undefined) => improvement !== undefined && !improvement.damaged;
@@ -121,14 +117,14 @@ export function validateImprovementAction(state: GameState, actorId: number, act
   const improvements = state.expansion?.improvements;
   if (!usesImprovements(state) || !improvements) return 'improvements-unavailable';
   const unit = state.units[action.unitId];
-  const worker = usesBuilders(state) ? unit?.kind === 'logistics' && unit.role === 'builder' : unit?.kind === 'pokemon';
+  const worker = unit?.kind === 'logistics' && unit.role === 'builder';
   if (!unit || unit.ownerId !== actorId || !isMapUnit(unit) || !worker) return 'unit-unavailable';
   if (!unit.actionLeft) return 'no-action';
   if (!Number.isSafeInteger(action.tileIndex) || action.tileIndex < 0 || action.tileIndex >= state.map.tiles.length) return 'unknown-tile';
   if (!visibleTiles(state, actorId).has(action.tileIndex)) return 'unknown-tile';
   if (districtOccupiedTiles(state).has(action.tileIndex)) return 'district-tile-occupied';
-  const v23 = usesImprovementsV23(state) && content ? { resourceAt: stateResourceLookup(state), unlockedTechIds: state.players[actorId].research.unlockedIds,
-    oceanReach: oceanReach(builderCrew(unit, content, state)) } : undefined;
+  const v23 = content ? { resourceAt: stateResourceLookup(state), unlockedTechIds: state.players[actorId].research.unlockedIds,
+    oceanReach: oceanReach(builderCrew(unit, content)) } : undefined;
   return improvementBlocker({ tiles: state.map.tiles, width: state.map.width, height: state.map.height, wrap: state.map.wrap, cities: Object.values(state.cities),
     improved: index => Object.hasOwn(improvements.tiles, index), unitPosition: unit.position, playerId: actorId, tileIndex: action.tileIndex, kind: action.kind, ...(v23 ? { v23 } : {}) });
 }
@@ -150,12 +146,12 @@ export function applyImprovementAction(state: GameState, actorId: number, action
   const previous = improvements.projects[action.tileIndex];
   const base = previous && previous.kind === action.kind && previous.playerId === actorId ? previous.progress : 0;
   const progress = Math.min(IMPROVEMENT_WORK.required, base + crewPoints(unit, content, action.kind) + playerPolicyEffects(state, actorId).workPointBonus + leaderEffects(state.players[actorId].leaderId).workPointBonus);
-  const completed = progress >= IMPROVEMENT_WORK.required, crew = builderCrew(unit, content, state);
+  const completed = progress >= IMPROVEMENT_WORK.required, crew = builderCrew(unit, content);
   const extra: EventPayload[] = [];
   if (completed) {
     delete improvements.projects[action.tileIndex];
     improvements.tiles[action.tileIndex] = { kind: action.kind, builtBy: actorId, builtAtRound: state.round, ...(crew ? { crew } : {}) };
-    if (usesImprovementsV23(state)) extra.push(...completeV23(state, actorId, action.tileIndex, action.kind, crew));
+    extra.push(...completeV23(state, actorId, action.tileIndex, action.kind, crew));
   } else improvements.projects[action.tileIndex] = { kind: action.kind, playerId: actorId, progress };
   // v18 builders spend a charge per improvement and are used up after the last one.
   if (unit.kind === 'logistics' && unit.role === 'builder') {
@@ -202,7 +198,7 @@ export function developedBerryKinds(state: GameState, playerId: number): BerryId
 }
 /** v23 round end: grove satisfaction and quarry cycles. No-op (and no state access) before v23. */
 export function resolveImprovementRound(state: GameState): EventPayload[] {
-  if (!usesImprovementsV23(state) || !state.expansion?.improvements) return [];
+  if (!state.expansion?.improvements) return [];
   const events: EventPayload[] = [];
   for (const playerId of [...state.turnOrder].sort((a, b) => a - b)) {
     const world = state.expansion.world.players[playerId];
@@ -219,7 +215,7 @@ export function resolveImprovementRound(state: GameState): EventPayload[] {
 }
 /** v23: founding a city on an unharvested stone vein takes its stone (the centre can be neither harvested nor improved). */
 export function foundCityOnResource(state: GameState, playerId: number, position: Hex): EventPayload[] {
-  if (!usesImprovementsV23(state) || !state.expansion) return [];
+  if (!state.expansion) return [];
   const tileIndex = hexToIndex(position, state.map)!, site = state.expansion.world.resources[tileIndex];
   if (site?.kind !== 'stone' || site.remaining <= 0) return [];
   site.remaining = 0;
@@ -232,30 +228,19 @@ export function observeImprovements(state: GameState, playerId: number, visible:
   const remembered = state.knowledge[playerId]?.rememberedTiles ?? {};
   const projects = Object.entries(improvements.projects).map(([index, value]) => ({ ...value, tileIndex: Number(index) }))
     .filter(project => project.playerId === playerId).sort((a, b) => a.tileIndex - b.tileIndex);
-  if (usesImprovementsV23(state)) {
-    // v23: live facts on visible tiles and in your own territory; elsewhere the improvement as you last saw it.
-    const own = Object.values(state.cities).filter(city => city.ownerId === playerId);
-    const live = (index: number) => visible.has(index) || own.some(city => hexDistance(city.position, indexToHex(index, state.map), state.map) <= workRadius(city));
-    const indices = [...new Set([...Object.keys(improvements.tiles), ...Object.keys(remembered)].map(Number))].sort((a, b) => a - b);
-    return { projects, tiles: indices.flatMap(index => {
-      const value = live(index) ? improvements.tiles[index] : remembered[index]?.improvement;
-      return value ? [{ ...clonePlain(value), tileIndex: index, position: indexToHex(index, state.map) }] : [];
-    }) };
-  }
-  return {
-    tiles: Object.entries(improvements.tiles).map(([index, value]) => ({ index: Number(index), value }))
-      .filter(({ index }) => visible.has(index) || Object.hasOwn(remembered, index))
-      .sort((a, b) => a.index - b.index)
-      .map(({ index, value }) => ({ ...value, tileIndex: index, position: indexToHex(index, state.map) })),
-    projects: Object.entries(improvements.projects).map(([index, value]) => ({ ...value, tileIndex: Number(index) }))
-      .filter(project => project.playerId === playerId).sort((a, b) => a.tileIndex - b.tileIndex),
-  };
+  // Live facts on visible tiles and in your own territory; elsewhere the improvement as you last saw it.
+  const own = Object.values(state.cities).filter(city => city.ownerId === playerId);
+  const live = (index: number) => visible.has(index) || own.some(city => hexDistance(city.position, indexToHex(index, state.map), state.map) <= workRadius(city));
+  const indices = [...new Set([...Object.keys(improvements.tiles), ...Object.keys(remembered)].map(Number))].sort((a, b) => a - b);
+  return { projects, tiles: indices.flatMap(index => {
+    const value = live(index) ? improvements.tiles[index] : remembered[index]?.improvement;
+    return value ? [{ ...clonePlain(value), tileIndex: index, position: indexToHex(index, state.map) }] : [];
+  }) };
 }
 /** v23 blocker inputs from a player's own observation. */
 export function viewImprovementRules(view: PlayerView, unit: Pick<MapUnit, 'kind'> & { role?: string; escortId?: SpeciesId } | undefined, content: Content): ImprovementRulesV23 | undefined {
-  if (!usesImprovementsV23(view)) return undefined;
   return { resourceAt: resourceLookup(view.expansion?.world.resources ?? [], (view.expansion?.rareBerries?.deposits ?? []).map(item => item.tileIndex)),
-    unlockedTechIds: view.economy.player.research.unlockedIds, oceanReach: oceanReach(builderCrew(unit as never, content, view)) };
+    unlockedTechIds: view.economy.player.research.unlockedIds, oceanReach: oceanReach(builderCrew(unit, content)) };
 }
 /** v23: improvements the unit could build within reach once their technology is researched (for the UI hint). */
 export function lockedImprovementHints(view: PlayerView, unitId: number, content: Content): { kind: ImprovementId; tech: string }[] {
@@ -279,7 +264,7 @@ export function lockedImprovementHints(view: PlayerView, unitId: number, content
 export function improvementOptions(view: PlayerView, unitId: number, content: Content): { tileIndex: number; kind: ImprovementId; points: number; progress: number }[] {
   const unit = view.units.find(item => item.id === unitId && item.ownerId === view.playerId);
   const improvements = view.expansion?.improvements;
-  const worker = usesBuilders(view) ? unit?.kind === 'logistics' && unit.role === 'builder' : unit?.kind === 'pokemon';
+  const worker = unit?.kind === 'logistics' && unit.role === 'builder';
   if (!unit || !worker || !unit.actionLeft || !improvements || isEmbarked(unit, view.map, content)) return [];
   const improved = new Set([...improvements.tiles.map(tile => tile.tileIndex),
     ...(view.expansion?.districts?.tiles.map(tile => tile.tileIndex) ?? []), ...(view.expansion?.districts?.projects.map(tile => tile.tileIndex) ?? []),

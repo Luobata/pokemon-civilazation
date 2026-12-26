@@ -1,11 +1,9 @@
 import { AssertionError } from 'node:assert';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { replay } from '../../src/app/session.ts';
 import type { GameState } from '../../src/core/model.ts';
 import { reachablePaths } from '../../src/core/movement.ts';
-import { canonicalSerialize } from '../../src/core/snapshot.ts';
 import { step } from '../../src/core/step.ts';
-import { checkTrainingRoute, digest, trainedRoute, trainingRefusal } from '../browser/fixtures/magnemite.ts';
+import { checkTrainingRoute, trainedRoute, trainingRefusal } from '../browser/fixtures/magnemite.ts';
 import type { Training } from '../browser/fixtures/magnemite.ts';
 import { auditTraining, checkContinuation, checkTrainingSite, requireFog } from './training-audit.ts';
 import { contentFor } from '../../src/content/units.ts';
@@ -38,16 +36,6 @@ const expansion: Pick<RealGameOptions, 'expansionVersion' | 'leaderIds' | 'perso
   personalities: ['expansion', 'expansion', 'expansion', 'expansion'],
 };
 const standard = { seed: 8, width: 30, height: 20 } as const;
-
-test.each([{ seed: 7, width: 24, height: 16 }, standard, { seed: 9, width: 40, height: 26 }] as const)(
-  'v29 strict performance control seed $seed rejects no commands', scenario => {
-    const old = generateRealGame({ ...scenario, ...expansion, gameplayVersion: 29 });
-    expect(old.finalState.setup.gameplayVersion).toBe(29);
-    expect(old.finalState.outcome).not.toBeNull();
-    expect(old.maxUnits).toBeGreaterThanOrEqual(40);
-    expect(old.invalid).toBe(0);
-    expect(old.rejections).toEqual([]);
-  }, 300_000);
 
 test('D38 standard-600 audits one exact v30 fog refusal and rejects ambiguous evidence', () => {
   const game = generateRealGame({ ...standard, ...expansion });
@@ -84,16 +72,6 @@ function checkRecruit(state: GameState, id: number) {
   expect(reachablePaths(observe(state, 0, contentFor(state.setup)), id)[destination]).toBeDefined();
 }
 
-test('seed 11 v29 trained route has zero refusals through recruit 118', () => {
-  const { state, log, raw } = trainedRoute(29);
-  expect(raw).toEqual([]);
-  expect(log.aiRejectedCitySites).toEqual([]);
-  expect([state.round, state.commandSeq, log.commands.length]).toEqual([28, 582, 582]);
-  checkRecruit(state, 118);
-  expect(digest(JSON.stringify(log.commands))).toBe('dc76009d4a89beb167ea7b02b8a8c4f697245dd6e4124342b26aaf00cc8bde68');
-  expect(digest(canonicalSerialize(state))).toBe('a3fb8d661b5ca538382773948a4b49e5c2add6f3205ea8ef8e13326a7ebd36d4');
-  expect(canonicalSerialize(replay(log))).toBe(canonicalSerialize(state));
-}, 120_000);
 
 describe('seed 11 default training through command count 578', () => {
   let route: Training, audit: ReturnType<typeof auditTraining>;

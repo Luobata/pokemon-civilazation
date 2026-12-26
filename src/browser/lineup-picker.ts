@@ -75,7 +75,7 @@ export function pickerSpec(view: PlayerView, target: PickerTarget, content: Cont
   return target.kind === 'gym' ? viewGymSpec(view, Number(target.key), content) : target.kind === 'guardian' ? viewGuardianSpec(view, target.key, content)
     : target.kind === 'elite' ? viewEliteFourSpec(view, content) : target.kind === 'rival' ? rivalDuelSpec(view, content) : viewChampionshipSpec(view, content);
 }
-/** v27 ⑥: the roster trainer behind each conference opponent tab (null for rivals and before v27). */
+/** v27 ⑥: the roster trainer behind each conference opponent tab (null for rivals). */
 function opponentTrainers(view: PlayerView, target: PickerTarget): (LeagueTrainer | null)[] {
   if (target.kind !== 'championship') return [];
   return (view.expansion?.civilization?.championship.lineup ?? []).map(npc => viewLeagueTrainer(view, npc.entrantId));

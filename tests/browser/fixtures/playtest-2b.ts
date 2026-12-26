@@ -1,4 +1,4 @@
-// Second playtest (2026-11b) batches A and B: saves of real v26 AI games (every seat, seat 0 included, is played by the shipped AI;
+// Second playtest (2026-11b) batches A and B: saves of real AI games (every seat, seat 0 included, is played by the shipped AI;
 // nothing is patched, so the saves replay exactly). Each fixture stops at the first seat-0 decision that shows the moment.
 import { contentFor, contentForView } from '../../../src/content/units.ts';
 import { RULE_QUERIES } from '../../../src/ai/query.ts';
@@ -19,7 +19,7 @@ import type { CommandLog } from '../../../src/app/session.ts';
 import type { AiPersonality, Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
 type Options = { seed: number; personality: AiPersonality };
-const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setupFor = ({ seed, personality }: Options): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality }))] });
 export type Playtest2Fixture = { state: GameState; save: string; id: number };
 
@@ -32,7 +32,7 @@ function play(options: Options, pick: (view: PlayerView) => number | undefined, 
     if (state.activePlayerId === 0) {
       const id = pick(view);
       if (id !== undefined) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return { state, save: serializeSave(state, log), id };
       }
     }
@@ -82,13 +82,13 @@ export const outOfRangeFixture = () => first('out-of-range', GAMES, view => read
 export const attackFixture = () => first('attack', GAMES, view => ready(view).find(unit =>
   wild(view).some(other => hexDistance(unit.position, other.position, view.map) === 1 && previewAttack(view, unit.id, { kind: 'unit', id: other.id }).ok))?.id, 40);
 /** N8: an own ready Pokémon on water while the player could capture (domestication, a ball in stock) (id = that Pokémon). */
-export const embarkedFixture = () => first('embarked', GAMES, view => {
+export const embarkedFixture = () => first('embarked', [{ seed: 3, personality: 'expansion' }], view => {
   const player = view.economy.player, content = contentForView(view);
   if (!player.research.unlockedIds.includes('domestication') || player.ballInventory.pokeBall < 1) return undefined;
   return ready(view).find(unit => isEmbarked(unit, view.map, content))?.id;
 });
 /** N7: a contest season is open (category announced), seat 0 has not entered and no own Pokémon is eligible right now (id = the season's round). */
-export const seasonNoHallFixture = () => first('season-no-hall', [{ seed: 1, personality: 'aggressive' }, ...GAMES], view => {
+export const seasonNoHallFixture = () => first('season-no-hall', GAMES, view => {
   const seasons = view.expansion?.contestSeasons, content = contentForView(view);
   if (!seasons?.category || seasons.nextRound === null || seasons.ownEntry || view.round > seasons.nextRound) return undefined;
   const own = view.units.filter(unit => unit.ownerId === view.playerId && unit.kind === 'pokemon');

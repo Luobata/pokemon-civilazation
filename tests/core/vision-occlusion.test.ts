@@ -101,7 +101,7 @@ test('a wrapping map is traced across the seam; the poles clip the disc', () => 
 });
 
 test('the authority uses the rule only when the setup asks; off / absent keeps the plain radius', () => {
-  const base: GameSetup = { seed: 5, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+  const base: GameSetup = { seed: 5, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
     players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'lance' }] };
   const plain = createGame(base), off = createGame({ ...base, visionOcclusion: 'off' }), forest = createGame({ ...base, visionOcclusion: 'forest' });
   expect([...visibleTiles(off, 0)]).toEqual([...visibleTiles(plain, 0)]);
@@ -114,7 +114,7 @@ test('the authority uses the rule only when the setup asks; off / absent keeps t
 
 test('the client\'s sight prediction never shows more than the authority sees (no leak), and follows the rule', () => {
   for (const seed of [3, 7, 11]) {
-    const setup: GameSetup = { seed, width: 30, height: 20, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27, visionOcclusion: 'forest',
+    const setup: GameSetup = { seed, width: 30, height: 20, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30, visionOcclusion: 'forest',
       players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'lance' }] };
     const state = createGame(setup), view: PlayerView = observe(state, 0, contentFor(setup)), visible = new Set(view.visibleTileIds);
     for (const unit of view.units.filter(item => item.ownerId === 0)) {
@@ -129,7 +129,7 @@ test('the client\'s sight prediction never shows more than the authority sees (n
 test('the scene shades the part of a selected unit\'s sight disc hidden by blockers, only under a rule', () => {
   let shaded = 0;
   for (const seed of [3, 7, 11, 13, 17]) {
-    const setup: GameSetup = { seed, width: 30, height: 20, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27, visionOcclusion: 'forest',
+    const setup: GameSetup = { seed, width: 30, height: 20, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30, visionOcclusion: 'forest',
       players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'lance' }] };
     const view = observe(createGame(setup), 0, contentFor(setup));
     for (const unit of view.units.filter(item => item.ownerId === 0)) {

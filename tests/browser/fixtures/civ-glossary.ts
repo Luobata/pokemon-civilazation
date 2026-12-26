@@ -12,8 +12,8 @@ import { hexToIndex } from '../../../src/core/hex.ts';
 import type { CommandLog } from '../../../src/app/session.ts';
 import type { Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
-// A real v23 game: the AI plays every seat (seat 0 is the human seat), nothing is patched, so the save replays exactly.
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+// A real game: the AI plays every seat (seat 0 is the human seat), nothing is patched, so the save replays exactly.
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality: 'expansion' as const }))] });
 
 /** Visible nests with nothing else on the tile, so the map hover line leads with the nest. */
@@ -34,7 +34,7 @@ export function glossaryFixture(): GlossaryFixture {
     while (!state.outcome && state.round < 60) {
       const view = observe(state, state.activePlayerId, content);
       if (state.activePlayerId === 0 && state.round >= 8 && view.economy.cities.length && view.expansion?.policies && bareNestTiles(view).length) {
-        const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+        const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
         return cached = { state, save: serializeSave(state, log), nestTiles: bareNestTiles(view) };
       }
       let command = planNext(view, { ...RULE_QUERIES, content }, memory);

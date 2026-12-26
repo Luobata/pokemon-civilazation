@@ -1,8 +1,7 @@
-import { usesBuilders, usesImprovementsV23 } from '../core/improvements.ts';
-import { IMPROVEMENT_IDS, IMPROVEMENTS, RESOURCE_IMPROVEMENT, improvementIdsFor } from '../content/improvements.ts';
+import { IMPROVEMENTS, RESOURCE_IMPROVEMENT, improvementIdsFor } from '../content/improvements.ts';
 import type { ImprovementId } from '../content/improvements.ts';
 import type { Content } from '../content/units.ts';
-import { crewPoints, improvementOptions, improvementYield, resourceLookup } from '../core/improvements.ts';
+import { improvementOptions, improvementYield, resourceLookup } from '../core/improvements.ts';
 import { viewRepairs } from '../core/pillage.ts';
 import { workRadius } from '../core/city.ts';
 import { hexDistance, hexToIndex, indexToHex, neighbors } from '../core/hex.ts';
@@ -23,24 +22,19 @@ const valueFor = (kind: ImprovementId, view: PlayerView, foodFirst: boolean) => 
   const y = improvementYield(kind, view.economy.player);
   return y.food * (foodFirst ? 4 : 2) + y.production * 3 + y.gold * 2 + y.research * 3 + (IMPROVEMENTS[kind].resource ? RESOURCE_EXTRA : 0);
 };
-/** Units that may work tiles this turn: a small peacetime crew, crew-type specialists first. */
-export function designatedWorkers(view: PlayerView, content: Content, busy: boolean): Set<number> {
+/** Builders may work tiles even during war. */
+export function designatedWorkers(view: PlayerView): Set<number> {
   if (!view.expansion?.improvements) return new Set();
   // v18: 工匠 units are the only workers and always work, even in wartime.
-  if (usesBuilders(view)) return new Set(view.units.filter(unit => unit.ownerId === view.playerId && unit.kind === 'logistics' && unit.role === 'builder').map(unit => unit.id));
-  if (busy) return new Set();
-  const own = view.units.filter(unit => unit.ownerId === view.playerId && unit.kind === 'pokemon');
-  const limit = Math.min(view.economy.cities.length, Math.max(1, Math.floor(own.length / 3)));
-  const skill = (unit: MapUnit) => Math.max(...IMPROVEMENT_IDS.map(kind => crewPoints(unit, content, kind)));
-  return new Set([...own].sort((a, b) => skill(b) - skill(a) || a.id - b.id).slice(0, limit).map(unit => unit.id));
+  return new Set(view.units.filter(unit => unit.ownerId === view.playerId && unit.kind === 'logistics' && unit.role === 'builder').map(unit => unit.id));
 }
 /** v18: train a 工匠 when unimproved worked tiles outnumber what living and queued builders can still build. */
 export function wantsBuilder(view: PlayerView): boolean {
-  if (!view.expansion?.improvements || !usesBuilders(view)) return false;
+  if (!view.expansion?.improvements) return false;
   const builders = view.units.filter(unit => unit.ownerId === view.playerId && unit.kind === 'logistics' && unit.role === 'builder');
   const queued = view.economy.cities.reduce((sum, city) => sum + [...city.queue, ...city.pendingDeployments].filter(order => order.item.kind === 'logistics' && order.item.defId === 'builder').length, 0);
   // v23: damaged own improvements also need a builder (repairs cost no charge, so one living builder covers them).
-  if (usesImprovementsV23(view) && queued === 0 && builders.length === 0 && damagedOwn(view).length > 0) return true;
+  if (queued === 0 && builders.length === 0 && damagedOwn(view).length > 0) return true;
   return queued === 0 && builders.length < Math.max(1, Math.ceil(view.economy.cities.length / 3)) && targets(view).length > builders.reduce((sum, unit) => sum + (unit.charges ?? 0), 0);
 }
 /** v23: damaged improvements inside own territory. */
@@ -57,14 +51,7 @@ function targets(view: PlayerView): { tileIndex: number; kind: ImprovementId }[]
   if (cached) return cached;
   const improvements = view.expansion?.improvements;
   if (!improvements) return [];
-  const result = usesImprovementsV23(view) ? targetsV23(view) : (() => {
-    const done = new Set(improvements.tiles.map(tile => tile.tileIndex));
-    return view.economy.cities.flatMap(city => city.workedTileIds).filter(index => !done.has(index)).flatMap(tileIndex => {
-      const biome = view.map.tiles[tileIndex];
-      const kind = [...IMPROVEMENT_IDS].sort((a, b) => value(b, view) - value(a, view)).find(id => biome && IMPROVEMENTS[id].biomes.includes(biome as never));
-      return kind ? [{ tileIndex, kind }] : [];
-    }).sort((a, b) => a.tileIndex - b.tileIndex);
-  })();
+  const result = targetsV23(view);
   targetCache.set(view, result);
   return result;
 }
@@ -105,11 +92,11 @@ export function improvementSuggestions(view: PlayerView, unit: MapUnit, content:
   const out: Suggestion[] = [];
   const goals = targets(view), wanted = new Set(goals.map(goal => `${goal.tileIndex}:${goal.kind}`));
   // v23: repairs come first (no charge spent), unless a hostile Pokémon is within 2 tiles of the damaged tile.
-  const damaged = usesImprovementsV23(view) ? damagedOwn(view).filter(tileIndex => !view.units.some(other => other.ownerId !== null && other.ownerId !== view.playerId
+  const damaged = damagedOwn(view).filter(tileIndex => !view.units.some(other => other.ownerId !== null && other.ownerId !== view.playerId
     && other.kind === 'pokemon' && view.diplomacy.some(pair => pair.status === 'war' && (pair.a === view.playerId || pair.b === view.playerId) && (pair.a === other.ownerId || pair.b === other.ownerId))
-    && hexDistance(other.position, indexToHex(tileIndex, view.map), view.map) <= 2)) : [];
+    && hexDistance(other.position, indexToHex(tileIndex, view.map), view.map) <= 2));
   const tiles = new Map((view.expansion?.improvements?.tiles ?? []).map(tile => [tile.tileIndex, tile]));
-  for (const tileIndex of usesImprovementsV23(view) ? viewRepairs(view, unit.id, content) : []) {
+  for (const tileIndex of viewRepairs(view, unit.id, content)) {
     if (damaged.includes(tileIndex)) out.push({ action: { type: 'RepairImprovement', unitId: unit.id, tileIndex }, benefit: 350 + value(tiles.get(tileIndex)!.kind, view) * 10 });
   }
   for (const option of improvementOptions(view, unit.id, content)) {

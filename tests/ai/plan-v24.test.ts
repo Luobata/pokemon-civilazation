@@ -12,12 +12,12 @@ import { canProduceSettler, planNext } from '../../src/ai/plan.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { rivalResponseTeam } from '../../src/ai/rival-plan.ts';
 
-const setup = (gameplayVersion: 27): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const setup = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const at = (col: number, row: number): Hex => ({ q: col - Math.floor(row / 2), r: row });
 /** An explored all-grassland map (v24 features without hills or water) with the two capitals far apart and no units. */
 function open(personality: AiPersonality): GameState {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   state.units = {};
   state.map.tiles = state.map.tiles.map(() => 'grassland');
   state.map.features = { hills: [], peaks: [], rivers: [], lakes: [], deep: [], landmarks: [] };

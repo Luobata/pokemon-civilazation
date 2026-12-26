@@ -65,7 +65,7 @@ export function validateContestSeasonAction(state: GameState, actorId: number, a
   const unit = state.units[action.unitId];
   if (!unit || unit.ownerId !== actorId || !isMapUnit(unit) || unit.kind !== 'pokemon') return 'unit-unavailable';
   if (!unit.actionLeft) return 'no-action';
-  // v27 ⑦: the circuit opens every own city (the halls before v27).
+  // v27 ⑦: the circuit opens every own city.
   const halls = contestEntryCityIds(liveHalls(state, actorId), Object.values(state.cities).filter(city => city.ownerId === actorId).map(city => city.id).sort((a, b) => a - b), content);
   if (!halls.some(cityId => hexDistance(state.cities[cityId].position, unit.position, state.map) <= 1)) return 'season-city';
   return null;
@@ -103,7 +103,7 @@ export function resolveContestSeasonRound(state: GameState, content: Content): E
   ledger.entries = {}; ledger.held++;
   ledger.last = { season: season.index + 1, round: state.round, category, placings };
   return [{ type: 'ContestSeasonJudged', public: true, season: season.index + 1, category, placings: placings.map(item => ({ ...item })) },
-    // v27 ⑦: placing prizes ([] before v27).
+    // v27 ⑦: placing prizes.
     ...resolveCircuitPrizes(state, placings, entries, { number: season.index + 1, category }, content)];
 }
 export function observeContestSeasons(state: GameState, playerId: number, content: Content): ContestSeasonView | undefined {

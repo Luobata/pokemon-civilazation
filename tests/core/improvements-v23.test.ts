@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import { GAME_CONTENT } from '../../src/content/units.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import type { TechId } from '../../src/content/economy.ts';
 import { IMPROVEMENT_RULES_V23 } from '../../src/content/improvements.ts';
 import { createGame } from '../../src/core/game.ts';
@@ -16,15 +15,14 @@ import { validateWorldAction } from '../../src/core/world-systems.ts';
 import { parseAuditAction } from '../../src/audit/commands.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
-const duel = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const act = (state: GameState, action: Command['action']) => step(state, { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action });
 const hq = (state: GameState) => state.cities[state.players[0].headquartersCityId];
-const contentOf = (version: GameplayVersion) => version >= 23 ? GAME_CONTENT : GAME_CONTENT;
 
 /** A builder on a land tile next to the capital (worked by it), with optional techs and a planted resource. */
-function site(version: GameplayVersion, options: { techs?: TechId[]; resource?: 'berry' | 'stone' | 'rare'; biome?: string } = {}) {
-  const state = createGame(duel(version)), capital = hq(state);
+function site(options: { techs?: TechId[]; resource?: 'berry' | 'stone' | 'rare'; biome?: string } = {}) {
+  const state = createGame(duel()), capital = hq(state);
   const tileIndex = capital.workedTileIds.find(index => state.map.tiles[index] === (options.biome ?? 'grassland'))
     ?? state.map.tiles.findIndex((biome, index) => biome === (options.biome ?? 'grassland') && hexDistance(indexToHex(index, state.map), capital.position, state.map) === 1);
   expect(tileIndex).toBeGreaterThanOrEqual(0);
@@ -37,27 +35,27 @@ function site(version: GameplayVersion, options: { techs?: TechId[]; resource?: 
   if (options.resource === 'rare') state.expansion!.rareBerries!.deposits[tileIndex] = 'petaya';
   state.players[0].research.unlockedIds.push(...(options.techs ?? []));
   for (const unit of Object.values(state.units)) if (unit.ownerId === 0 && unit.kind === 'logistics') delete state.units[unit.id];
-  const builder = createMapUnit({ kind: 'logistics', role: 'builder' }, 9000, 0, position, contentOf(version), 0, 1);
+  const builder = createMapUnit({ kind: 'logistics', role: 'builder' }, 9000, 0, position, GAME_CONTENT, 0, 1);
   builder.charges = 3;
   state.units[9000] = builder;
   if (!capital.workedTileIds.includes(tileIndex)) { capital.workedTileIds = [...capital.workedTileIds.slice(0, Math.max(0, capital.population - 1)), tileIndex].sort((a, b) => a - b); }
   refreshKnowledge(state);
   return { state, capital, tileIndex, position };
 }
-const options = (state: GameState) => improvementOptions(observe(state, 0), 9000, contentOf((state.setup.gameplayVersion ?? 0) as GameplayVersion)).map(item => item.kind);
+const options = (state: GameState) => improvementOptions(observe(state, 0), 9000, GAME_CONTENT).map(item => item.kind);
 
-test('v27 envelope includes improvements and parser accepts resource improvements', () => {
-  expect(gameVersions({ gameplayVersion: 27 })).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
+test('v30 envelope includes improvements and parser accepts resource improvements', () => {
+  expect(gameVersions()).toEqual({ schemaVersion: 22, rulesVersion: 'pace-v27' });
   expect(GAME_CONTENT.version).toBe('pace-v27');
   expect(parseAuditAction({ type: 'ImproveTile', unitId: 1, tileIndex: 2, kind: 'ranch' }, GAME_CONTENT)).toMatchObject({ kind: 'ranch' });
 });
 
 test('new tile improvements need their unlocking tech; legacy ones do not', () => {
-  const locked = site(27);
+  const locked = site();
   expect(options(locked.state)).toContain('berryFarm');
   expect(options(locked.state)).not.toContain('ranch');
   expect(act(locked.state, { type: 'ImproveTile', unitId: 9000, tileIndex: locked.tileIndex, kind: 'ranch' }).ok).toBe(false);
-  const open = site(27, { techs: ['riding'] });
+  const open = site({ techs: ['riding'] });
   expect(options(open.state)).toEqual(expect.arrayContaining(['berryFarm', 'ranch']));
   const built = act(open.state, { type: 'ImproveTile', unitId: 9000, tileIndex: open.tileIndex, kind: 'ranch' });
   expect(built.ok).toBe(true);
@@ -68,23 +66,23 @@ test('new tile improvements need their unlocking tech; legacy ones do not', () =
 });
 
 test('v22 never offers the v23 kinds even with the techs', () => {
-  const old = site(27, { techs: ['riding', 'lureCraft', 'oceanography'], resource: 'berry' });
+  const old = site({ techs: ['riding', 'lureCraft', 'oceanography'], resource: 'berry' });
   expect(options(old.state).every(kind => ['berryFarm', 'mine', 'fishery', 'observatoryCamp'].includes(kind))).toBe(true);
   expect(old.state.expansion!.improvements!.tiles).toEqual({});
 });
 
 test('resource tiles take only their matching resource improvement', () => {
-  const berry = site(27, { techs: ['berryCultivation', 'riding'], resource: 'berry' });
+  const berry = site({ techs: ['berryCultivation', 'riding'], resource: 'berry' });
   expect(options(berry.state)).toEqual(['berryGrove']);
   expect(act(berry.state, { type: 'ImproveTile', unitId: 9000, tileIndex: berry.tileIndex, kind: 'berryFarm' }).ok).toBe(false);
-  const plain = site(27, { techs: ['berryCultivation'] });
+  const plain = site({ techs: ['berryCultivation'] });
   expect(options(plain.state)).not.toContain('berryGrove');
-  const noTech = site(27, { resource: 'berry' });
+  const noTech = site({ resource: 'berry' });
   expect(options(noTech.state)).toEqual([]);
 });
 
 test('berry grove: yield, satisfaction per developed kind, and no harvesting inside own territory', () => {
-  const { state, tileIndex } = site(27, { techs: ['berryCultivation'], resource: 'berry' });
+  const { state, tileIndex } = site({ techs: ['berryCultivation'], resource: 'berry' });
   const harvester = createMapUnit({ kind: 'pokemon', speciesId: 'bulbasaur' }, 9001, 0, indexToHex(tileIndex, state.map), GAME_CONTENT, 0, 1);
   state.units[9001] = harvester; refreshKnowledge(state);
   expect(validateWorldAction(state, 0, { type: 'HarvestResource', unitId: 9001, tileIndex }, GAME_CONTENT)).toBe('harvest-own-territory');
@@ -99,7 +97,7 @@ test('berry grove: yield, satisfaction per developed kind, and no harvesting ins
 });
 
 test('a developed resource outside your territory cannot be harvested; an undeveloped one can', () => {
-  const { state, tileIndex } = site(27, { resource: 'berry' });
+  const { state, tileIndex } = site({ resource: 'berry' });
   // Player 1 stands on player 0's berry bush with a city of its own within 3 tiles.
   const visitor = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, 9101, 1, indexToHex(tileIndex, state.map), GAME_CONTENT, 0, 1);
   state.units[9101] = visitor;
@@ -114,7 +112,7 @@ test('a developed resource outside your territory cannot be harvested; an undeve
 });
 
 test('stone quarry: takes the vein on completion, then a stone every interval while worked', () => {
-  const { state, tileIndex } = site(27, { techs: ['stoneCraft'], resource: 'stone' });
+  const { state, tileIndex } = site({ techs: ['stoneCraft'], resource: 'stone' });
   const before = state.expansion!.world.players[0].stoneInventory.fireStone;
   const built = act(state, { type: 'ImproveTile', unitId: 9000, tileIndex, kind: 'stoneQuarry' });
   expect(built.ok).toBe(true);
@@ -132,7 +130,7 @@ test('stone quarry: takes the vein on completion, then a stone every interval wh
 });
 
 test('plantation: a worked rare-berry tile counts two copies', () => {
-  const { state, tileIndex } = site(27, { techs: ['commerce'], resource: 'rare' });
+  const { state, tileIndex } = site({ techs: ['commerce'], resource: 'rare' });
   const before = ownedRareBerries(state, 0).petaya;
   expect(before).toBe(1);
   const built = act(state, { type: 'ImproveTile', unitId: 9000, tileIndex, kind: 'plantation' });

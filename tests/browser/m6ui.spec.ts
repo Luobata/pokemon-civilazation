@@ -7,9 +7,6 @@ import { generateRealGame, realGameLog, realGameSave } from './fixtures/real-gam
 import type { Command } from '../../src/core/model.ts';
 import type { GameSession as BrowserSession } from '../../src/app/session.ts';
 import { canonicalSerialize } from '../../src/core/snapshot.ts';
-import { createGame } from '../../src/core/game.ts';
-import { contentFor } from '../../src/content/units.ts';
-import { serializeSave } from '../../src/app/save.ts';
 import { openScreen, closeScreen, startNewGame, stopAnimation } from './ui.ts';
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -37,20 +34,20 @@ test('default seed 10: the human loses the capital and the same commands replay 
   await expect(page.locator('#end-turn')).toBeDisabled();
 });
 
-for (const version of [29, 30] as const) test(`v${version} complete small-map game with milestone screenshots and identical command replay`, async ({ page }) => {
+const version = 30;
+test(`v${version} complete small-map game with milestone screenshots and identical command replay`, async ({ page }) => {
   test.setTimeout(180_000);
   await mkdir(screenshots, { recursive: true });
   await mkdir(acceptance, { recursive: true });
-  // Seed 10 remains the historical score and default defeat regression.
+  // Seed 10 covers defeat.
   // The current score fixture uses the leader assigned by the actual menu for seed 5.
   const game = generateRealGame({ width: 24, height: 16, roundLimit: 100, personalities: ['conservative', 'aggressive'],
-    seed: version === 29 ? 10 : 5, leaderIds: ['oak', version === 29 ? 'lance' : 'giovanni'],
-    ...(version === 29 ? { gameplayVersion: 29 as const } : {}) });
+    seed: 5, leaderIds: ['oak', 'giovanni'] });
   expect(game.finalState.setup.gameplayVersion).toBe(version);
   expect(game.finalState.round).toBe(100);
   expect(game.finalState.outcome?.round).toBe(100);
   expect(game.rejections).toEqual([]);
-  if (version === 30) {
+  {
     expect(game.milestones).toEqual({ battle: 7, city: 41, capture: 64, war: 388, peace: 476, outcome: 2414 });
     expect(game.commands.filter(c => c.action.type === 'MakePeace')).toHaveLength(14);
     const replies = game.commands.filter(c => c.action.type === 'RespondPeace');
@@ -59,15 +56,15 @@ for (const version of [29, 30] as const) test(`v${version} complete small-map ga
     expect(sha(canonicalSerialize(game.commands))).toBe('da39d669f8417bfa79386f1aab33f636c1bd3af92b68b07b070f8950e0a77d38');
     expect(sha(canonicalSerialize(game.finalState))).toBe('28c1fec595043f45e4de80a87aa7e54d272b85f41f05044283c47cc672df84d3');
   }
-  const prefix = version === 29 ? 'm6ui-v29' : 'm6ui';
+  const prefix = 'm6ui';
   expect(game.finalState.outcome?.kind).toBe('score');
   expect(game.invalid).toBe(0);
   for (const milestone of ['city', 'battle', 'capture', 'war', 'peace', 'outcome']) expect(game.milestones[milestone]).not.toBeUndefined();
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(version === 29 ? '/?seed=10&gameplay=29' : '/?seed=5');
+  await page.goto('/?seed=5');
   await openScreen(page, 'menu');
-  await expect(page.locator('#gameplay-version')).toHaveValue(String(version));
+  await expect(page.locator('#gameplay-version')).toHaveCount(0);
   await page.locator('input[name="leader"][value="oak"]').check();
   for (const [id, value] of Object.entries({
     starter: 'bulbasaur', 'map-size': '24x16', 'round-limit': '100', 'ai-count': '1',
@@ -78,12 +75,6 @@ for (const version of [29, 30] as const) test(`v${version} complete small-map ga
     await expect(page.locator('#' + id)).toHaveValue(value);
   }
   await startNewGame(page);
-  if (version === 29) {
-    // Only this historical fixture predates the menu's deterministic opponent choice.
-    const opening = serializeSave(createGame(game.finalState.setup, contentFor(game.finalState.setup)), realGameLog(game, []));
-    await page.locator('#import-save').setInputFiles({ name: 'classic-opening.json', mimeType: 'application/json', buffer: Buffer.from(opening) });
-    await expect(page.locator('#action-notice')).toContainText('读档完成');
-  }
   const initial = await page.evaluate(async () => {
     const path = '/src/browser/main.ts';
     const { developerAdapter, session }: typeof import('../../src/browser/main.ts') = await import(path);
@@ -96,12 +87,10 @@ for (const version of [29, 30] as const) test(`v${version} complete small-map ga
   expect(initial.state.setup).toEqual(game.finalState.setup);
   const openingHash = sha(canonicalSerialize(initial.state));
   const dexHash = sha(canonicalSerialize(initial.dex!));
-  if (version === 30) {
-    expect(new URL(page.url()).searchParams.has('gameplay')).toBe(false);
-    expect(initial.state.setup.players.map(p => p.leaderId)).toEqual(['oak', 'giovanni']);
-    expect(openingHash).toBe('925c4e6e4b8fb6e082d5d7b6fdd7e1146e8b1a4b029c4e0dad1fb078eb107553');
-    expect(dexHash).toBe('64f20172fc59a65eed4129c7f8a09003c89f13dabaaf08283e18b8fbf17567a5');
-  }
+  expect(new URL(page.url()).searchParams.has('gameplay')).toBe(false);
+  expect(initial.state.setup.players.map(p => p.leaderId)).toEqual(['oak', 'giovanni']);
+  expect(openingHash).toBe('925c4e6e4b8fb6e082d5d7b6fdd7e1146e8b1a4b029c4e0dad1fb078eb107553');
+  expect(dexHash).toBe('64f20172fc59a65eed4129c7f8a09003c89f13dabaaf08283e18b8fbf17567a5');
   await stopAnimation(page);
   await expect(page.locator('#animate')).not.toBeChecked();
   // Compare every complete prefix in Chromium. Only the human actions go to issue().
@@ -181,7 +170,7 @@ for (const version of [29, 30] as const) test(`v${version} complete small-map ga
     await writeFile(acceptance + '/' + prefix + '-visual.json', JSON.stringify(visualChecks));
     expect(check.documentWidth).toBeLessThanOrEqual(check.viewportWidth);
     expect(check.activityCount).toBeLessThanOrEqual(40);
-    if (version === 30 && name === 'battle') {
+    if (name === 'battle') {
       await openScreen(page, 'log');
       const attack = page.locator('#activity-list li').filter({ hasText: '攻击了' }).first();
       await attack.scrollIntoViewIfNeeded();
@@ -214,13 +203,11 @@ for (const version of [29, 30] as const) test(`v${version} complete small-map ga
   await expect(page.locator('#activity-list')).not.toContainText('文明 32');
   const dialog = page.locator('#gameover-dialog');
   await expect(dialog.locator('#outcome-title')).toHaveText('轮上限计分');
-  if (version === 30) {
-    expect([prefixes.length, game.commands.length - prefixes.length]).toEqual([1033, 1382]);
-    await expect(dialog.locator('#outcome-summary')).toHaveText('获胜：文明 1 · 第 100 轮');
-    await expect(dialog.locator('#outcome-ranking tr td:nth-child(3)')).toHaveText(['1535', '1220']);
-    await expect(dialog.locator('#outcome-ranking tr td:nth-child(4)')).toHaveText(['3×80', '3×80']);
-    await expect(page.locator('#legend-arrival-root .legend-arrival')).toHaveCount(1);
-  }
+  expect([prefixes.length, game.commands.length - prefixes.length]).toEqual([1033, 1382]);
+  await expect(dialog.locator('#outcome-summary')).toHaveText('获胜：文明 1 · 第 100 轮');
+  await expect(dialog.locator('#outcome-ranking tr td:nth-child(3)')).toHaveText(['1535', '1220']);
+  await expect(dialog.locator('#outcome-ranking tr td:nth-child(4)')).toHaveText(['3×80', '3×80']);
+  await expect(page.locator('#legend-arrival-root .legend-arrival')).toHaveCount(1);
   for (const id of ['gameover-close', 'gameover-new']) {
     const button = dialog.locator('#' + id);
     await expect(button).toBeEnabled();
@@ -241,7 +228,7 @@ for (const version of [29, 30] as const) test(`v${version} complete small-map ga
   expect(finalLog).toEqual({ ...realGameLog(game), aiRejectedCitySites: [] });
   expect(canonicalSerialize(state)).toBe(canonicalSerialize(game.finalState));
   const logHash = sha(canonicalSerialize(finalLog)), endHash = sha(canonicalSerialize(state));
-  if (version === 30) expect(logHash).toBe('77fd9a0811b15b9f4d1c8b285358d602834a6f30c19d9946a65dadb2b6874aa3');
+  expect(logHash).toBe('77fd9a0811b15b9f4d1c8b285358d602834a6f30c19d9946a65dadb2b6874aa3');
   expect(errors).toEqual([]);
   await verifyImportedReplay(page, realGameSave(game));
   // Read back the actual browser export independently, without replacing the live game.
@@ -255,7 +242,7 @@ for (const version of [29, 30] as const) test(`v${version} complete small-map ga
   expect(reloaded.state).toBe(canonicalSerialize(game.finalState));
   expect(reloaded.log).toBe(canonicalSerialize(finalLog));
   expect(errors).toEqual([]);
-  const uiOut = version === 29 ? `${acceptance}/m6ui-v29-results.json` : process.env.M6_UI_OUTPUT ?? 'test-results/m6-ui-results.json';
+  const uiOut = process.env.M6_UI_OUTPUT ?? 'test-results/m6-ui-results.json';
   await mkdir(dirname(uiOut), { recursive: true });
   await writeFile(uiOut, JSON.stringify({
     version, invalid: game.invalid, seed: game.setup.seed, commands: game.commands.length, round: game.finalState.round,

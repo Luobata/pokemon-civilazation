@@ -44,7 +44,7 @@ test('finished research raises a notification that opens the research screen', a
 });
 
 test('W5: U3 ClearNest preview, U4 TM overwrite confirm dialog, U5 bond-75 lock, U8 fog sanctuary locate, U9 contest hall note', async ({ page }) => {
-  await page.goto('/?seed=11&gameplay=30');
+  await page.goto('/?seed=11');
   await page.locator('#animate').uncheck();
 
   const setup: GameSetup = {

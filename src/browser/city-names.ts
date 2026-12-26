@@ -1,5 +1,5 @@
 // Client-side city display names (docs/design/art-gameplay-next.md phase 3, G1).
-// Pure function of (PlayerView, cityId): in v28 custom names take precedence; in all versions default names
+// Pure function of (PlayerView, cityId): default names
 // come deterministically from the owner's leader table so v27 state and smoke tests remain byte-identical.
 import { defaultCityName, neutralCityName } from '../content/city-names.ts';
 import type { PlayerView } from '../core/model.ts';
@@ -33,10 +33,8 @@ function collectKnownCities(view: PlayerView): Map<number, KnownCityMeta> {
   return known;
 }
 
-/** Deterministic name for a city in `view` (custom v28 name first, else leader city list, else neutral camp name). */
+/** Deterministic name for a city in `view` (leader city list, else neutral camp name). */
 export function cityName(view: PlayerView, cityId: number, fallbackOwnerId?: number | null): string {
-  const custom = view.expansion?.cityNames?.[cityId];
-  if (custom) return custom;
   const known = collectKnownCities(view);
   const meta = known.get(cityId);
   const ownerId = meta !== undefined ? meta.ownerId : fallbackOwnerId;
@@ -75,8 +73,6 @@ export function formatCityIdsInText(view: PlayerView, text: string): string {
   return text.replace(/城市\s+(\d+)/g, (_match, rawId: string) => cityName(view, Number(rawId)));
 }
 
-/** Whether v28 city renaming is enabled in this view. */
-export const canRenameCities = (view: PlayerView): boolean => view.expansion?.cityNames !== undefined;
 
 /** Escapes HTML special characters for safe interpolation of user-entered names. */
 export function escapeHtml(text: string): string {

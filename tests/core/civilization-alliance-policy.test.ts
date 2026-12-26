@@ -63,7 +63,7 @@ describe('civilization planning policy', () => {
     expect(validateCivilizationAction(state, 0, planned!)).toBeNull();
   });
 
-  test.each([[29, 'dissolved'], [undefined, 'rejected']] as const)('incoming proposals on %s are rejected privately at the cap or when blocked', (version, status) => {
+  test.each([[undefined, 'rejected']] as const)('incoming proposals on %s are rejected privately at the cap or when blocked', (version, status) => {
     for (const blocked of [false, true]) {
       const state = allianceFixture(version);
       quietPlayer(state);

@@ -98,7 +98,7 @@ function v30CallToArmsSave(): string {
 }
 
 async function importFixture(page: Page, text: string) {
-  await page.goto('/?seed=12345&dev=1&gameplay=30');
+  await page.goto('/?seed=12345&dev=1');
   await page.locator('#import-save').setInputFiles({ name: 'w6-fixture.json', mimeType: 'application/json', buffer: Buffer.from(text) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 60_000 });
 }

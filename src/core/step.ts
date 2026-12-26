@@ -6,19 +6,15 @@ import { applyDiplomacyAction, expirePeaceProposals, validateDiplomacyAction } f
 import { finishGame } from './victory.ts';
 import { applyCombatAction, validateCombatAction } from './combat.ts';
 import { resolveRecovery } from './recovery.ts';
-import { layTraderRoad, moveTerrain } from './roads.ts';
-import type { MoveTerrain } from './roads.ts';
-import { clearStanceAfter } from './stances.ts';
 import { resolveWild } from './wild.ts';
 import { isMapUnit } from './model.ts';
 import { applyEconomyAction, validateEconomyAction } from './economy-commands.ts';
 import { resolveEconomy } from './economy.ts';
 import { contentFor } from '../content/units.ts';
-import { isV30 } from '../content/eras.ts';
 import type { Content } from '../content/units.ts';
 import { hexToIndex } from './hex.ts';
-import { canEnterTile, harborTiles, movementBudget, pathCost, reachablePaths, usesMovementPoints, waterAccess } from './movement.ts';
-import { inZoc, usesTactics, zocTiles } from './tactics.ts';
+import { canEnterTile, harborTiles, movementBudget, pathCost, reachablePaths, waterAccess } from './movement.ts';
+import { inZoc, zocTiles } from './tactics.ts';
 import { observeForMove, refreshKnowledge, visibleTiles } from './vision.ts';
 import { isEmbarked } from './terrain.ts';
 import { tileShareAllowed, trimToStop } from './stacking.ts';
@@ -39,7 +35,6 @@ const KNOWLEDGE_INVARIANT_ACTIONS = new Set<string>([
   'BuildContestHall', 'HoldContest', 'EnterContest', 'GiftBerry',
   'FoundFaith', 'SpreadFaith', 'PurifyCity', 'PromoteUnit',
   'RushProduction', 'SpecialTraining', 'TeachMove', 'RaidDynamax',
-  'SetStance', 'AppointGovernor', 'PromoteGovernor', 'Denounce', 'RenameCity', 'RecruitGreatPerson', 'PassGreatPerson',
 ]);
 
 function knowledgeCurrentForRound(state: GameState): boolean {
@@ -62,7 +57,6 @@ export function step(state: GameState, command: Command, content: Content = cont
   const action = command.action;
   const events: EventPayload[] = [];
   let path: { q: number; r: number }[] | undefined;
-  let moveRoads: MoveTerrain | undefined;
   if (action.type === 'Move') {
     const unit = state.units[action.unitId];
     // Same response for absent units and other owners: no existence oracle.
@@ -70,7 +64,6 @@ export function step(state: GameState, command: Command, content: Content = cont
     if (!unit.actionLeft) return { ok: false, reason: 'no-action' };
     const target = hexToIndex(action.to, state.map);
     const moveView = observeForMove(state, command.actorId, content);
-    moveRoads = moveTerrain(moveView);
     const planned = target === null ? undefined : reachablePaths(moveView, unit.id, content)[target];
     if (!planned) return { ok: false, reason: 'unreachable' };
     path = [planned[0]];
@@ -118,20 +111,18 @@ export function step(state: GameState, command: Command, content: Content = cont
     const moving = next.units[action.unitId];
     if (!isMapUnit(moving)) throw new Error('Expected deployed unit');
     moving.position = { ...path[path.length - 1] };
-    if (usesMovementPoints(state)) {
+    {
       // v16: pay the entered tiles; the unit keeps acting while points remain, unless it stopped in a hostile zone of control.
       // The zone of control is judged from the new position, so an enemy revealed on arrival still stops the unit.
       const view = observeForMove(next, command.actorId, content);
       const budget = movementBudget(view, moving, content);
       const spent = (moving.movesSpent ?? 0) + pathCost(moving, state.map, path, content,
-        { budget, spent: moving.movesSpent ?? 0, harbors: harborTiles(state.map, Object.values(state.cities), command.actorId, content) }, moveRoads);
-      const stopped = usesTactics(view) && inZoc(moving.position, zocTiles(moving, view.units, view.diplomacy, content), view.map);
+        { budget, spent: moving.movesSpent ?? 0, harbors: harborTiles(state.map, Object.values(state.cities), command.actorId, content) });
+      const stopped = inZoc(moving.position, zocTiles(moving, view.units, view.diplomacy, content), view.map);
       moving.movesSpent = spent;
       if (stopped || spent >= budget) moving.actionLeft = 0;
-    } else next.units[action.unitId].actionLeft = 0;
+    }
     events.push({ type: 'Moved', unitId: action.unitId, path });
-    // v28 §1-B: a trader leaves its road behind (no-op without roads).
-    layTraderRoad(next, moving, path);
   } else if (action.type === 'EndTurn') {
     events.push(...expirePeaceProposals(next, command.actorId));
     events.push(...expireCallToArms(next, command.actorId));
@@ -149,7 +140,7 @@ export function step(state: GameState, command: Command, content: Content = cont
       expansionRecorded = true;
       // W3 (v30 §2.5 E1): at the full round-end settlement boundary, any civilization ending at
       // gold >= 0 (including via round-end expansion income) clears both bankrupt and deficitRounds.
-      if (isV30(next)) for (const player of Object.values(next.players)) if (player.gold >= 0) {
+      for (const player of Object.values(next.players)) if (player.gold >= 0) {
         delete player.deficitRounds;
         delete player.bankrupt;
       }
@@ -163,8 +154,6 @@ export function step(state: GameState, command: Command, content: Content = cont
   else if (action.type === 'DeclareWar' || action.type === 'MakePeace' || action.type === 'RespondPeace') events.push(...applyDiplomacyAction(next, command.actorId, action));
   else if (isExpansionAction(action)) events.push(...applyExpansionAction(next, command.actorId, action, content));
   else if (action.type !== 'Move' && action.type !== 'EndTurn') events.push(...applyEconomyAction(next, command.actorId, action, content));
-  // v28 §1-A: any other order to a unit ends its standing order (no-op before v28).
-  clearStanceAfter(next, command.actorId, action);
   next.commandSeq++;
   // Removal observed before the transaction must clear memory even when losing
   // that unit also removes the observer's last vision source (D19).
@@ -179,6 +168,6 @@ export function step(state: GameState, command: Command, content: Content = cont
   if (!expansionRecorded) events.push(...recordExpansion(state, next, command, events, content));
   // W3 (v30 §2.5 E1): once gold recovers to ≥ 0 mid-turn, lift bankruptcy status immediately
   // without resetting deficitRounds (only the round-end boundary clears consecutive deficit count).
-  if (isV30(next)) for (const player of Object.values(next.players)) if (player.bankrupt && player.gold >= 0) delete player.bankrupt;
+  for (const player of Object.values(next.players)) if (player.bankrupt && player.gold >= 0) delete player.bankrupt;
   return { ok: true, state: next, events: events.map((payload, index) => ({ seq: next.commandSeq, index, payload })) };
 }

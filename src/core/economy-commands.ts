@@ -1,9 +1,8 @@
-import { isV30 } from '../content/eras.ts';
 import { clonePlain } from './clone.ts';
 import { workableFeature } from './terrain.ts';
 import { gymBlocksCity } from './gym-circuit.ts';
 import { classTrainingBlocker, stateBadges } from './unit-classes.ts';
-import { foundCityOnResource, usesBuilders } from './improvements.ts';
+import { foundCityOnResource } from './improvements.ts';
 import { applyEscortBonus } from './city-network.ts';
 import { CITY_NETWORK_RULES } from '../content/city-network.ts';
 import { legendWonderBlocker } from './legends.ts';
@@ -23,14 +22,14 @@ import type { EconomyAction, EconomyEvent, GameState, PlayerState, PlayerView, S
 
 /** v30 (§2.8): active nests and sanctuaries block founding a city on their tile. */
 export function siteBlocksCity(state: Pick<GameState, 'setup' | 'map' | 'expansion'>, tileIndex: number): 'nest' | 'sanctuary' | null {
-  if (!isV30(state) || !state.expansion) return null;
+  if (!state.expansion) return null;
   if (Object.values(state.expansion.world.nests).some(nest => nest.hp > 0 && nest.tileIndex === tileIndex)) return 'nest';
   if (state.expansion.civilization.sanctuaries.some(site => hexToIndex(site.position, state.map) === tileIndex)) return 'sanctuary';
   return null;
 }
 /** View-side twin of `siteBlocksCity` (reads only visible nests and explored sanctuaries from the player's view). */
-export function viewSiteBlocksCity(view: Pick<PlayerView, 'gameplayVersion' | 'map' | 'expansion'>, tileIndex: number): 'nest' | 'sanctuary' | null {
-  if (!isV30(view) || !view.expansion) return null;
+export function viewSiteBlocksCity(view: Pick<PlayerView, 'map' | 'expansion'>, tileIndex: number): 'nest' | 'sanctuary' | null {
+  if (!view.expansion) return null;
   if (view.expansion.world.nests.some(nest => nest.hp > 0 && nest.tileIndex === tileIndex)) return 'nest';
   if (view.expansion.civilization.sanctuaries.some(site => hexToIndex(site.position, view.map) === tileIndex)) return 'sanctuary';
   return null;
@@ -100,13 +99,12 @@ export function validateEconomyAction(state: GameState, actor: number, action: E
         || (def.requiredTech && !player.research.unlockedIds.includes(def.requiredTech))) return 'invalid-production';
       buildings.add(item.defId);
     } else if (item.kind === 'pokemon') {
-      if (order.orderId === undefined && isV30(state) && player.bankrupt) return 'invalid-production';
-      if (!trainableSpeciesIds(player, state.setup.gameplayVersion, content, state.setup.eraProgression).includes(item.defId) || !Object.hasOwn(content.units, item.defId)) return 'invalid-production';
+      if (order.orderId === undefined && player.bankrupt) return 'invalid-production';
+      if (!trainableSpeciesIds(player, content, state.setup.eraProgression).includes(item.defId) || !Object.hasOwn(content.units, item.defId)) return 'invalid-production';
       if (content.species[item.defId].role === 'fast' && !player.research.unlockedIds.includes('riding')) return 'invalid-production';
-      if (order.orderId === undefined && classTrainingBlocker(state, player, state.setup.eraProgression, stateBadges(state, actor), item.defId, content)) return 'invalid-production';
-      if (order.orderId === undefined && !deploymentTileExists(state.map, city.position, { kind: 'pokemon', speciesId: item.defId }, content, state)) return 'invalid-production';
+      if (order.orderId === undefined && classTrainingBlocker(player, state.setup.eraProgression, stateBadges(state, actor), item.defId, content)) return 'invalid-production';
+      if (order.orderId === undefined && !deploymentTileExists(state.map, city.position, { kind: 'pokemon', speciesId: item.defId }, content)) return 'invalid-production';
     } else if (item.kind !== 'logistics' || (item.defId !== 'settler' && item.defId !== 'trader' && item.defId !== 'builder')) return 'invalid-production';
-    else if (item.defId === 'builder' ? !usesBuilders(state) || (item.escortId !== undefined && !player.registeredSpeciesIds.includes(item.escortId)) : false) return 'invalid-production';
     else if (!state.expansion?.cityNetwork ? item.defId !== 'settler' || item.escortId !== undefined
       : (item.escortId !== undefined && !player.registeredSpeciesIds.includes(item.escortId))
         || (item.defId === 'trader' && !city.buildingIds.includes(CITY_NETWORK_RULES.trader.building))) return 'invalid-production';
@@ -132,7 +130,7 @@ export function applyEconomyAction(state: GameState, actor: number, action: Econ
   const city = state.cities[action.cityId];
   if (action.type === 'SetProductionQueue') {
     city.queue = action.orders.map(order => order.orderId === undefined
-      // v27 ④: a new legend starts with the city's legend trail (always 0 before v27).
+      // v27 ④: a new legend starts with the city's legend trail.
       ? { id: state.nextEntityId++, progress: order.item.kind === 'legend' ? takeLegendTrail(state, city.id) : 0, item: { ...order.item } }
       : city.queue.find(existing => existing.id === order.orderId)!);
     releaseDistrictWorkers(state, city.id);

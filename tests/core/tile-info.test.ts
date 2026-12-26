@@ -12,7 +12,7 @@ import type { GameSetup, GameState } from '../../src/core/model.ts';
 import { describeTile, tileSummary } from '../../src/browser/tile-info.ts';
 
 function played(rounds: number): GameState {
-  const setup: GameSetup = { seed: 7, width: 30, height: 20, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27, players: [
+  const setup: GameSetup = { seed: 7, width: 30, height: 20, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'brock' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'misty' },
     { id: 2, controller: 'ai', personality: 'aggressive', leaderId: 'lance' }] };
   let state = createGame(setup, GAME_CONTENT);

@@ -7,12 +7,14 @@ import type { GameState } from '../../src/core/model.ts';
 import { freshPromotionFixture, promotionFixture } from './fixtures/promotions.ts';
 import { openScreen } from './ui.ts';
 
+// The late-game fixture runs both AIs through 82 rounds before Chromium replays the log.
+test.setTimeout(120_000);
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 
 async function importSave(page: Page, save: string) {
   await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'promotions.json', mimeType: 'application/json', buffer: Buffer.from(save) });
-  await expect(page.locator('#action-notice')).toContainText('读档完成');
+  await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 60_000 });
   await stopAnimation(page);
 }
 const liveState = (page: Page): Promise<GameState> => page.evaluate(async () => {
@@ -21,14 +23,15 @@ const liveState = (page: Page): Promise<GameState> => page.evaluate(async () => 
 async function clickTile(page: Page, index: number) {
   const point = await page.evaluate(async index => {
     const mainPath = '/src/browser/main.ts', cameraPath = '/src/browser/camera.ts', hexPath = '/src/core/hex.ts';
-    const { session, camera } = await import(mainPath), { hexToWorld, toScreen } = await import(cameraPath), { indexToHex } = await import(hexPath);
-    const screen = toScreen(hexToWorld(indexToHex(index, session.getView().map)), camera), rect = document.querySelector('#map')!.getBoundingClientRect();
+    const { session, camera } = await import(mainPath), { tileToScreen } = await import(cameraPath), { indexToHex } = await import(hexPath);
+    const rect = document.querySelector('#map')!.getBoundingClientRect(), map = session.getView().map;
+    const screen = tileToScreen(indexToHex(index, map), camera, map, rect.width);
     return { x: rect.x + screen.x, y: rect.y + screen.y };
   }, index);
   await page.mouse.click(point.x, point.y);
 }
 
-test('v13: a Pokémon with enough merit picks 猛攻 from the unit panel without spending its action', async ({ page }) => {
+test('a Pokémon with enough merit picks 猛攻 from the unit panel without spending its action', async ({ page }) => {
   const fixture = promotionFixture(), record = fixture.state.expansion!.promotions!.units[fixture.unitId];
   expect(record.merit).toBeGreaterThanOrEqual(6);
   expect(record.traits).toEqual([]);
@@ -61,7 +64,7 @@ test('v13: a Pokémon with enough merit picks 猛攻 from the unit panel without
   await expect(page.locator('#activity-list')).toContainText('获得特性「猛攻」（第 1 次）');
 });
 
-test('v13: the tile inspector lists the traits of a visible enemy unit at war', async ({ page }) => {
+test('the tile inspector lists the traits of a visible enemy unit at war', async ({ page }) => {
   const fixture = promotionFixture(), enemy = fixture.state.units[fixture.enemyId];
   const record = fixture.state.expansion!.promotions!.units[fixture.enemyId];
   const names = record.traits.map(trait => PROMOTION_TRAITS[trait].name);
@@ -78,7 +81,7 @@ test('v13: the tile inspector lists the traits of a visible enemy unit at war', 
   await expect(entity).toContainText('交战中');
 });
 
-test('v13: a Pokémon without merit explains how merit is earned and offers no choice', async ({ page }) => {
+test('a Pokémon without merit explains how merit is earned and offers no choice', async ({ page }) => {
   const fixture = freshPromotionFixture();
   const pokemon = Object.values(fixture.state.units).find(unit => unit.ownerId === 0 && unit.kind === 'pokemon')!;
   await importSave(page, fixture.save);
@@ -94,7 +97,7 @@ test('v13: a Pokémon without merit explains how merit is earned and offers no c
   await expect(box.locator('.promotion-trait')).toHaveCount(0);
 });
 
-test('v13: the promotion choice fits a 390px viewport without horizontal overflow', async ({ page }) => {
+test('the promotion choice fits a 390px viewport without horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   const fixture = promotionFixture();
   await importSave(page, fixture.save);

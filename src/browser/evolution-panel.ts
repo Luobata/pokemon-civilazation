@@ -16,7 +16,7 @@ import { techOf } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { evolutionGold } from '../core/leader-systems.ts';
 import { activeStoneAlternative, evolutionBlocker, evolutionOptions, generationAllows, maxGeneration, playerGeneration, tileBiome } from '../core/roster.ts';
-import { candyGold, classTrainingBlocker, usesUnitClasses, viewBadges } from '../core/unit-classes.ts';
+import { candyGold, classTrainingBlocker, viewBadges } from '../core/unit-classes.ts';
 import type { MapUnit, PlayerView } from '../core/model.ts';
 import { isNight } from '../content/era-abilities.ts';
 import { BIOME_DISPLAY } from './canvas.ts';
@@ -56,7 +56,7 @@ export function stoneAlternativeEvaluations(view: PlayerView, unit: Pokemon, con
   const out: StoneAlternativeEvaluation[] = [];
   for (const option of evolutionOptions(content, unit.speciesId)) {
     if (stones.some(path => path.intoSpeciesId === option.speciesId)) continue;
-    const stoneId = activeStoneAlternative(option, view.gameplayVersion);
+    const stoneId = activeStoneAlternative(option);
     if (!stoneId) continue;
     const required = content.roster ? Math.max(option.minGeneration ?? 1, speciesGeneration(content, option.speciesId)) : 1;
     // W5 (U6 / P2): omit forms whose required generation exceeds this era mode's ceiling (e.g. Gen 4 Leafeon in simple-v1).
@@ -74,7 +74,7 @@ export function stoneAlternativeEvaluations(view: PlayerView, unit: Pokemon, con
     const have = stock?.[stoneId] ?? 0;
     const eraMet = evolutionBlocker(content, { ...option, time: undefined, biome: undefined } as EvolutionOption, context) !== 'generation';
     const cost = evolutionGold(player, option.gold);
-    const candy = unit.xp < option.xp ? candyGold(view, player, mode, species.stage, cost) : null;
+    const candy = unit.xp < option.xp ? candyGold(player, mode, species.stage, cost) : null;
     const xpMet = unit.xp >= option.xp;
     const price = xpMet || candy === null ? cost : candy;
     const goldMet = player.gold >= price;
@@ -106,8 +106,8 @@ export function evolutionCards(view: PlayerView, unit: Pokemon, content: Content
   const levelOptions = view.expansion && !content.roster && stones.length ? [] : evolutionOptions(content, unit.speciesId).filter(option => !stones.some(path => path.intoSpeciesId === option.speciesId));
   const badges = viewBadges(view), action = !unit.actionLeft ? [{ id: 'action' as const, icon: 'move' as UiIconName, value: '', text: '本回合已行动：下回合才能进化', met: false }] : [];
   const training = (speciesId: SpeciesId): EvolutionCard['training'] => {
-    if (!usesUnitClasses(view) || content.species[speciesId]?.stage !== 3) return undefined;
-    const blocker = classTrainingBlocker(view, player, mode, badges, speciesId, content), essence = TYPE_ESSENCE[content.species[speciesId].typeId];
+    if (content.species[speciesId]?.stage !== 3) return undefined;
+    const blocker = classTrainingBlocker(player, mode, badges, speciesId, content), essence = TYPE_ESSENCE[content.species[speciesId].typeId];
     return blocker ? { met: false, text: `城市直接训练${content.species[speciesId].name}：${blocker.text}（进化本身不需要徽章）`, icon: blocker.kind === 'badge' ? `gym:${content.species[speciesId].typeId}` : 'lock' }
       : { met: true, text: `城市可直接训练${content.species[speciesId].name}（已有「${ESSENCES[essence].name}」徽章）`, icon: `gym:${content.species[speciesId].typeId}` };
   };
@@ -116,11 +116,11 @@ export function evolutionCards(view: PlayerView, unit: Pokemon, content: Content
     const checks: EvolutionCheck[] = [];
     const alt = altBySpecies.get(option.speciesId);
     const useStone = Boolean(alt && !alt.naturalConditionMet && alt.have >= 1);
-    const cost = evolutionGold(player, option.gold), candy = unit.xp < option.xp ? candyGold(view, player, mode, species.stage, cost) : null;
+    const cost = evolutionGold(player, option.gold), candy = unit.xp < option.xp ? candyGold(player, mode, species.stage, cost) : null;
     const xpMet = unit.xp >= option.xp;
     checks.push({ id: 'xp', icon: 'star', value: `${unit.xp}/${option.xp}`, text: `经验 ${unit.xp}/${option.xp}${xpMet ? '（已满足）' : candy !== null ? '（可用神奇糖果跳过）' : ''}`, met: xpMet || candy !== null, progress: Math.min(1, unit.xp / option.xp) });
     if (!xpMet && candy !== null) checks.push({ id: 'candy', icon: 'candy', value: `${candy}`, text: `神奇糖果：经验不足时付 ${candy} 金直接进化（${CLASS_RULES.candyGoldMultiplier} 倍金币）`, met: player.gold >= candy });
-    else if (!xpMet && usesUnitClasses(view) && species.stage === 1 && generation < CLASS_RULES.candyGeneration) {
+    else if (!xpMet && species.stage === 1 && generation < CLASS_RULES.candyGeneration) {
       checks.push({ id: 'candy', icon: 'candy', value: '', text: `神奇糖果：进入${eraName(view, CLASS_RULES.candyGeneration)}后，一阶宝可梦可付 ${CLASS_RULES.candyGoldMultiplier} 倍金币跳过经验`, met: false });
     }
     const price = xpMet || candy === null ? cost : candy;

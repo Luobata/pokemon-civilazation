@@ -3,7 +3,6 @@
 // Pure deterministic lookup by (leader, ordinal) so v27 state and smoke remain completely untouched.
 import type { LeaderId } from './leaders.ts';
 
-export const CITY_NAME_MAX_LENGTH = 16;
 
 const PREFIXES = ['新', '东', '西', '南', '北', '上', '下'] as const;
 
@@ -71,11 +70,4 @@ export function defaultCityName(leaderId: LeaderId | undefined, ordinal: number)
 export function neutralCityName(cityId: number): string {
   const idx = Math.abs(Math.floor(cityId)) % NEUTRAL_CITY_NAMES.length;
   return NEUTRAL_CITY_NAMES[idx]!;
-}
-
-/** Cleans a player-supplied custom city name (v28 RenameCity); returns null when empty. */
-export function normalizeCityName(raw: string): string | null {
-  const trimmed = raw.trim().replace(/\s+/g, ' ');
-  if (!trimmed) return null;
-  return [...trimmed].slice(0, CITY_NAME_MAX_LENGTH).join('');
 }

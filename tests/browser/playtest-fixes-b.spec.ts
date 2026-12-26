@@ -3,13 +3,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { PlayerView } from '../../src/core/model.ts';
-import { openScreen, closeScreen, startNewGame } from './ui.ts';
+import { openScreen, closeScreen, startNewGame, handleTurnDialogs } from './ui.ts';
 import { captureFixture, contestFixture, leagueEveFixture } from './fixtures/playtest-ab.ts';
 
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 const view = (page: Page): Promise<PlayerView> => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).session.getView(); });
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'playtest.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 120_000 });
   await page.locator('#animate').uncheck();
@@ -33,8 +33,9 @@ async function tileIndexOf(page: Page, unitId: number): Promise<number> {
 async function clickTile(page: Page, index: number) {
   const point = await page.evaluate(async index => {
     const mainPath = '/src/browser/main.ts', cameraPath = '/src/browser/camera.ts', hexPath = '/src/core/hex.ts';
-    const { session, camera } = await import(mainPath), { hexToWorld, toScreen } = await import(cameraPath), { indexToHex } = await import(hexPath);
-    const screen = toScreen(hexToWorld(indexToHex(index, session.getView().map)), camera), rect = document.querySelector('#map')!.getBoundingClientRect();
+    const { session, camera } = await import(mainPath), { tileToScreen } = await import(cameraPath), { indexToHex } = await import(hexPath);
+    const rect = document.querySelector('#map')!.getBoundingClientRect(), map = session.getView().map;
+    const screen = tileToScreen(indexToHex(index, map), camera, map, rect.width);
     return { x: rect.x + screen.x, y: rect.y + screen.y };
   }, index);
   await page.mouse.click(point.x, point.y);
@@ -43,7 +44,7 @@ async function clickTile(page: Page, index: number) {
 test('U1: one research flow — clicking an available node starts it, the select and button follow, the button says why it is off', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
-  await page.goto('/?seed=7&gameplay=24');
+  await page.goto('/?seed=7');
   await openScreen(page, 'research');
   const picker = page.locator('#research-topic'), button = page.locator('#set-research');
   // Nothing chosen yet: an available topic is preselected, so the button is never a no-op.
@@ -157,7 +158,7 @@ test('U8: a strategic event (league result) is drawn apart from routine pings an
 });
 
 test('U9 / O1: the victory page explains each target on hover; progress is 世代, ages are 时代', async ({ page }) => {
-  await page.goto('/?seed=7&gameplay=24');
+  await page.goto('/?seed=7');
   await openScreen(page, 'menu');
   await page.locator('#round-limit').selectOption('200');
   await startNewGame(page);
@@ -179,6 +180,7 @@ test('U9 / O1: the victory page explains each target on hover; progress is 世�
 
 test('U7: the contest button shows the cooldown left, then reopens (real AI save)', async ({ page }) => {
   test.setTimeout(400_000);
+  await handleTurnDialogs(page);
   const fixture = contestFixture();
   await importSave(page, fixture.save);
   const card = async () => {

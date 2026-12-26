@@ -18,7 +18,7 @@ let cached: MidGameFixture | null = null;
 
 export function midGameFixture(round = 45, seed = 2): MidGameFixture {
   if (cached) return cached;
-  const setup: GameSetup = { seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+  const setup: GameSetup = { seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
     players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality: 'aggressive' as const }))] };
   const content = contentFor(setup);
   let state = createGame(setup, content);
@@ -35,6 +35,6 @@ export function midGameFixture(round = 45, seed = 2): MidGameFixture {
     if (!result.ok) throw new Error(`mid-game fixture rejected ${command.action.type}: ${result.reason}`);
     state = result.state; commands.push(command);
   }
-  const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+  const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
   return cached = { state, save: serializeSave(state, log) };
 }

@@ -80,5 +80,5 @@ npm run dev
 ## 已知限制
 
 - 已支持本地单机及本机权威多人；尚未提供公网部署与账号服务。
-- 存档带有明确 schema、规则和内容版本校验，不兼容版本会拒绝加载，暂不提供跨版本存档迁移。
+- 新局、联机、存档和回放只支持 v30。旧版存档不会迁移，导入失败时保留当前对局。已导出的 v30 存档仍使用 schema 22 和 `pace-v27` 内容标识，实际玩法版本由存档状态和命令日志中的 `gameplayVersion` 共同校验。
 - 物种精灵图来源于开源/社区素材整理，原创绘卷地图素材以 CC0 1.0 献入公有领域，源码采用 MIT 许可证（详见 [LICENSE](LICENSE)、[ASSETS-LICENSE.md](ASSETS-LICENSE.md)、[public/sprites/gen3/README.md](public/sprites/gen3/README.md)）。

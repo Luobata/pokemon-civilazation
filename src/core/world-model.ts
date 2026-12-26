@@ -44,11 +44,6 @@ export type NestSite = {
   maxHp: number;
   nextSpawnRound: number;
   activeUnitIds: number[];
-  /** Gameplay v28 only (art-gameplay-next phase 4): nest growth tier, progress, spread & scout tracking. */
-  tier?: 1 | 2 | 3;
-  growth?: number;
-  nextSpreadRound?: number;
-  scoutUnitId?: number | null;
 };
 
 export type OverlordSite = {

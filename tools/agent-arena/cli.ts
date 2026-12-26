@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { EraProgression, GameplayVersion } from '../../src/content/eras.ts';
-import type { DisasterFrequency, VisionOcclusion } from '../../src/core/model.ts';
+import type { VisionOcclusion } from '../../src/core/model.ts';
 import { createArenaHttpServer } from './http-server.ts';
 import { runBotLoop } from './bot.ts';
 import type { BotMode } from './bot.ts';
@@ -126,7 +126,7 @@ function usage(): string {
     '',
     'Commands:',
     '  create    --dir <path> --seats <spec> [--seed 42] [--map small|standard|large|huge] [--width N --height N]',
-    '            [--gameplay 29] [--era simple-v1|full-v1] [--round-limit 100|200|300] [--round-cap N] [--match-id ID] [--force]',
+    '            [--gameplay 30] [--era simple-v1|full-v1] [--round-limit 100|200|300] [--round-cap N] [--match-id ID] [--force]',
     '  state     (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>) [--recent 15] [--compact]',
     '  map       (--match <dir> --seat <id> --token <seatToken> | --url <http://...> --match-id <id> --token <seatToken>)',
     '  act       (--match <dir> --seat <id> --token <seatToken> [--expected-seq <n>] | --url <http://...> --match-id <id> --token <seatToken> --expected-seq <n>)',
@@ -196,12 +196,11 @@ export async function runCli(argv: string[]): Promise<number> {
       if (presetName && !preset) throw new Error(`Unknown --map "${presetName}". Valid: ${Object.keys(MAP_PRESETS).join(', ')}.`);
       const width = intFlag(flags, 'width') ?? preset?.width ?? 24;
       const height = intFlag(flags, 'height') ?? preset?.height ?? 16;
-      const gameplayVersion = (intFlag(flags, 'gameplay') ?? 29) as GameplayVersion;
+      const gameplayVersion = (intFlag(flags, 'gameplay') ?? 30) as GameplayVersion;
       const eraProgression = (strFlag(flags, 'era') ?? 'simple-v1') as EraProgression;
       const roundLimit = (intFlag(flags, 'round-limit') ?? 100) as 100 | 200 | 300;
       const roundCap = intFlag(flags, 'round-cap') ?? roundLimit;
       const visionOcclusion = strFlag(flags, 'vision') as VisionOcclusion | undefined;
-      const disasters = strFlag(flags, 'disasters') as DisasterFrequency | undefined;
       const force = Boolean(flags.force);
       const created = await createMatch(dir, {
         matchId: strFlag(flags, 'match-id'),
@@ -213,7 +212,6 @@ export async function runCli(argv: string[]): Promise<number> {
         roundLimit,
         roundCap,
         visionOcclusion,
-        disasters,
         seats,
       }, { force });
       printJson({

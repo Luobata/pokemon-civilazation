@@ -1,7 +1,7 @@
 // Gameplay v27 ⑤ (docs/design/pace-v27.md §6, option 5A): Max raids — Max shields (`shieldBase` + ⌈living / 2⌉; damage through them
 // ×25%, a hit breaks 1, a breaker's or a super-effective hit 2), two phases (≤ 50% HP: shields return, the Max wave reaches 2 tiles), one free den Dynamax per civilization
 // (RaidDynamax), roles by class, contribution = damage + 15 × shields + support healing, catch chances for every share ≥ 10%, the reward
-// preview. The ledger rides on the raid boss (`RaidBoss.max`, absent before v27); the shield arithmetic is one pure function shared by the
+// preview. The ledger rides on the raid boss (`RaidBoss.max`); the shield arithmetic is one pure function shared by the
 // authority (`maxRaidHit` in combat.ts unitStrike) and the views (`viewMaxRaidDamage` in preview.ts, `raidPreview`). All integers.
 import { eventsTuning } from '../content/pace-v27.ts';
 import type { EventsTuning } from '../content/pace-v27.ts';
@@ -9,7 +9,6 @@ import { lateTuning } from '../content/depth-v26.ts';
 import type { SpeciesDefinition, SpeciesId, TypeId } from '../content/species.ts';
 import type { Content } from '../content/units.ts';
 import { bestAttackType, speciesAttackTypes } from './combat-math.ts';
-import { isV30 } from '../content/eras.ts';
 import { evolutionLines } from './evolution-goals.ts';
 import { combatContext, teraTypes, viewCombatContext } from './era-abilities.ts';
 import { hexDistance } from './hex.ts';
@@ -30,7 +29,7 @@ export const raidRole = (role: SpeciesDefinition['role']): RaidRole =>
  * support, and the unit it Dynamaxed (one per raid).
  */
 export type MaxRaidLedger = { shields: number; shieldMax: number; phase: 1 | 2; broken: Record<number, number>; healed: Record<number, number>; dynamax: Record<number, number> };
-/** What the viewer sees: shields and phase once it explored the den; the ledger is public; its own Dynamax. */
+/** What the viewer sees: public shields, phase and contribution ledger, plus its own Dynamax. */
 export type MaxRaidView = { shields: number | null; shieldMax: number | null; phase: 1 | 2 | null; broken: Record<number, number>; healed: Record<number, number>;
   contribution: Record<number, number>; dynamaxUnitId: number | null; dynamaxUsed: boolean };
 export type MaxRaidEvent =
@@ -73,8 +72,8 @@ const typesOf = (content: Content, speciesId: SpeciesId): TypeId[] => {
   const species = content.species[speciesId];
   return [species.typeId, ...(species.secondaryTypeId ? [species.secondaryTypeId] : [])];
 };
-const superEffective = (content: Content, attacker: SpeciesId, defenderTypes: readonly TypeId[], researched: boolean, dualAttack: boolean) =>
-  bestAttackType(speciesAttackTypes(content.species[attacker], dualAttack), defenderTypes, researched).effectiveness > 100;
+const superEffective = (content: Content, attacker: SpeciesId, defenderTypes: readonly TypeId[], researched: boolean) =>
+  bestAttackType(speciesAttackTypes(content.species[attacker]), defenderTypes, researched).effectiveness > 100;
 const activeMax = (state: Pick<GameState, 'expansion'>) => { const boss = state.expansion?.raids?.active; return boss?.max ? boss : null; };
 
 /** The damage a strike deals after the Max shields (= `hit` unless the defender is a raid boss of a Max-raid game); updates the ledger. */
@@ -84,7 +83,7 @@ export function maxRaidHit(state: GameState, attacker: MapUnit, defender: MapUni
   const ledger = boss.max!, tuning = eventsTuning(content);
   const researched = state.players[attacker.ownerId].research.unlockedIds.includes('typeResearch');
   const strike = shieldStrike({ shields: ledger.shields, phase: ledger.phase, hp: defender.hp, maxHp: boss.maxHp }, raidRole(content.species[attacker.speciesId].role),
-    superEffective(content, attacker.speciesId, teraTypes(combatContext(state), defender.id) ?? typesOf(content, defender.speciesId), researched, isV30(state)), hit, tuning);
+    superEffective(content, attacker.speciesId, teraTypes(combatContext(state), defender.id) ?? typesOf(content, defender.speciesId), researched), hit, tuning);
   if (strike.broken) { ledger.shields -= strike.broken; ledger.broken[attacker.ownerId] = (ledger.broken[attacker.ownerId] ?? 0) + strike.broken; }
   if (strike.phaseTwo) { ledger.phase = 2; ledger.shields = ledger.shieldMax = tuning.shieldPhaseTwo; }
   return strike.damage;
@@ -94,26 +93,16 @@ export function viewMaxRaidDamage(view: PlayerView, attacker: MapUnit, defender:
   const active = view.expansion?.raids?.active, max = active?.max;
   if (!active || !max || max.shields === null || max.phase === null || active.unitId !== defender.id || attacker.kind !== 'pokemon' || defender.kind !== 'pokemon') return null;
   const tuning = eventsTuning(content), role = raidRole(content.species[attacker.speciesId].role);
-  const effective = superEffective(content, attacker.speciesId, teraTypes(viewCombatContext(view), defender.id) ?? typesOf(content, defender.speciesId), view.economy.player.research.unlockedIds.includes('typeResearch'), isV30(view));
+  const effective = superEffective(content, attacker.speciesId, teraTypes(viewCombatContext(view), defender.id) ?? typesOf(content, defender.speciesId), view.economy.player.research.unlockedIds.includes('typeResearch'));
   const boss = { shields: max.shields, phase: max.phase, hp: defender.hp, maxHp: active.maxHp };
   const low = shieldStrike(boss, role, effective, damage.min, tuning), high = shieldStrike(boss, role, effective, damage.max, tuning);
   return { min: low.damage, max: high.damage, shields: high.broken, phaseTwo: high.phaseTwo };
-}
-
-/**
- * Whether `playerId` knows where the den is: v26 — only once it explored the tile; v27 — always (the integration's fog follow-up: an
- * announced den is public to every civilization, like a world event, so several can join; terrain and units still need vision).
- */
-export function knowsDen(_state?: Pick<GameState, 'knowledge'>, _playerId?: number, _tileIndex?: number, _content?: Content): boolean {
-  void _state; void _playerId; void _tileIndex; void _content;
-  return true;
 }
 
 // ---------- RaidDynamax ----------
 export function validateMaxRaidAction(state: GameState, actorId: number, action: MaxRaidAction, content: Content): string | null {
   const boss = activeMax(state), statuses = state.expansion?.eraAbilities;
   if (!boss || !statuses || state.players[actorId]?.eliminated) return 'max-raids-unavailable';
-  if (!knowsDen(state, actorId, boss.tileIndex, content)) return 'max-raids-unavailable';
   const unit = state.units[action.unitId], den = state.units[boss.unitId];
   if (!unit || unit.ownerId !== actorId || !isMapUnit(unit) || unit.kind !== 'pokemon' || !den || !isMapUnit(den)) return 'unit-unavailable';
   if (boss.max!.dynamax[actorId] !== undefined) return 'raid-dynamax-used';
@@ -147,7 +136,7 @@ export const MAX_RAID_REASONS: Record<string, string> = {
 };
 
 // ---------- round end ----------
-/** Max wave reach: adjacent in phase one, `phaseTwoRange` in phase two (1 before v27). */
+/** Max wave reach: adjacent in phase one, `phaseTwoRange` in phase two. */
 export const maxWaveRange = (ledger: MaxRaidLedger | undefined, content: Content) => ledger?.phase === 2 ? eventsTuning(content).phaseTwoRange : 1;
 /** Round end, support role: every own scout within `dynamaxRange` of the boss heals each own Pokémon within 1 by `supportHeal` (once a round). */
 export function resolveRaidSupport(state: GameState, ledger: MaxRaidLedger, bossPosition: Hex, content: Content): void {
@@ -171,8 +160,8 @@ export function raidSharers(contribution: Readonly<Record<number, number>>, cont
 }
 /** The catch chance for a share (percent of the total, floored): base + share, at most `catchMaxPercent`. */
 export const raidCatchChance = (sharePercent: number, content: Content) => Math.min(eventsTuning(content).catchMaxPercent, eventsTuning(content).catchBasePercent + sharePercent);
-export function observeMaxRaid(state: GameState, playerId: number, damage: Readonly<Record<number, number>>, ledger: MaxRaidLedger, explored: boolean, content: Content): MaxRaidView {
-  return { shields: explored ? ledger.shields : null, shieldMax: explored ? ledger.shieldMax : null, phase: explored ? ledger.phase : null,
+export function observeMaxRaid(playerId: number, damage: Readonly<Record<number, number>>, ledger: MaxRaidLedger, content: Content): MaxRaidView {
+  return { shields: ledger.shields, shieldMax: ledger.shieldMax, phase: ledger.phase,
     broken: { ...ledger.broken }, healed: { ...ledger.healed }, contribution: raidContribution(damage, ledger, content),
     dynamaxUnitId: ledger.dynamax[playerId] ?? null, dynamaxUsed: ledger.dynamax[playerId] !== undefined };
 }

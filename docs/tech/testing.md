@@ -1,6 +1,6 @@
 # 测试分层：按改动范围选择检查（test plan）
 
-`npm run check` 只跑本次改动需要的检查，smoke 用 **QUICK 抽样**（v27、v28 各 8 / 48 局，不能作为合并依据）；`npm run check:merge` 同样的选择、smoke 跑满 48 局（合入 main 前必须通过）；`npm run check:full` 是全量门槛（smoke 也是 48 局）。工具：`tools/test-plan.ts`（计划与执行）、`tools/test-plan-map.ts`（人工维护的映射表）、`tools/smoke-parallel.ts`（并行 district smoke + 与基线逐字节比较）。
+`npm run check` 只跑本次改动需要的检查，smoke 用 **QUICK 抽样**（v30 8 / 48 局，不能作为合并依据）；`npm run check:merge` 同样的选择、smoke 跑满 48 局（合入 main 前必须通过）；`npm run check:full` 是全量门槛（smoke 也是 48 局）。工具：`tools/test-plan.ts`（计划与执行）、`tools/test-plan-map.ts`（人工维护的映射表）、`tools/smoke-parallel.ts`（并行 district smoke + 与基线逐字节比较）。
 
 ```sh
 npm run check:plan                           # 只打印计划：merge-base(main)..HEAD + 工作区
@@ -13,9 +13,9 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 
 | 层级 | smoke 局数 | 何时必须 |
 | --- | --- | --- |
-| `npm run check`（QUICK） | v27、v28 各 8 局（覆盖 4 个座次轮换 = 全部 7 位 smoke 领袖、4 个种子、3 种性格；smoke 只有 24×16 一种地图） | 开发过程中每次提交前。输出标明 `QUICK — not merge-proof` |
-| `npm run check:merge` | v27、v28 各 48 局 | **合入 main 前必须通过**；字节一致的保证只来自这一层 |
-| `npm run check:full` | v27、v28 各 48 局 + 全部其它检查 | 计划显示 `FULL GATE`（配置、依赖、测试工具改动）或切换全局默认值时，合入前用它代替 `check:merge` |
+| `npm run check`（QUICK） | v30 8 局（覆盖 4 个座次轮换 = 全部 7 位 smoke 领袖、4 个种子、3 种性格；smoke 只有 24×16 一种地图） | 开发过程中每次提交前。输出标明 `QUICK — not merge-proof` |
+| `npm run check:merge` | v30 48 局 | **合入 main 前必须通过**；字节一致的保证只来自这一层 |
+| `npm run check:full` | v30 48 局 + 全部其它检查 | 计划显示 `FULL GATE`（配置、依赖、测试工具改动）或切换全局默认值时，合入前用它代替 `check:merge` |
 | `npm run check:release` | 同 full + 平衡门槛步骤 | 发布 |
 
 ## 怎么决定（每层的依据）
@@ -30,7 +30,7 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 | vitest | 有测试的导入闭包包含改动文件 | 导入图 + `VITEST_TEXT_DEPENDENCIES`（用 fs 读源码文本的测试，如 civ-glossary.test 扫 `src/browser/*.ts`） |
 | Playwright | 见下 | 导入图 ∪ `SPEC_RULES` 映射 ∪ 常跑三件套 |
 | 生产构建 e2e | 改了 CSS、html、`PROD_TRIGGERS`（面板 / 浮层布局文件）或 `tests/browser-prod` 及其夹具 | — |
-| district smoke | 改动落在 `tools/district-smoke.ts`、`src/core/step.ts`、`src/core/game.ts` 的运行时导入闭包内 | v27、v28 各自基线；QUICK 8 局 / merge 48 局；用 `tools/smoke-parallel.ts` 与基线逐字节比较 |
+| district smoke | 改动落在 `tools/district-smoke.ts`、`src/core/step.ts`、`src/core/game.ts` 的运行时导入闭包内 | v30 单一基线；QUICK 8 局 / merge 48 局；用 `tools/smoke-parallel.ts` 与基线逐字节比较 |
 | 平衡 | **从不自动跑**。改了 `tools/balance-run.ts` 闭包内的规则 / AI 文件时，建议 `balance-sweep`（`sweep` 预设 54 局）和相关旋钮 | 216 局门槛只在 `--release` 时打印步骤，手动运行 |
 
 ### 为什么 smoke 可以跳过（可证明）
@@ -39,8 +39,8 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 
 ### smoke 基线比较
 
-- 当前引擎收敛为单一规则基线 `v27`（历史版本存档在 git tag `archive/v0-v27-legacy`）。
-- 基线默认是 merge-base(main)，用 `git archive` 导出后同样运行，按提交缓存在 `~/.cache/pokemon-civilization/smoke/<sha>/v27`（机器上所有分支共用；干净工作区的结果也按 HEAD 缓存；QUICK 抽样另存 `v27-c0.5.15…`，完整的基线缓存也能直接用于 QUICK 比较）。`--commit` / `--range` 的计划用 `--head <sha>` 跑那个提交，而不是工作区。
+- 当前引擎只运行 v30。基线提交必须包含 v30 引擎；旧版命令行即使不认识 v30，也使用该提交导出的模拟器进行比较。
+- 基线默认是 merge-base(main)，用 `git archive` 导出后同样运行，按提交缓存在 `~/.cache/pokemon-civilization/smoke/<sha>/v30`（机器上所有分支共用；干净工作区的结果也按 HEAD 缓存；QUICK 抽样另存 `v30-c0.5.15…`，完整的基线缓存也能直接用于 QUICK 比较）。`--commit` / `--range` 的计划用 `--head <sha>` 跑那个提交，而不是工作区。
 
 ### Playwright 选哪些 spec
 
@@ -81,7 +81,7 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 
 ## 额外模拟如何选样
 
-`npm run check:plan` 的 balance 行和 `--json` 的 `balance.actions` 只给人工建议。可用 `node tools/test-plan.ts --files src/core/rivals.ts --merge --json` 预演。先设 `OUT=$(mktemp -d)`。改动影响哪个玩法版本，就在命令里明确指定该版本。当前工具支持 v27、v28、v29、v30，稳定默认 v29，v30 需显式指定。按批准范围为每个版本分别设置 `GAMEPLAY`，抽样和扫描使用同一版本，不能由文件名推断版本。
+`npm run check:plan` 的 balance 行和 `--json` 的 `balance.actions` 只给人工建议。可用 `node tools/test-plan.ts --files src/core/rivals.ts --merge --json` 预演。先设 `OUT=$(mktemp -d)`。当前只支持 v30，抽样和扫描均使用 `GAMEPLAY=30`。
 
 | 改动 | 先做什么 | 扩样和专项 |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 | 局部规则或 AI | 构造命中与相反局面，验证旧版、存档和回放，再用计划中的 24×16 三局查方向，覆盖三性格、两种子和三个轮换 | 异常、缺陷拒绝、未完成、范围外差异、指标临界时保留首错，先复现和定位，再对照两侧扩至每种子三性格、九轮换。不能用扩样冲掉失败 |
 | 公共核心、多域、合流 | 合并受影响域的专项。战斗对照伤害、击退与损失，经济看发展曲线，AI 看拒绝与胜负，地图看视线与出生，胜利看终局分布 | 按批准范围配对旧版和候选、精简和完整时代，显式对齐地图、图鉴、性格和席次。意图改变平衡时保留相关参数扫描，每格默认 54 局，包含 stock，多格相乘。先核对实际参数和总量 |
 
-任何已定稿矩阵均按原命令、分母和通过线执行。劲敌定稿 §5.2 仍保留两版烟测、v29/v30 小图每版 54 局、v30 精简大图双方各 54 局和适用的完整时代抽验（显式 `--seeds 31-32`）。本工具不能自动授权扩量。提交、合入、发布照上表，发布的 216 局门禁仅按授权手动执行。
+平衡抽验仍须按批准的范围、分母和通过线执行。提交、合入、发布照上表，发布的 216 局门禁仅按授权手动执行。
 
 ## 可选分批、续跑与复用
 

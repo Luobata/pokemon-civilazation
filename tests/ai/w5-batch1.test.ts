@@ -1,4 +1,4 @@
-// W5 AI Batch 1 (swarm-r1/plan/module-plan.md §2.9): boundary, legality, ordering, and v29 isolation tests for A1, A2, A5.
+// W5 AI Batch 1 (swarm-r1/plan/module-plan.md §2.9): boundary, legality, ordering, isolation tests for A1, A2, A5.
 import { describe, expect, test } from 'vitest';
 import { planNext } from '../../src/ai/plan.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
@@ -122,15 +122,16 @@ function exploreAll(state: GameState): void {
 }
 
 describe('W5 AI Batch 1 — A1: pending deployment resume & capital wild clearing (v30 gated)', () => {
-  test('A1 pending deployment boundary: v30 blocks at age 0/1, resumes at age >= 2 (single & multi-pending); v29 stays blocked', () => {
-    for (const gv of [29, 30] as const) {
+  test('A1 pending deployment boundary: v30 blocks at age 0/1, resumes at age >= 2 (single & multi-pending)', () => {
+    {
+      const gv = 30;
       for (const age of [0, 1, 2, 3]) {
         const { state, content, capital } = cleanState({ gameplayVersion: gv, round: 10 + age });
         capital.queue = [];
         capital.pendingDeployments = [{ enteredAtRound: 10, sourceOrderId: 900, item: { kind: 'pokemon', defId: 'pikachu' } }];
         refreshKnowledge(state, content);
         const view = observe(state, 0, content);
-        const expectedBlocked = gv === 29 || age < W5_AI_V30.pendingDeploymentResumeRounds;
+        const expectedBlocked = age < W5_AI_V30.pendingDeploymentResumeRounds;
         expect(pendingBlocksProduction(view, view.economy.cities[0])).toBe(expectedBlocked);
 
         const cmd = planNext(view, { ...RULE_QUERIES, content });
@@ -161,7 +162,7 @@ describe('W5 AI Batch 1 — A1: pending deployment resume & capital wild clearin
     expect(planNext(vWait, { ...RULE_QUERIES, content }).action.type).not.toBe('SetProductionQueue');
   });
 
-  test('A1 capital wild clearing radius boundary (dist 1 & 2 trigger Attack/Move; dist 3 does not; rivals/raids excluded; v29 unaffected)', () => {
+  test('A1 capital wild clearing radius boundary (dist 1 & 2 trigger Attack/Move; dist 3 does not; rivals/raids excluded)', () => {
     // Dist 1 and dist 2 from capital trigger high-priority legal Attack ahead of FoundCity (1000) / SetResearch (1000) / SetProductionQueue (900)
     for (const personality of ['expansion', 'aggressive', 'conservative'] as const) {
       for (const dist of [1, 2] as const) {
@@ -231,22 +232,6 @@ describe('W5 AI Batch 1 — A1: pending deployment resume & capital wild clearin
       expect(planNext(view, { ...RULE_QUERIES, content }).action).toEqual({ type: 'FoundCity', unitId: settlerId });
     }
 
-    // v29 isolation: wild at dist 1 from capital does NOT override FoundCity
-    {
-      const { state, content } = cleanState({ gameplayVersion: 29, personality: 'expansion', capitalPos: { q: 5, r: 5 } });
-      exploreAll(state);
-      const wildId = state.nextEntityId++;
-      const attackerId = state.nextEntityId++;
-      const settlerId = state.nextEntityId++;
-      state.units[wildId] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, wildId, null, { q: 6, r: 5 }, content, 0, 1);
-      state.units[attackerId] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, attackerId, 0, { q: 7, r: 5 }, content, 0, 1);
-      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 1, r: 1 }, content, 0, 1);
-      refreshKnowledge(state, content);
-
-      const view = observe(state, 0, content);
-      expect(capitalWildTargets(view)).toHaveLength(0);
-      expect(planNext(view, { ...RULE_QUERIES, content }).action).toEqual({ type: 'FoundCity', unitId: settlerId });
-    }
   });
 
   test('A1 preserves W6 RespondCallToArms, RespondPeace, DeclareWar, free PromoteUnit, policy SetCharter, and SpreadFaith ahead of capital clearing', () => {
@@ -389,7 +374,7 @@ describe('W5 AI Batch 1 — A1: pending deployment resume & capital wild clearin
       }
     }
 
-    // 7. Exhausted capital wild: captures at top priority when ball available (respects v27 ②), attacks when no ball; rival/raid excluded
+    // 7. Exhausted capital wild: captures at top priority when ball available (respects v30 ②), attacks when no ball; rival/raid excluded
     {
       const { state, content, wildId, attackerId } = setupBaseWithCapitalWild('expansion');
       state.players[0].research.unlockedIds = ['domestication'];
@@ -521,15 +506,6 @@ describe('W5 AI Batch 1 — A2: 35% capture floor with exhausted & first-ball ex
       expect(step(ok.state, buyCmd, ok.content).ok).toBe(true);
     }
 
-    // v29 isolation: same 33% non-exception target still throws pokeBall on v29
-    {
-      const { state, content, catcherId, wildId } = captureState({ gameplayVersion: 29, firstBallUsed: true, wildHp: 45, pokeBall: 1 });
-      const view = observe(state, 0, content);
-      expect(previewCapture(view, catcherId, wildId, 'pokeBall', content)).toEqual({ ok: true, probability: 33 });
-      expect(planNext(view, { ...RULE_QUERIES, content }).action).toEqual({
-        type: 'Capture', unitId: catcherId, targetUnitId: wildId, ballId: 'pokeBall',
-      });
-    }
   });
 
   test('A2 exceptions: exhausted target and unused certain first ball ALWAYS allow Capture', () => {
@@ -638,11 +614,11 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
     expect(protectedCivilian(finalView.units, finalSettler, finalView.map, content)).toBe(true);
   });
 
-  test('A5 unescorted settler routes around visible active nest radius 2, evacuates if inside radius 2, never reads hidden fogged nests, and v29 stays unchanged', () => {
+  test('A5 unescorted settler routes around visible active nest radius 2, evacuates if inside radius 2, never reads hidden fogged nests', () => {
     // Build a corridor with only ONE valid city site at (10, 5), unescorted settler at (4, 5),
     // and a visible active nest directly between them at (7, 5) (so direct path enters dist <= 2).
-    const buildNestDetourState = (gv: GameplayVersion, nestVisible: boolean) => {
-      const { state, content } = cleanState({ gameplayVersion: gv, personality: 'expansion', round: 15, capitalPos: { q: 1, r: 5 } });
+    const buildNestDetourState = (nestVisible: boolean) => {
+      const { state, content } = cleanState({ gameplayVersion: 30, personality: 'expansion', round: 15, capitalPos: { q: 1, r: 5 } });
       // Block all city sites except (10, 5) by placing peaks/oceans or using other cities? Simpler: place an ocean ring on non-corridor columns?
       // Better: fill map with grassland, place player 1 & 2 cities so only right-side around (10,5) is valid, or keep (10,5) closest and clear.
       // Put enemy cities far away so (10, 5) is near and valid; make tiles outside r=2..8 ocean so settler can detour north/south at dist 3 from (7,5).
@@ -708,7 +684,7 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
 
     // v30 with visible nest: unescorted settler's step MUST NOT enter hexDistance <= 2 of (7, 5)
     {
-      const { state, content, settlerId, nestPos } = buildNestDetourState(30, true);
+      const { state, content, settlerId, nestPos } = buildNestDetourState(true);
       const view = observe(state, 0, content);
       expect(view.expansion!.world.nests.length).toBe(1);
       expect(activeNestHazardTiles(view, view.expansion!.world.nests).size).toBeGreaterThan(0);
@@ -747,8 +723,8 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
 
     // Fog honesty: when the nest at (7, 5) is NOT visible, view.expansion.world.nests is empty and AI command equals no-nest control
     {
-      const withHiddenNest = buildNestDetourState(30, false);
-      const withoutNest = buildNestDetourState(30, false);
+      const withHiddenNest = buildNestDetourState(false);
+      const withoutNest = buildNestDetourState(false);
       withoutNest.state.expansion!.world.nests = {};
       const vHidden = observe(withHiddenNest.state, 0, withHiddenNest.content);
       const vNone = observe(withoutNest.state, 0, withoutNest.content);
@@ -795,7 +771,7 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
     // Escorted crossing: settler starting on same tile as a fresh ready combat escort CAN step into radius 2 of a visible nest
     // and the escort immediately follows onto the same tile
     {
-      const { state, content, settlerId, nestPos } = buildNestDetourState(30, true);
+      const { state, content, settlerId, nestPos } = buildNestDetourState(true);
       const escortId = state.nextEntityId++;
       state.units[escortId] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, escortId, 0, { q: 4, r: 5 }, content, 0, 1);
       refreshKnowledge(state, content);
@@ -816,16 +792,6 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
       expect(r2.ok).toBe(true);
     }
 
-    // v29 isolation: unescorted settler walks straight into dist <= 2 of the visible nest (unchanged pre-v30 behavior)
-    {
-      const { state, content, settlerId, nestPos } = buildNestDetourState(29, true);
-      const cmd = planNext(observe(state, 0, content), { ...RULE_QUERIES, content });
-      expect(cmd.action.type).toBe('Move');
-      if (cmd.action.type === 'Move') {
-        expect(cmd.action.unitId).toBe(settlerId);
-        expect(hexDistance(cmd.action.to, nestPos, state.map)).toBeLessThanOrEqual(W5_AI_V30.settlerNestAvoidRadius);
-      }
-    }
   });
 
   test('A5 never mistakes a docked naval unit or rival unit for a land settler escort', () => {
@@ -855,8 +821,8 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
     // Intermediate tile M = (5, 7): hexDistance((5,7), (7,5)) = 2 (INSIDE dist 2!).
     // Because r=7 has a smaller tile index than r=8, reachablePaths Dijkstra pops M=(5,7) before (4,8),
     // producing paths[D] = [(4,7), (5,7), (5,8)] even on flat grassland!
-    const buildTransitState = (gv: GameplayVersion, blockSafeDetour: boolean) => {
-      const { state, content } = cleanState({ gameplayVersion: gv, personality: 'expansion', round: 15, capitalPos: { q: 1, r: 1 } });
+    const buildTransitState = (blockSafeDetour: boolean) => {
+      const { state, content } = cleanState({ gameplayVersion: 30, personality: 'expansion', round: 15, capitalPos: { q: 1, r: 1 } });
       // Add cities so (5, 8) is the UNIQUE valid city site near S=(4,7) (dist >= 4 from all cities,
       // while (4,7), (5,7), and (4,8) are all within dist 3 of either (5,4) or (1,8)).
       for (const pos of [{ q: 1, r: 6 }, { q: 1, r: 8 }, { q: 5, r: 4 }]) {
@@ -918,7 +884,7 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
     // 1. Open grassland with safe alternative (4,8): verify REAL query.paths[D] transits M=(5,7) at dist 2,
     //    yet v30 refuses the transiting 2-step move and instead walks [(4,7)->(4,8)] then [(4,8)->(5,8)] safely!
     {
-      const { state, content, settlerId, nestPos } = buildTransitState(30, false);
+      const { state, content, settlerId, nestPos } = buildTransitState(false);
       const view1 = observe(state, 0, content);
       const dest = { q: 5, r: 8 };
       const destIdx = hexToIndex(dest, state.map)!;
@@ -959,24 +925,12 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
     }
 
     // 2. Hard bottleneck ((4,8) is ocean): ONLY path to (5,8) transits M=(5,7) at dist 2.
-    //    v30 MUST refuse to transit (5,7); v29 control DOES execute the transiting Move whose Moved.path crosses (5,7)!
+    //    v30 MUST refuse to transit (5,7);  whose Moved.path crosses (5,7)!
     {
-      const v30Case = buildTransitState(30, true);
+      const v30Case = buildTransitState(true);
       const cmd30 = planNext(observe(v30Case.state, 0, v30Case.content), { ...RULE_QUERIES, content: v30Case.content });
       expect(cmd30.action).toEqual({ type: 'EndTurn' });
 
-      const v29Case = buildTransitState(29, true);
-      const cmd29 = planNext(observe(v29Case.state, 0, v29Case.content), { ...RULE_QUERIES, content: v29Case.content });
-      expect(cmd29.action).toEqual({ type: 'Move', unitId: v29Case.settlerId, to: { q: 5, r: 8 } });
-      const res29 = step(v29Case.state, cmd29, v29Case.content);
-      expect(res29.ok).toBe(true);
-      if (res29.ok) {
-        const moved29 = res29.events.find(e => e.payload.type === 'Moved')?.payload;
-        expect(moved29?.type).toBe('Moved');
-        if (moved29?.type === 'Moved') {
-          expect(moved29.path).toEqual([{ q: 4, r: 7 }, { q: 5, r: 7 }, { q: 5, r: 8 }]);
-        }
-      }
     }
   });
 
@@ -1563,7 +1517,7 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
     }
   });
 
-  test('A1xA5 stacked ready settler never freezes busy or immobile-settler combat units (no-path/with-path, busy/non-busy, all personalities, normal follow & v29 preserved)', () => {
+  test('A1xA5 stacked ready settler never freezes busy or immobile-settler combat units (no-path/with-path, busy/non-busy, all personalities, normal follow)', () => {
     // 1. No-path ready settler + capital wild clearing (QA A1xA5-05 / Review MUST-3 PROBE 3A):
     //    Only 3 land tiles: capital (5,5), wild (6,5), stacked charmander+settler (7,5); settler has 0 reachable moves.
     //    Across ALL 3 personalities, v30 MUST attack the capital wild instead of returning EndTurn!
@@ -1700,28 +1654,5 @@ describe('W5 AI Batch 1 — A5: settler same-tile departure & active nest radius
       expect(eEnd.position).toEqual(sEnd.position);
     }
 
-    // 6. v29 isolation: v29 keeps exact pre-v30 escort-plan joined wait behavior untouched!
-    {
-      const { state, content } = cleanState({ gameplayVersion: 29, personality: 'expansion', round: 15, capitalPos: { q: 5, r: 5 } });
-      const keep = new Set([
-        hexToIndex({ q: 5, r: 5 }, state.map)!,
-        hexToIndex({ q: 6, r: 5 }, state.map)!,
-        hexToIndex({ q: 7, r: 5 }, state.map)!,
-      ]);
-      for (let idx = 0; idx < state.map.tiles.length; idx++) {
-        if (!keep.has(idx)) state.map.tiles[idx] = 'ocean';
-      }
-      exploreAll(state);
-      const wildId = state.nextEntityId++;
-      const combatId = state.nextEntityId++;
-      const settlerId = state.nextEntityId++;
-      state.units[wildId] = createMapUnit({ kind: 'pokemon', speciesId: 'rattata' }, wildId, null, { q: 6, r: 5 }, content, 0, 1);
-      state.units[combatId] = createMapUnit({ kind: 'pokemon', speciesId: 'charmander' }, combatId, 0, { q: 7, r: 5 }, content, 0, 1);
-      state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, 0, { q: 7, r: 5 }, content, 0, 1);
-      refreshKnowledge(state, content);
-
-      // In v29 (strictly untouched), joined wait still skips combatId -> returns EndTurn!
-      expect(planNext(observe(state, 0, content), { ...RULE_QUERIES, content }).action).toEqual({ type: 'EndTurn' });
-    }
   });
 });

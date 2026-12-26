@@ -1,7 +1,6 @@
 // Gameplay v26 C2 (docs/design/depth-v26.md §7.2, option 7A): one Pokémon and one logistics unit (settler, builder, trader) of the
 // same owner may share a tile. Units pass through any own unit and stop only where their own layer is free; a logistics unit sharing a
-// tile with an own Pokémon cannot be targeted (attacks and wild strikes hit the Pokémon). Every helper returns the pre-v26 rule
-// (every unit blocks, nobody is protected) unless the content has `stacking`, so older games are unchanged.
+// tile with an own Pokémon cannot be targeted (attacks and wild strikes hit the Pokémon).
 import type { Content } from '../content/units.ts';
 import { hexToIndex } from './hex.ts';
 import type { GridSize, Hex } from './hex.ts';
@@ -12,7 +11,7 @@ type Occupant = { kind: string; ownerId: number | null };
 type Placed = Occupant & { id: number; position: Hex };
 /** 'pokemon' or 'civilian' (logistics units): the two layers of a tile. */
 export const stackLayer = (unit: { kind: string }) => unit.kind === 'pokemon' ? 'pokemon' : 'civilian';
-/** Whether `mover` may enter (pass through) a tile `occupant` stands on: any own unit under the v26 rule, never before. */
+/** Whether `mover` may enter (pass through) a tile `occupant` stands on: any own unit. */
 export function tileShareAllowed(mover: Occupant, occupant: Occupant, _content?: Content): boolean {
   void _content;
   return mover.ownerId !== null && mover.ownerId === occupant.ownerId;
@@ -24,7 +23,7 @@ export function stackStopAllowed(mover: Occupant & { id: number }, occupants: re
   if (!others.length) return true;
   return others.length === 1 && others[0].ownerId === mover.ownerId && stackLayer(others[0]) !== stackLayer(mover);
 }
-/** Path search: drops the destinations where the mover may pass but not stop (only under the v26 rule). */
+/** Path search: drops the destinations where the mover may pass but not stop. */
 export function dropUnstoppable<T>(paths: Record<number, T>, mover: Occupant & { id: number }, units: readonly Placed[], map: GridSize, content?: Content): Record<number, T> {
   const byTile = new Map<number, Placed[]>();
   for (const unit of units) { const index = hexToIndex(unit.position, map); if (index !== null) byTile.set(index, [...byTile.get(index) ?? [], unit]); }

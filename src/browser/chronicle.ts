@@ -7,7 +7,6 @@ import { LEADERS } from '../content/leaders.ts';
 import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
 import { contentFor, contentForView, unitDefinition } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
-import { DISASTER_NAMES } from '../core/disasters.ts';
 import { createGame } from '../core/game.ts';
 import { hexToIndex } from '../core/hex.ts';
 import { isMapUnit } from '../core/model.ts';
@@ -20,7 +19,6 @@ import { chronicleArtUrl } from './chronicle-art.ts';
 import type { ChronicleKind } from './chronicle-art.ts';
 import { CIV_SEAT_COLORS, civName } from './civ-names.ts';
 import { cityName, escapeHtml } from './city-names.ts';
-import { visibleForeignCivIds } from './diplomacy-scene.ts';
 
 export type ChronicleEntry = {
   id: number;
@@ -49,7 +47,6 @@ function isChronicleRelevantEvent(event: GameEvent, humanId: number, hadFirstBat
   const p = event.payload;
   if (p.type === 'CityFounded') return p.playerId === humanId;
   if (p.type === 'LegendWonderCompleted') return p.playerId === humanId;
-  if (p.type === 'DisasterStruck') return true;
   if (p.type === 'EraAgeBegan') return p.playerId === humanId;
   if (p.type === 'CityDefected') return p.playerId === humanId;
   if (p.type === 'GoldDeficit' || p.type === 'UnitRemoved') return p.playerId === humanId;
@@ -158,9 +155,6 @@ export class ChronicleLog {
         const builtCityId = after.expansion?.legends?.wonders.find(item => item.legendId === p.legendId)?.cityId;
         const where = builtCityId !== undefined ? `在${cityName(after, builtCityId, me)}` : '';
         record('wonder', `奇观落成：${wonder.wonderName}`, `传说「${wonder.name}」的奇观${where}巍然耸立。`);
-      } else if (p.type === 'DisasterStruck') {
-        record('disaster', `天灾降临：${DISASTER_NAMES[p.kind]}`,
-          `${DISASTER_NAMES[p.kind]}席卷大地，改良受损 ${p.damagedImprovements} 处，单位受伤 ${p.hurtUnitIds.length} 只。`, p.kind);
       } else if (p.type === 'EraAgeBegan' && p.playerId === me) {
         eraRecordedFromEvent = true;
         ageLabel = p.heroic ? '英雄时代' : ERA_AGES[p.age].name;
@@ -190,7 +184,7 @@ export class ChronicleLog {
             this.lostCityIds.add(cid);
             record('cityLost', `${cityName(before, cid, me)}失守`, `城防告破，${cityName(before, cid, me)}落入他人之手。`);
           } else if (!beforeOwnCities.has(cid) && afterOwnCities.has(cid)) {
-            const wasLost = this.lostCityIds.has(cid) || before.expansion?.grievances?.lostCities[cid] !== undefined;
+            const wasLost = this.lostCityIds.has(cid);
             if (wasLost) {
               this.lostCityIds.delete(cid);
               record('cityRecaptured', `光复「${cityName(after, cid, me)}」`, `大军重夺故土，${cityName(after, cid, me)}重归麾下。`);
@@ -310,7 +304,7 @@ export class ChronicleLog {
   rebuildFromLog(log: CommandLog, through = log.commands.length, content: Content = contentFor(log.setup)): { metCivs: Set<number> } {
     const limit = Math.max(0, Math.min(through, log.commands.length));
     const observer = this.createReplayObserver();
-    let state = createGame(log.setup, content, { replay: true });
+    let state = createGame(log.setup, content);
     observer.onStart?.(state, content);
     for (let i = 0; i < limit; i += 1) {
       const command = log.commands[i]!;
@@ -392,4 +386,15 @@ export class ChronicleLog {
     root.querySelector('#era-review-close')?.addEventListener('click', close);
     root.querySelector('[data-era-review-close]')?.addEventListener('click', close);
   }
+}
+
+function visibleForeignCivIds(view: PlayerView): number[] {
+  const seen = new Set<number>();
+  for (const unit of view.units) if (unit.ownerId !== null && unit.ownerId !== view.playerId) seen.add(unit.ownerId);
+  for (const city of view.cities) if (city.ownerId !== null && city.ownerId !== view.playerId) seen.add(city.ownerId);
+  for (const city of Object.values(view.knowledge.lastKnownCities)) if (city.ownerId !== null && city.ownerId !== view.playerId) seen.add(city.ownerId);
+  return [...seen].filter(id => {
+    const civ = view.civilizations.find(item => item.id === id);
+    return civ !== undefined && !civ.eliminated;
+  }).sort((a, b) => a - b);
 }

@@ -1,7 +1,6 @@
 // Gameplay v24 C (docs/design/world-v24.md §4.3): AI response to its own rival — warned and attacked cities count as threatened,
 // its Pokémon are worth attacking (a reward waits), other civilizations' rivals are ignored, training leans to the rival's counter.
 // View-only: the warning and the sightings come from PlayerView.
-import { isV30 } from '../content/eras.ts';
 import { RIVAL_COUNTERS, RIVAL_RULES_V24 } from '../content/rivals.ts';
 import type { Content } from '../content/units.ts';
 import type { SpeciesId } from '../content/species.ts';
@@ -39,7 +38,7 @@ export function rivalAttackBonus(view: PlayerView, target: MapUnit): number | nu
 export function rivalTrainingBonus(view: PlayerView, speciesId: SpeciesId, content: Content): number {
   if (!rivalActive(view)) return 0;
   const primary = RIVAL_COUNTERS[view.economy.player.starterId].primary[0], species = content.species[speciesId];
-  return species && bestAttackType(speciesAttackTypes(species, isV30(view)), [content.species[primary].typeId]).effectiveness > 100 ? 20 : 0;
+  return species && bestAttackType(speciesAttackTypes(species), [content.species[primary].typeId]).effectiveness > 100 ? 20 : 0;
 }
 /**
  * v24 AI (rival chasing): the own Pokémon sent after the own rival's visible Pokémon that threaten own cities (within threatRadius + 6 of
@@ -61,10 +60,9 @@ export function rivalResponseTeam(view: PlayerView, content: Content, busy: (uni
   const biome = (unit: MapUnit) => map.tiles[hexToIndex(unit.position, map)!] ?? 'grassland';
   for (const rival of rivals) {
     const ground = biome(rival.unit);
-    const v30 = isV30(view);
     const options = own.filter(unit => !team.has(unit.id) && !busy(unit) && !isEmbarked(unit, map, content)).flatMap(unit => {
-      const strike = unitStrengthBreakdown(unit, rival.unit, biome(unit), ground, researched, content, [], null, [], { attacker: 0, defender: rival.spirit }, v30);
-      const back = unitStrengthBreakdown(rival.unit, unit, ground, biome(unit), researched, content, [], null, [], { attacker: rival.spirit, defender: 0 }, v30);
+      const strike = unitStrengthBreakdown(unit, rival.unit, biome(unit), ground, researched, content, [], null, [], { attacker: 0, defender: rival.spirit });
+      const back = unitStrengthBreakdown(rival.unit, unit, ground, biome(unit), researched, content, [], null, [], { attacker: rival.spirit, defender: 0 });
       const dealt = strengthDamage(strike, 92, false, rival.unit.hp), taken = strengthDamage(back, 92, false, unit.hp);
       const distance = travelDistance(view, unit, unit.position, rival.unit.position);
       return dealt * 5 >= taken * 4 && unit.hp * 2 > taken * 3 && distance <= RESPONSE_REACH ? [{ unit, dealt, edge: dealt - taken, distance }] : [];

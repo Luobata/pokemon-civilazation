@@ -1,6 +1,5 @@
 // Gameplay v14 AI helpers for the roster pack: evolution branches and type-counter training (PlayerView only).
-import { classStrikeMultiplier, hasAffinity, usesUnitClasses } from '../core/unit-classes.ts';
-import { isV30 } from '../content/eras.ts';
+import { classStrikeMultiplier, hasAffinity } from '../core/unit-classes.ts';
 import { stoneEvolutionsFor } from '../content/roster.ts';
 import type { EvolutionOption, TypeId } from '../content/species.ts';
 import type { Content, SpeciesId } from '../content/units.ts';
@@ -31,27 +30,25 @@ export function typeCounterBonus(view: PlayerView, speciesId: SpeciesId, content
   const enemies = new Set(view.diplomacy.filter(pair => pair.status === 'war' && (pair.a === view.playerId || pair.b === view.playerId))
     .map(pair => pair.a === view.playerId ? pair.b : pair.a));
   const mine = content.species[speciesId];
-  const v30 = isV30(view);
   let score = 0;
   for (const unit of view.units) {
     if (unit.kind !== 'pokemon' || unit.ownerId === null || !enemies.has(unit.ownerId)) continue;
-    if (bestAttackType(speciesAttackTypes(mine, v30), typesOf(content, unit.speciesId)).effectiveness >= 200) score += 5;
-    if (bestAttackType(speciesAttackTypes(content.species[unit.speciesId], v30), typesOf(content, speciesId)).effectiveness >= 200) score -= 5;
+    if (bestAttackType(speciesAttackTypes(mine), typesOf(content, unit.speciesId)).effectiveness >= 200) score += 5;
+    if (bestAttackType(speciesAttackTypes(content.species[unit.speciesId]), typesOf(content, speciesId)).effectiveness >= 200) score -= 5;
   }
   return Math.max(-30, Math.min(30, score));
 }
 
 /** v19: class counters against visible enemies at war (±4 each, capped at ±24) and +8 for type affinity. */
 export function classTrainingBonus(view: PlayerView, speciesId: SpeciesId, content: Content): number {
-  if (!usesUnitClasses(view)) return 0;
   const enemies = new Set(view.diplomacy.filter(pair => pair.status === 'war' && (pair.a === view.playerId || pair.b === view.playerId))
     .map(pair => pair.a === view.playerId ? pair.b : pair.a));
   const mine = { kind: 'pokemon' as const, speciesId };
   let score = 0;
   for (const unit of view.units) {
     if (unit.kind !== 'pokemon' || unit.ownerId === null || !enemies.has(unit.ownerId)) continue;
-    if (classStrikeMultiplier(view, mine, unit, content) / (hasAffinity(mine, content) ? 1.15 : 1) > 1000) score += 4;
-    if (classStrikeMultiplier(view, unit, mine, content) / (hasAffinity(unit, content) ? 1.15 : 1) > 1000) score -= 4;
+    if (classStrikeMultiplier(mine, unit, content) / (hasAffinity(mine, content) ? 1.15 : 1) > 1000) score += 4;
+    if (classStrikeMultiplier(unit, mine, content) / (hasAffinity(unit, content) ? 1.15 : 1) > 1000) score -= 4;
   }
   return Math.max(-24, Math.min(24, score)) + (hasAffinity(mine, content) ? 8 : 0);
 }
@@ -67,5 +64,5 @@ export function nemesisTrainingBonus(view: PlayerView, speciesId: SpeciesId, con
     type = nemesis ? leagueRoster(view.seed, content).find(trainer => trainer.entrantId === nemesis.entrantId)?.primaryType ?? null : null;
     nemesisTypes.set(history, type);
   }
-  return type && bestAttackType(speciesAttackTypes(content.species[speciesId], isV30(view)), [type]).effectiveness > 100 ? 10 : 0;
+  return type && bestAttackType(speciesAttackTypes(content.species[speciesId]), [type]).effectiveness > 100 ? 10 : 0;
 }

@@ -155,7 +155,7 @@ function buildRealV30EeveeSaves(): FixturePair {
 }
 
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=30');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'w4-eevee.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
   await page.locator('#animate').uncheck();
@@ -281,7 +281,7 @@ test('W5: simple-v1 hides unreachable Leafeon stone-alt, 844x390 ?dev=1 lens has
 
   // 1. 844x390 landscape ?dev=1 (non-touch desktop/dev viewport): #map-info & .hud-stats must NOT overlap .lens-picker / .lens-title
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.goto('/?seed=1&gameplay=30&dev=1');
+  await page.goto('/?seed=1&dev=1');
   await expect(page.locator('#map-info')).toBeVisible();
   await expect(page.locator('.lens-picker')).toBeVisible();
   const overlap = await page.evaluate(() => {

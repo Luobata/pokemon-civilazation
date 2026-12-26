@@ -10,7 +10,6 @@ import { RARE_BERRY_IDS } from '../content/rare-berries.ts';
 import { LEGEND_IDS, TENET_IDS } from '../content/faith-legends.ts';
 import { PROMOTION_TRAIT_IDS } from '../content/promotions.ts';
 import { DEDICATION_IDS } from '../content/dedications.ts';
-import { GREAT_PERSON_CATEGORIES } from '../content/great-people.ts';
 
 type Fields = Record<string, 'id' | 'ids' | 'string' | 'boolean' | 'policyIds' | 'tenets' | 'dedicationIds' | readonly string[]>;
 export function expansionActionFields(content: Content = GAME_CONTENT): Record<ExpansionAction['type'], Fields> {
@@ -53,14 +52,6 @@ export function expansionActionFields(content: Content = GAME_CONTENT): Record<E
   ChallengeRival: { unitIds: 'ids', stake: ['spar', 'serious'] },
   // v27 ⑤ (pace-v27 §6.1): the den Dynamax.
   RaidDynamax: { unitId: 'id' },
-  // v28 (docs/design/civ-mechanics-v28.md): each module refuses its commands before v28.
-  SetStance: { unitId: 'id', stance: ['fortify', 'alert', 'sleep', 'none'] },
-  AppointGovernor: { governorId: ['earth', 'mind', 'tide', 'spark', 'sylvan'], cityId: 'id' }, PromoteGovernor: { governorId: ['earth', 'mind', 'tide', 'spark', 'sylvan'] },
-  Denounce: { targetPlayerId: 'id' },
-  RenameCity: { cityId: 'id', name: 'string' },
-  RecruitGreatPerson: { category: GREAT_PERSON_CATEGORIES },
-  PassGreatPerson: { category: GREAT_PERSON_CATEGORIES },
-  ActivateGreatPerson: { personId: 'string', cityId: 'id' },
   };
 }
 export const EXPANSION_ACTION_FIELDS: Record<ExpansionAction['type'], Fields> = expansionActionFields();
@@ -76,7 +67,7 @@ export function parseExpansionAction(input: unknown, content: Content = GAME_CON
   const output: Record<string, unknown> = { type: input.type };
   for (const [key, rule] of Object.entries(fields)) {
     const item = value[key];
-    if ((input.type === 'ActivatePhantom' && key !== 'phantomId' || input.type === 'ActivateGreatPerson' && key === 'cityId') && item === undefined) continue;
+    if ((input.type === 'ActivatePhantom' && key !== 'phantomId') && item === undefined) continue;
     const id = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
     const valid = rule === 'id' ? id(item) : rule === 'ids' ? Array.isArray(item) && item.length <= 6 && item.every(id) && new Set(item).size === item.length
       : rule === 'string' ? typeof item === 'string' && item.length > 0 && item.length <= 100

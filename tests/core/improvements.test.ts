@@ -11,17 +11,16 @@ import { hexDistance, indexToHex } from '../../src/core/hex.ts';
 import { crewPoints, improvementOptions } from '../../src/core/improvements.ts';
 import { parseAuditAction } from '../../src/audit/commands.ts';
 import type { GameSetup, GameState } from '../../src/core/model.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 
-function setup(gameplayVersion?: GameplayVersion): GameSetup {
+function setup(): GameSetup {
   return { seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1',
-    ...(gameplayVersion ? { gameplayVersion } : {}), players: [
+    gameplayVersion: 30, players: [
       { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' },
       { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'lance' },
     ] };
 }
 function siteFixture() {
-  const state = createGame(setup(27));
+  const state = createGame(setup());
   const city = state.cities[state.players[0].headquartersCityId];
   const tileIndex = state.map.tiles.findIndex((_, i) => hexDistance(indexToHex(i, state.map), city.position, state.map) === 1
     && !state.expansion!.world.resources[i] && !state.expansion!.rareBerries!.deposits[i]);
@@ -38,7 +37,7 @@ const improve = (state: GameState, tileIndex: number, unitId = 9000) =>
   step(state, { actorId: 0, expectedSeq: state.commandSeq, action: { type: 'ImproveTile', unitId, tileIndex, kind: 'berryFarm' } });
 
 test('improvements initialize on games and require a builder unit', () => {
-  const fresh = createGame(setup(27));
+  const fresh = createGame(setup());
   expect(fresh.expansion?.improvements).toEqual({ tiles: {}, projects: {} });
   expect(observe(fresh, 0).expansion?.improvements).toEqual({ tiles: [], projects: [] });
   const hq = fresh.cities[fresh.players[0].headquartersCityId];
@@ -110,15 +109,15 @@ test('projects stay private; rivals see completed improvements only when observe
   expect(observe(worked.state, 1).expansion!.improvements!.tiles.some(item => item.tileIndex === tileIndex)).toBe(false);
 });
 
-test('v27 improvement games keep exact save/load and replay', () => {
-  const session = new GameSession({ ...setup(27), multiplayer: undefined, players: [
+test('v30 improvement games keep exact save/load and replay', () => {
+  const session = new GameSession({ ...setup(), multiplayer: undefined, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'joy' }] });
   for (let turn = 0; turn < 30; turn++) {
     const current = session.getState();
     if (current.outcome) break;
     expect(session.submit({ actorId: current.activePlayerId, expectedSeq: current.commandSeq, action: { type: 'EndTurn' } }).ok).toBe(true);
   }
-  const saved = session.save(), loaded = new GameSession(setup(27));
+  const saved = session.save(), loaded = new GameSession(setup());
   loaded.load(saved);
   expect(loaded.save()).toBe(saved);
   expect(canonicalSerialize(replay(session.exportLog()))).toBe(canonicalSerialize(session.getState()));

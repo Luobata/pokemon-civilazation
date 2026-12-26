@@ -1,5 +1,4 @@
 import { CHARTER_IDS, CHARTERS, GOVERNMENT_IDS, GOVERNMENTS, LEADER_GOVERNMENT_AFFINITY, LEADER_POLICY_AFFINITY, POLICIES, POLICY_IDS } from '../content/policies.ts';
-import { isV30 } from '../content/eras.ts';
 import type { CharterId, GovernmentId, PolicyId, SlotKind } from '../content/policies.ts';
 import { charterAvailable, fitsSlots } from '../core/policies.ts';
 import type { Command, PlayerView } from '../core/model.ts';
@@ -98,7 +97,7 @@ export function renderPolicyPanel(view: PlayerView, issue: (action: Command['act
     const definition = GOVERNMENTS[id], available = ledger.availableGovernments?.includes(id) ?? false, active = government === id;
     const price = ledger.governmentSwapCost ?? 0;
     const slots = (Object.entries(definition.grantsSlots) as [SlotKind, number][]).map(([kind, count]) => slotPip(kind, count, SLOT_LABEL[kind])).join('');
-    const cantAfford = isV30(view) ? price > 0 && view.economy.player.gold < price : view.economy.player.gold < price;
+    const cantAfford = price > 0 && view.economy.player.gold < price;
     const action = active ? '<span class="government-current">当前体制</span>'
       : available ? `<button type="button" data-government="${id}" ${disabled || cantAfford ? 'disabled' : ''}>${price ? `更换 · ${price} 金` : government ? '免费更换' : '采用'}</button>`
       : `<span class="government-locked">需要「${CHARTERS[definition.requires].name}」</span>`;
@@ -126,7 +125,7 @@ export function renderPolicyPanel(view: PlayerView, issue: (action: Command['act
       ${board}
       ${cardGroups}
       <div class="policy-actions"><span>${ledger.swapCost ? `更换需 ${ledger.swapCost} 金币（确立新规章或进入新世代后免费一次）` : '本次更换免费'}</span>
-      <button type="button" id="apply-policies" class="primary" ${disabled || !changed || !valid || (isV30(view) ? ledger.swapCost > 0 && view.economy.player.gold < ledger.swapCost : view.economy.player.gold < ledger.swapCost) ? 'disabled' : ''}>应用方针</button></div>
+      <button type="button" id="apply-policies" class="primary" ${disabled || !changed || !valid || (ledger.swapCost > 0 && view.economy.player.gold < ledger.swapCost) ? 'disabled' : ''}>应用方针</button></div>
     </details>
   </div>`;
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-charter]')) button.addEventListener('click', () => issue({ type: 'SetCharter', charterId: button.dataset.charter as never }));

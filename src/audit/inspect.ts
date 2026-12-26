@@ -4,7 +4,7 @@ import { trainersTuning } from '../content/pace-v27.ts';
 import { tasksDone } from '../core/research-tasks.ts';
 import { cityDistrictEffects, districtProjects } from '../core/districts.ts';
 import { slotCounts } from '../core/policies.ts';
-import { FLANK_MAX, FLANK_PER_UNIT, usesTactics } from '../core/tactics.ts';
+import { FLANK_MAX, FLANK_PER_UNIT } from '../core/tactics.ts';
 import { RULE_QUERIES } from '../ai/query.ts';
 import { knownCombatCount, planNext } from '../ai/plan.ts';
 import { unitDefinition, contentFor } from '../content/units.ts';
@@ -467,7 +467,7 @@ function inspectLeaders(state: GameState): AuditSystemInspection {
       ...baseMetrics(AUDIT_SYSTEM_BY_ID.get('leaders')!, state),
       metric('领袖定义', Object.keys(LEADERS).length),
       metric('已选择领袖', selected.filter(id => id !== 'none').length),
-      metric('无领袖/旧档席位', selected.filter(id => id === 'none').length),
+      metric('无领袖席位', selected.filter(id => id === 'none').length),
     ],
     data: { selectedByLeader: tally(selected),
       players: Object.values(state.players).map(player => ({ playerId: player.id, leaderId: player.leaderId ?? null,
@@ -739,7 +739,7 @@ export function inspectSystem(systemId: string, state: GameState): AuditSystemIn
     const content = contentOf(state), civ = state.expansion?.civilization;
     if (!civ) return { metrics: [metric('当前规则', '未启用')], data: {} };
     const roster = leagueRoster(state.setup.seed, content), records = leagueRecords(civ.championship.history);
-    return { metrics: [metric('当前规则', '联盟训练家 v27'), metric('名册', roster.map(trainer => `${trainer.title} ${trainer.name}`).join('、')),
+    return { metrics: [metric('当前规则', '联盟训练家 v30'), metric('名册', roster.map(trainer => `${trainer.title} ${trainer.name}`).join('、')),
       metric('训练家基础战力', trainersTuning(content).npcBasePower), metric('联盟大会已举办', civ.championship.history.length),
       ...Object.keys(state.players).map(Number).map(id => metric(`玩家 ${id} 宿敌`, leagueNemesis(civ.championship.history, id)?.entrantId ?? '无'))],
       data: { roster: roster.map(trainer => ({ id: trainer.id, name: trainer.name, primaryType: trainer.primaryType, secondaryType: trainer.secondaryType,
@@ -763,14 +763,14 @@ export function inspectSystem(systemId: string, state: GameState): AuditSystemIn
   // v27 opening lane (pace-v27 §2, §3).
   if (system.id === 's-opening-safety') {
     const content = contentFor(state.setup);
-    return { metrics: [metric('当前规则', '开局安全 v27'), metric('信仰门槛', `${content.pace27!.opening.faithWinSharePercent}%`), metric('AI 城址探索半径', content.pace27!.opening.aiSiteRadius)],
+    return { metrics: [metric('当前规则', '开局安全 v30'), metric('信仰门槛', `${content.pace27!.opening.faithWinSharePercent}%`), metric('AI 城址探索半径', content.pace27!.opening.aiSiteRadius)],
       data: { opening: content.pace27!.opening } };
   }
   if (system.id === 's-wild-encounters') {
     const ledger = state.expansion?.wildEncounters;
-    if (!ledger) return { metrics: [metric('当前规则', '未启用（需 v27）')], data: {} };
+    if (!ledger) return { metrics: [metric('当前规则', '未启用')], data: {} };
     const exhausted = Object.values(state.units).filter(unit => unit.ownerId === null && unit.exhaustedUntilRound !== undefined && state.round <= unit.exhaustedUntilRound);
-    return { metrics: [metric('当前规则', '草丛遭遇 v27'), metric('力竭中的野生', exhausted.length),
+    return { metrics: [metric('当前规则', '草丛遭遇 v30'), metric('力竭中的野生', exhausted.length),
       ...Object.entries(ledger.encountered).map(([id, list]) => metric(`玩家 ${id} 初次遭遇`, `${list.length} 种${ledger.firstBall[Number(id)] ? ' · 第一颗球已用' : ''}`))],
       data: { wildEncounters: ledger, exhaustedUnitIds: exhausted.map(unit => unit.id) } };
   }
@@ -794,38 +794,35 @@ export function inspectSystem(systemId: string, state: GameState): AuditSystemIn
       data: { raids, victoryWatch: state.expansion?.victoryWatch ?? {} } };
   }
   if (system.id === 's-city-projects') {
-    const on = (state.setup.gameplayVersion ?? 0) >= 27, projects = state.expansion?.cityProjects;
-    if (!on) return { metrics: [metric('当前规则', '未启用（需 v27）')], data: {} };
-    return { metrics: [metric('当前规则', '城市计划 v27'),
+    const projects = state.expansion?.cityProjects;
+    return { metrics: [metric('当前规则', '城市计划 v30'),
       ...Object.entries(projects?.done ?? {}).map(([id, row]) => metric(`玩家 ${id} 完成`, Object.entries(row).map(([kind, count]) => `${kind} ${count}`).join(' · ') || '0')),
       metric('排队中的计划', Object.values(state.cities).filter(city => city.queue.some(order => order.item.kind === 'project')).length)], data: { cityProjects: projects ?? {} } };
   }
   if (system.id === 's-legend-favor') {
-    const on = (state.setup.gameplayVersion ?? 0) >= 27, legends = state.expansion?.legends;
-    if (!on || !legends) return { metrics: [metric('当前规则', '未启用（需 v27 与传说奇观）')], data: {} };
+    const legends = state.expansion?.legends;
+    if (!legends) return { metrics: [metric('当前规则', '未启用传说奇观')], data: {} };
     const owned = (id: number) => Object.values(legends.wonders).filter(record => record && state.cities[record.cityId]?.ownerId === id).length;
-    return { metrics: [metric('当前规则', '传说的青睐 v27'), ...state.turnOrder.map(id => metric(`玩家 ${id} 拥有传说`, `${owned(id)} · 下一座 +${15 * owned(id)}%`)),
+    return { metrics: [metric('当前规则', '传说的青睐 v30'), ...state.turnOrder.map(id => metric(`玩家 ${id} 拥有传说`, `${owned(id)} · 下一座 +${15 * owned(id)}%`)),
       metric('传说踪迹', Object.entries(state.expansion?.cityProjects?.legendTrail ?? {}).map(([city, amount]) => `城市 ${city}：${amount}`).join(' · ') || '无')],
       data: { wonders: legends.wonders, legendTrail: state.expansion?.cityProjects?.legendTrail ?? {} } };
   }
   // v27 events lane (pace-v27 §6, §8).
   if (system.id === 's-max-raids') {
     const raids = state.expansion?.raids, boss = raids?.active;
-    if (!raids || (state.setup.gameplayVersion ?? 0) < 27) return { metrics: [metric('当前规则', '未启用（需 v27）')], data: {} };
-    return { metrics: [metric('当前规则', '极巨团体战 v27'), metric('已出现的极巨巢穴', raids.held),
+    if (!raids) return { metrics: [metric('当前规则', '未启用')], data: {} };
+    return { metrics: [metric('当前规则', '极巨团体战 v30'), metric('已出现的极巨巢穴', raids.held),
       metric('当前首领', boss ? `${boss.speciesId} · HP ${state.units[boss.unitId]?.hp ?? 0}/${boss.maxHp}` : '无'),
       ...(boss?.max ? [metric('护盾', `${boss.max.shields}/${boss.max.shieldMax}`), metric('阶段', boss.max.phase), metric('已极巨化', Object.keys(boss.max.dynamax).length)] : [])],
       data: { raids } };
   }
   if (system.id === 's-contest-circuit') {
     const seasons = state.expansion?.contestSeasons;
-    if (!seasons || (state.setup.gameplayVersion ?? 0) < 27) return { metrics: [metric('当前规则', '未启用（需 v27）')], data: {} };
-    return { metrics: [metric('当前规则', '巡回华丽大赛 v27'), metric('已评审', seasons.held), metric('本届参赛', Object.keys(seasons.entries).length),
+    if (!seasons) return { metrics: [metric('当前规则', '未启用')], data: {} };
+    return { metrics: [metric('当前规则', '巡回华丽大赛 v30'), metric('已评审', seasons.held), metric('本届参赛', Object.keys(seasons.entries).length),
       ...Object.entries(state.expansion?.goldSinks?.prizeTms ?? {}).map(([id, list]) => metric(`玩家 ${id} 奖品学习器`, list.join('、') || '0'))], data: { contestSeasons: seasons, prizeTms: state.expansion?.goldSinks?.prizeTms ?? {} } };
   }
   if (system.id === 's-stacking') {
-    const on = (state.setup.gameplayVersion ?? 0) >= 26;
-    if (!on) return { metrics: [metric('当前规则', '未启用（需 v26）')], data: {} };
     const tiles = new Map<number, number>();
     for (const unit of Object.values(state.units)) if (unit.position) { const index = unit.position.q * 10_000 + unit.position.r; tiles.set(index, (tiles.get(index) ?? 0) + 1); }
     return { metrics: [metric('当前规则', '同格护送 v26'), metric('两个单位同格的格子', [...tiles.values()].filter(count => count > 1).length),
@@ -839,8 +836,7 @@ export function inspectSystem(systemId: string, state: GameState): AuditSystemIn
       data: { byPlayer: rivals.byPlayer, unitTargets: rivals.unitTargets, spirit: rivals.spirit } };
   }
   if (system.id === 's-improvements-v23') {
-    const on = (state.setup.gameplayVersion ?? 0) >= 23, tiles = Object.values(state.expansion?.improvements?.tiles ?? {});
-    if (!on) return { metrics: [metric('当前规则', '未启用（需 v23）')], data: {} };
+    const tiles = Object.values(state.expansion?.improvements?.tiles ?? {});
     return { metrics: [metric('当前规则', '改良升级 v23'), metric('已建改良', tiles.length), metric('已损坏', tiles.filter(tile => tile.damaged).length),
       metric('资源改良', tiles.filter(tile => ['berryGrove', 'stoneQuarry', 'plantation'].includes(tile.kind)).length), metric('带随行特长', tiles.filter(tile => tile.crew).length)],
       data: { improvements: state.expansion?.improvements?.tiles ?? {} } };
@@ -862,14 +858,14 @@ export function inspectSystem(systemId: string, state: GameState): AuditSystemIn
       data: { tree, players: Object.values(state.players).map(player => ({ playerId: player.id, tree: player.research.tree === true, unlockedIds: player.research.unlockedIds, techId: player.research.techId })) } };
   }
   if (system.id === 's-combat-strength') {
-    return { metrics: [metric('当前规则', (state.setup.gameplayVersion ?? 0) >= 20 ? '战斗力 v20' : '乘法公式（v≤19）')], data: {} };
+    return { metrics: [metric('当前规则', '战斗力 v20')], data: {} };
   }
   if (system.id === 's-unit-classes') {
-    return { metrics: [metric('当前规则', (state.setup.gameplayVersion ?? 0) >= 19 ? '兵种 v19' : '未启用（需 v19）')], data: {} };
+    return { metrics: [metric('当前规则', '兵种 v19')], data: {} };
   }
   if (system.id === 's-role-pokemon') {
     const roles = Object.values(state.units).filter(unit => unit.kind === 'logistics');
-    return { metrics: [metric('当前规则', (state.setup.gameplayVersion ?? 0) >= 18 ? '工匠施工 v18' : '宝可梦施工（v≤17）'),
+    return { metrics: [metric('当前规则', '工匠施工 v18'),
       metric('开拓队', roles.filter(unit => unit.kind === 'logistics' && unit.role === 'settler').length),
       metric('工匠', roles.filter(unit => unit.kind === 'logistics' && unit.role === 'builder').length),
       metric('商队', roles.filter(unit => unit.kind === 'logistics' && unit.role === 'trader').length)], data: {} };
@@ -879,8 +875,8 @@ export function inspectSystem(systemId: string, state: GameState): AuditSystemIn
     return { metrics: [metric('当前规则', network ? '城市网络 v17' : '本局未启用（需 v17）'), metric('商路', network?.routes.length ?? 0)], data: { cityNetwork: network ?? null } };
   }
   if (system.id === 's-movement-points') {
-    const enabled = (state.setup.gameplayVersion ?? 0) >= 16, moved = Object.values(state.units).filter(unit => (unit.movesSpent ?? 0) > 0);
-    return { metrics: [metric('当前规则', enabled ? '移动力 v16' : '每轮一次行动（v≤15）'), metric('本轮已移动的单位', moved.length)],
+    const moved = Object.values(state.units).filter(unit => (unit.movesSpent ?? 0) > 0);
+    return { metrics: [metric('当前规则', '移动力'), metric('本轮已移动的单位', moved.length)],
       data: { movesSpent: Object.fromEntries(moved.map(unit => [unit.id, unit.movesSpent])) } };
   }
   if (system.id === 's-legend-wonders') {
@@ -932,9 +928,9 @@ export function inspectSystem(systemId: string, state: GameState): AuditSystemIn
     const placed = Object.values(improvements?.tiles ?? {});
     return { metrics: [metric('当前规则', improvements ? '世代玩法 v2' : '本局未启用（需世代玩法 v2）'), metric('已建改良', improvements ? Object.keys(improvements.tiles).length : 0),
       metric('施工中', improvements ? Object.keys(improvements.projects).length : 0),
-      ...((state.setup.gameplayVersion ?? 0) >= 23 ? [metric('已损坏', placed.filter(tile => tile.damaged).length), metric('资源改良', placed.filter(tile => ['berryGrove', 'stoneQuarry', 'plantation'].includes(tile.kind)).length),
-        metric('带随行特长', placed.filter(tile => tile.crew).length)] : [])],
-      data: { improvements: improvements ?? null, setup: { gameplayVersion: state.setup.gameplayVersion ?? null } } };
+      ...([metric('已损坏', placed.filter(tile => tile.damaged).length), metric('资源改良', placed.filter(tile => ['berryGrove', 'stoneQuarry', 'plantation'].includes(tile.kind)).length),
+        metric('带随行特长', placed.filter(tile => tile.crew).length)])],
+      data: { improvements: improvements ?? null, setup: { gameplayVersion: state.setup.gameplayVersion } } };
   }
   if (system.id === 's32-discoveries') {
     const discoveries = state.expansion?.discoveries;
@@ -942,7 +938,7 @@ export function inspectSystem(systemId: string, state: GameState): AuditSystemIn
       metric('当前文明已发现', discoveries ? (discoveries[state.activePlayerId] ?? []).length : 0)],
       data: { discoveries: discoveries ?? null } };
   }
-  if (system.id === 's33-field-tactics') return { metrics: [metric('当前规则', usesTactics(state.setup) ? '世代玩法 v2' : '本局未启用（需世代玩法 v2）'),
+  if (system.id === 's33-field-tactics') return { metrics: [metric('当前规则', '世代玩法 v2'),
     metric('夹击上限', `+${FLANK_MAX / 10}%`)], data: { flankPerUnit: FLANK_PER_UNIT, flankMax: FLANK_MAX, zocRoles: ['melee', 'fast'], ignoresZoc: ['scout', 'air', 'ghost'] } };
   if (system.id === 's34-policies') {
     const ledger = state.expansion?.policies?.[state.activePlayerId];

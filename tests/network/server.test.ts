@@ -78,20 +78,30 @@ describe('authoritative local multiplayer rooms', () => {
     expect((await post(server, `/api/rooms/${created.roomId}/owner/load`, { slot: 'slot-1' }, created.ownerToken)).status).toBe(200);
   });
 
-  test('explicit v27 rooms preserve their district envelope through save/export/load and reject legacy versions', async () => {
+  test('explicit v30 rooms preserve their district envelope through save/export/load and reject legacy versions', async () => {
     const server = createNetworkServer({ persistenceDirectory: directory });
     expect((await post(server, '/api/rooms', { seed: 31, seats: 2, gameplayVersion: 10 })).status).toBe(400);
-    const created = await payload(await post(server, '/api/rooms', { seed: 31, seats: 2, gameplayVersion: 27 })) as unknown as RoomCreateResponse;
+    const created = await payload(await post(server, '/api/rooms', { seed: 31, seats: 2, gameplayVersion: 30 })) as unknown as RoomCreateResponse;
     const joined = await payload(await post(server, `/api/rooms/${created.roomId}/join`, {
       seatId: 0, joinToken: created.seats[0].joinToken,
     })) as unknown as JoinResponse;
-    expect(joined.view.gameplayVersion).toBe(27);
+    expect(joined.view.gameplayVersion).toBe(30);
     expect(joined.view.expansion?.districts).toEqual({ tiles: [], projects: [], constructionSites: [] });
     expect((await post(server, `/api/rooms/${created.roomId}/owner/save`, { slot: 'slot-1' }, created.ownerToken)).status).toBe(200);
     expect((await post(server, `/api/rooms/${created.roomId}/commands`, { expectedSeq: 0, action: { type: 'EndTurn' } }, joined.seatToken)).status).toBe(200);
     expect((await post(server, `/api/rooms/${created.roomId}/owner/load`, { slot: 'slot-1' }, created.ownerToken)).status).toBe(200);
     const exported = await payload(await post(server, `/api/rooms/${created.roomId}/owner/export`, {}, created.ownerToken)) as unknown as SaveFile;
     expect(exported).toMatchObject({ schemaVersion: 22, rulesVersion: 'pace-v27', state: { commandSeq: 0 }, log: { schemaVersion: 22, rulesVersion: 'pace-v27' } });
+    const slot = path.join(directory, `${created.roomId}-slot-1.json`);
+    for (const part of ['state', 'log'] as const) {
+      const obsolete = JSON.parse(JSON.stringify(exported));
+      obsolete[part].setup.gameplayVersion = 29;
+      await writeFile(slot, JSON.stringify(obsolete));
+      const result = await post(server, `/api/rooms/${created.roomId}/owner/load`, { slot: 'slot-1' }, created.ownerToken);
+      expect(result.status).toBe(400);
+      expect(await payload(result)).toMatchObject({ code: 'save-invalid', reason: expect.stringContaining('仅支持 v30 存档') });
+      expect(await payload(await post(server, `/api/rooms/${created.roomId}/owner/export`, {}, created.ownerToken))).toEqual(exported);
+    }
   });
 
   test('two clients authenticate, reject wrong seat and stale sequence, and receive only PlayerView', async () => {

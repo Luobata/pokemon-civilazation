@@ -11,7 +11,7 @@ import { leaderBalanceCases, parseLeaderBalanceArgs } from '../../tools/leader-b
 const scratch = mkdtempSync(join(tmpdir(), 'balance-batch-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const ids = ['s1-aggressive-r0', 's1-aggressive-r8'];
-const args = ['--preset', 'sweep', '--gameplay', '29', '--size', '16x12', '--players', '2', '--seeds', '1', '--rounds', '100',
+const args = ['--preset', 'sweep', '--gameplay', '30', '--size', '16x12', '--players', '2', '--seeds', '1', '--rounds', '100',
   '--workers', '1', '--cases', ids.join(','), '--batch', '1'];
 const read = (dir: string, file: string) => readFileSync(join(dir, file), 'utf8');
 
@@ -23,7 +23,8 @@ test('explicit bounds, selections and small-map schedule', () => {
   for (const selection of [[], [ids[0], ids[0]], ['s1-mix0-r0'], ['s2-aggressive-r0']]) {
     expect(() => describeRun(scratch, { ...flags, patch: null }, selection)).toThrow();
   }
-  for (const version of [29, 30] as const) {
+  {
+    const version = 30;
     const leader = parseLeaderBalanceArgs(['--seeds', '2', '--seed-start', '31', '--expansion', 'true', '--eras', 'simple',
       '--gameplay', String(version), '--round-limit', '100']);
     const cases = balanceCases({ ...flags.config, width: 24, height: 16, players: 4, seeds: [31, 32], gameplay: version });

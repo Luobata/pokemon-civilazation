@@ -1,12 +1,12 @@
-/** Fixed v27 contract smoke: four rotations × three personalities per seed, no balance tuning. */
+/** Fixed v30 contract smoke: four rotations × three personalities per seed, no balance tuning. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { leaderBalanceCases, simulateLeaderCase } from './leader-balance.ts';
 
 const version = Number(process.argv[2]), destination = process.argv[3];
-if (![27, 28].includes(version) || !destination) throw new Error('Usage: node tools/district-smoke.ts <27|28> <output-directory>');
+if (version !== 30 || !destination) throw new Error('Usage: node tools/district-smoke.ts <30> <output-directory>');
 const config = { seeds: 4, seedStart: 31, expansionVersion: 1 as const, eraProgression: 'simple-v1' as const,
-  gameplayVersion: version as 27 | 28, roundLimit: 100 as const, width: 24, height: 16 };
+  gameplayVersion: version as 30, roundLimit: 100 as const, width: 24, height: 16 };
 mkdirSync(destination, { recursive: true });
 writeFileSync(resolve(destination, 'config.json'), JSON.stringify(config, null, 2));
 for (const match of leaderBalanceCases(config).filter(match => match.rotation < 4)) {

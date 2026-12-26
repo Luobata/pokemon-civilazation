@@ -1,4 +1,4 @@
-// pace-v27 events lane (docs/design/pace-v27.md §6.4, §8.4): from real v27 games (the AI plays every seat) loaded through the menu —
+// pace-v27 events lane (docs/design/pace-v27.md §6.4, §8.4): from real games (the AI plays every seat) loaded through the menu —
 // ⑦ entering a contest season from a city without a contest hall by clicking the card's 参赛 button; ⑤ ending the turn (Shift+click)
 // into an open Max raid: the raid card's shields and reward preview, the World page's raid section (shield pips, ledger, Dynamax
 // button), and the boss's Max look on the map (aura pixels, 1.5×, shield pips) in normal and reduced motion. Icons carry names.
@@ -9,7 +9,7 @@ import { closeScreen, openScreen } from './ui.ts';
 
 const shots = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 async function importSave(page: Page, save: string) {
-  await page.goto('/?seed=1&gameplay=24');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'pace.json', mimeType: 'application/json', buffer: Buffer.from(save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 180_000 });
 }
@@ -23,7 +23,7 @@ async function expectNamed(page: Page, root: string) {
 /** The live state through the dev adapter (state.expansion etc.). */
 const liveState = (page: Page) => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState(); });
 
-test('v27 contest circuit: enter the season from a city without a contest hall (the card\'s 参赛 button)', async ({ page }) => {
+test('v30 contest circuit: enter the season from a city without a contest hall (the card\'s 参赛 button)', async ({ page }) => {
   test.setTimeout(900_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
@@ -53,7 +53,7 @@ test('v27 contest circuit: enter the season from a city without a contest hall (
   expect(errors).toEqual([]);
 });
 
-for (const motion of ['full', 'reduced'] as const) test(`v27 Max raid (${motion} motion): Shift+click into the open den, the raid card, the World section and the boss's Max look`, async ({ page }) => {
+for (const motion of ['full', 'reduced'] as const) test(`v30 Max raid (${motion} motion): Shift+click into the open den, the raid card, the World section and the boss's Max look`, async ({ page }) => {
   test.setTimeout(2_400_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));

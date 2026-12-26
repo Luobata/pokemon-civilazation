@@ -7,13 +7,13 @@
  *   node tools/test-plan.ts --commit a71c3af      # plan for one commit
  *   node tools/test-plan.ts --base origin/main | --range A..B | --files a.ts b.css
  *   node tools/test-plan.ts --json                # machine-readable plan
- *   node tools/test-plan.ts --merge --run         # the merge tier: smoke runs all 48 cases for v27 (npm run check:merge)
+ *   node tools/test-plan.ts --merge --run         # the merge tier: smoke runs all 48 cases for v30 (npm run check:merge)
  *   node tools/test-plan.ts --full --run          # full gate with merge-tier smoke (npm run check:full); --release adds balance gate notes
  *
- * Smoke tiers: by default (npm run check) smoke runs the 8-case QUICK sample of v27 — QUICK, not merge-proof;
+ * Smoke tiers: by default (npm run check) smoke runs the 8-case QUICK sample of v30 — QUICK, not merge-proof;
  * --merge / --full / --release run all 48 cases.
  *
- * Other flags: --keep-going, --smoke-versions 27, --pw-workers N (default 4), --smoke-workers N.
+ * Other flags: --keep-going, --smoke-versions 30, --pw-workers N (default 4), --smoke-workers N.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -251,9 +251,9 @@ export function extraSimulations(files: string[], integration: boolean) {
   const sample = `${legacy} node tools/balance-batch.ts --preset sweep ${version} --size 24x16 --rounds 100 --seeds 31-32`
     + ' --cases s31-expansion-r0,s31-aggressive-r4,s32-conservative-r8 --workers 1 --batch 2 --out "${OUT:?set an external directory}/sample-v$GAMEPLAY"';
   const actions = files.length ? [
-    'Reproduce the changed boundary and its opposite first. Keep old gameplay, saves and replay checks.',
+    'Reproduce the changed boundary and its opposite first. Check v30 replay and rejection of unsupported saves.',
     `npx vitest run --maxWorkers=1 ${tests.join(' ')}`,
-    'Choose GAMEPLAY explicitly per affected version (27/28/29/30), use a separate output for each. Never mix the default 29 with opt-in 30.',
+    'Set GAMEPLAY=30 and use a separate output for each run.',
     'Choose ONE path. Legacy standalone: exclusive flock per batch. After exit 2 check remaining and first error, then resubmit separately with --resume yes.',
     sample,
     'Factory simulation: reviewed fixed adapter only, one CPU, --workers 1, --batch 1 or 2. No outer flock or nesting. Direct argv stays exclusive.',
@@ -360,7 +360,7 @@ export function planFor(context: Context, source: ChangeSource, options: PlanOpt
       full ? 'vite build: full gate' : buildHit.length ? `vite build: client bundle changed (${list(buildHit)})` : unknown.length ? 'vite build: unknown file' : 'vite build: nothing in the html entries\' import closure changed'],
   };
 
-  // Smoke: single v27 baseline (quick: 8 cases; merge/full/release: all 48 cases).
+  // Smoke: single v30 baseline (quick: 8 cases; merge/full/release: all 48 cases).
   const mergeTier = Boolean(options.merge || options.full || options.release);
   const allCases = Array.from({ length: SMOKE_CASES }, (_, index) => index);
   const select = (cases: number[]): SmokeSelection => {
@@ -381,10 +381,8 @@ export function planFor(context: Context, source: ChangeSource, options: PlanOpt
     versions: chosen.versions, supported, ruleFiles, why: chosen.why, proven: chosen.proven, byVersion: chosen.byVersion, baseCached: chosen.baseCached,
     merge, mergeSeconds: 0 };
   if (options.smokeVersions) {
-    const override = options.smokeVersions.filter(version => supported.includes(version));
-    const missing = smoke.versions.filter(version => !override.includes(version));
-    smoke = { ...smoke, run: override.length > 0, versions: override, proven: missing.length === 0, byVersion: {}, baseCached: smoke.baseCached.filter(version => override.includes(version)),
-      why: `${smoke.why}; overridden by --smoke-versions${missing.length ? ` (NOT the proven set: skips ${missing.join(', ')})` : ''}` };
+    if (options.smokeVersions.length !== 1 || options.smokeVersions[0] !== 30) throw new Error('Only gameplay 30 is supported');
+    smoke = { ...smoke, run: true, versions: [30], why: 'v30 explicitly requested' };
   }
 
   // Balance (never automatic).
@@ -570,17 +568,12 @@ export type CliOptions = { base?: string; range?: string; commit?: string; files
   keepGoing: boolean; smokeVersions?: number[]; pwWorkers?: number; vitestWorkers?: number; smokeWorkers?: number };
 
 export function parseVersions(text: string): number[] {
-  const out: number[] = [];
-  for (const part of text.split(',')) {
-    const range = /^(\d+)-(\d+)$/.exec(part.trim());
-    if (range) for (let v = Number(range[1]); v <= Number(range[2]); v++) out.push(v);
-    else if (/^\d+$/.test(part.trim())) out.push(Number(part.trim()));
-    else throw new Error(`bad version list "${text}"`);
-  }
-  return [...new Set(out)].sort((a, b) => a - b);
+  if (text !== '30') throw new Error('Only gameplay 30 is supported');
+  return [30];
 }
 
 export function parseCli(args: string[]): CliOptions {
+  args = args.flatMap(arg => /^--(?:pw|smoke|vitest)-workers=/.test(arg) ? arg.split('=') : [arg]);
   const options: CliOptions = { json: false, run: false, full: false, release: false, merge: false, keepGoing: false };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i], value = () => { const next = args[++i]; if (next === undefined || next.startsWith('--')) throw new Error(`${arg} needs a value`); return next; };

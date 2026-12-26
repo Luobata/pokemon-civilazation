@@ -35,16 +35,11 @@ import { depthToast } from './late-game-ui.ts';
 import { encounterToast } from './encounter-ui.ts';
 import { civName } from './civ-names.ts';
 import { cityName } from './city-names.ts';
-import { DISASTER_NAMES, disasterEffectText } from '../core/disasters.ts';
-import { GOVERNORS } from '../content/governors.ts';
-import { GREAT_PEOPLE_BY_ID } from '../content/great-people.ts';
-import { NEST_TIER_NAMES } from '../core/nest-growth.ts';
-import { CASUS_BELLI_NAMES, GRIEVANCE_RULES, WEARINESS_RULES } from '../core/grievances.ts';
 import { FAITH_RULES, LEGENDS } from '../content/faith-legends.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
 import { activeViewCallToArms } from '../core/alliances.ts';
 import { viewProjectedNextGold } from '../core/economy.ts';
-import { FAITH_V30_TUNING, isV30, pace30Tuning } from '../content/pace-v30.ts';
+import { FAITH_V30_TUNING, pace30Tuning } from '../content/pace-v30.ts';
 
 /** `battle` (depth-v26 §2.5): opens the replay of an own gym / guardian / Elite Four result (battle-replay.ts key). */
 export type ToastTarget = { kind: 'screen'; screen: 'research' | 'legends' | 'era' | 'diplomacy' | 'world' | 'log' } | { kind: 'city'; cityId: number } | { kind: 'unit'; unitId: number }
@@ -137,9 +132,6 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       if (payload.playerId !== me) return null;
       return toast('growth', '⚑', `建立了新城市「${cityName(view, payload.cityId, payload.playerId)}」`, '为新城市选择第一项生产。', { kind: 'city', cityId: payload.cityId }, '选择生产',
         decision({ kind: 'city-queued', cityId: payload.cityId }));
-    case 'CityRenamed':
-      if (payload.playerId !== me) return null;
-      return toast('info', '✎', `城市已改名为「${payload.name}」`, '新名字已更新到地图、通知与商路中。', { kind: 'city', cityId: payload.cityId }, '查看城市');
     case 'CityFoodSettled':
       if (payload.playerId !== me || payload.populationAfter === payload.populationBefore || !ownCity(payload.cityId)) return null;
       return payload.populationAfter > payload.populationBefore
@@ -229,47 +221,10 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
       const city = [...view.economy.cities].sort((a, b) => hexDistance(a.position, payload.position, view.map) - hexDistance(b.position, payload.position, view.map) || a.id - b.id)[0];
       return toast('war', '⚔', `你的${name}被${civName(view, payload.playerId)}掠夺`, '改良已损坏，不再产出；派工匠站上去修复（不消耗次数）。', city ? { kind: 'city', cityId: city.id } : null, city ? '查看城市' : undefined);
     }
-    // v28 §1-E: denouncements, the cause of a declaration, war weariness.
-    case 'Denounced':
-      if (payload.targetPlayerId !== me) return null;
-      return toast('war', '✋', `${civName(view, payload.playerId)}谴责了你`, `${GRIEVANCE_RULES.denounceWait} 轮后它对你宣战算正式宣战。你对它的不满 +${GRIEVANCE_RULES.denounce}。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
-    case 'WarDeclaredWithCause':
-      if (payload.targetPlayerId === me || payload.playerId === me) return null; // the war toast covers the two sides
-      return toast('info', '⚔', `${civName(view, payload.playerId)}以「${CASUS_BELLI_NAMES[payload.cause]}」向${civName(view, payload.targetPlayerId)}宣战`, `各文明对它的不满增加（受害方 +${payload.grievance}，旁观者减半）。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
-    case 'WearyTruce':
-      if (!payload.playerIds.includes(me)) return null;
-      return toast('info', '☁', `厌战停战：第 ${payload.untilRound} 轮前不能再宣战`, `双方因厌战停战，休战期内这一对文明不能互相宣战。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
-    case 'WarWearinessChanged':
-      if (payload.playerId !== me) return null;
-      return toast(payload.penalty ? 'war' : 'growth', '☁', payload.penalty ? `厌战：满意度每轮 −${payload.penalty}` : '厌战消退，满意度不再额外下降', `厌战值 ${payload.weariness}。停战后每轮 −${WEARINESS_RULES.peaceRecovery}。`, { kind: 'screen', screen: 'diplomacy' }, '外交');
-    // v28 §1-D: governors.
-    case 'GovernorPointsEarned':
-      if (payload.playerId !== me) return null;
-      return toast('info', '印', `获得馆主任命点（现有 ${payload.points} 点）`, '在城市面板「详情」里招募或升级馆主。', null);
-    case 'GovernorRecalled':
-      if (payload.playerId !== me) return null;
-      return toast('war', '印', `${GOVERNORS[payload.governorId].name}失去了驻地`, '城市易主，馆主回到待命，可以改派到别的城市。', null);
-    // v28 phase 4: named Great People & growing nests.
-    case 'GreatPersonRecruited': {
-      const person = GREAT_PEOPLE_BY_ID[payload.personId];
-      if (!person) return null;
-      return payload.playerId === me
-        ? strategic(toast('wonder', '★', `招募了伟人「${person.name}」`, `${person.title}：${person.effectText} 打开「世界」页即可发动。`, { kind: 'screen', screen: 'world' }, '查看伟人', decision()))
-        : toast('info', '★', `${civName(view, payload.playerId)}招募了伟人「${person.name}」`, `${person.title}已被该文明抢先招走，下一位候选已入池。`, { kind: 'screen', screen: 'world' }, '查看');
-    }
-    case 'GreatPersonActivated': {
-      if (payload.playerId !== me) return null;
-      const person = GREAT_PEOPLE_BY_ID[payload.personId];
-      return toast('wonder', '✦', `${person?.name ?? payload.personId}发动了伟人能力`, payload.summary, { kind: 'screen', screen: 'world' }, '查看');
-    }
-    case 'WorldNestGrew':
-      return toast('war', '!', `暴走巢穴成长为 ${payload.tier} 级「${NEST_TIER_NAMES[payload.tier]}」`, '刷出的暴走宝可梦更强，2 级起还会向荒野分巢；尽早派宝可梦清剿。', { kind: 'tile', tileIndex: payload.tileIndex }, '定位');
-    case 'WorldNestSpread':
-      return toast('war', '!', '暴走巢穴向荒野分出了新巢', '发现了一座新生成的初生野巢，清剿可获金币、满意度与经验。', { kind: 'tile', tileIndex: payload.tileIndex }, '定位');
     case 'WorldNestCleared':
       if (payload.playerId !== me) return null;
-      return toast('growth', '✔', `清剿了${payload.tier ? `${payload.tier} 级${NEST_TIER_NAMES[payload.tier]}` : '暴走巢穴'}`,
-        `获得金币 +${payload.goldReward}、满意度 +${payload.satisfactionReward}${payload.xpReward ? `、参战宝可梦经验 +${payload.xpReward}` : ''}。`, null);
+      return toast('growth', '✔', '清剿了暴走巢穴',
+        `获得金币 +${payload.goldReward}、满意度 +${payload.satisfactionReward}。`, null);
     case 'WorldOverlordOffered': {
       if (payload.playerId !== me) return null;
       const tier = overlordTierReached(payload.bondBefore, payload.bondAfter);
@@ -311,19 +266,6 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
         decision(undefined, `deficit-disband:${payload.unitId}`),
       ));
     }
-    // v28 §1-C: disasters that reach the viewer (projectEvents filters by sight and own land).
-    case 'DisasterWarned':
-      return strategic(toast('war', '⚠', `${DISASTER_NAMES[payload.kind]}预警：第 ${payload.strikeRound} 轮结束时发生`, disasterEffectText(payload.kind), { kind: 'tile', tileIndex: payload.tiles.includes(hexToIndex(payload.center, view.map) ?? -1) ? hexToIndex(payload.center, view.map)! : payload.tiles[0] }, '定位',
-        decision(undefined, `disaster:${payload.id}`)));
-    case 'DisasterStruck': {
-      const mine = payload.hurtUnitIds.filter(id => view.units.some(unit => unit.id === id && unit.ownerId === me)).length;
-      return toast('war', '⚠', `${DISASTER_NAMES[payload.kind]}${payload.kind === 'blizzard' || payload.kind === 'sandstorm' ? '来了' : '发生了'}`,
-        [payload.damagedImprovements ? `改良受损 ${payload.damagedImprovements} 处` : '', mine ? `你的单位受伤 ${mine} 只` : '', payload.kind === 'eruption' || payload.kind === 'flood' ? '受灾格留下沃土（食物 +1）' : '风暴持续 3 轮，移动消耗 +1'].filter(Boolean).join('；'),
-        { kind: 'tile', tileIndex: hexToIndex(payload.center, view.map) ?? payload.tiles[0] }, '定位');
-    }
-    case 'RoadPillaged':
-      if (payload.ownerId !== me) return null; // the pillager's gold shows in its own panel
-      return toast('war', '⚔', `你的道路被${civName(view, payload.playerId)}拆毁`, '这一格不再有道路，商队再走过时会重新铺上。', null);
     case 'EscortBonus':
       if (payload.playerId !== me) return null;
       return toast('growth', '✚', `随行的${content.species[payload.escortId].name}帮了新城一把`, ESCORT_BONUSES[payload.kind].label, { kind: 'city', cityId: payload.cityId }, '查看城市');
@@ -456,7 +398,6 @@ export function toastFor(payload: VisibleEvent['payload'], view: PlayerView, mem
 
 /** Pending W6 call-to-arms requests as rail notifications (useful when loading a save with an open request). */
 export function callToArmsToasts(view: PlayerView): Toast[] {
-  if (!isV30(view)) return [];
   const me = view.playerId;
   return activeViewCallToArms(view)
     .map(req => toastFor({ type: 'CallToArmsIssued', playerId: me, defenderId: req.defenderId, aggressorId: req.aggressorId }, view))
@@ -498,7 +439,6 @@ export function deficitWarningToast(view: PlayerView): Toast | null {
 
 /** v30 (F6): notifications when an own city has foreign faith pressure >= 50 or any faith reaches >= 75% victory progress. */
 export function faithWarningToasts(view: PlayerView): Toast[] {
-  if (!isV30(view)) return [];
   const faith = view.expansion?.faith;
   if (!faith) return [];
   const out: Toast[] = [];

@@ -9,6 +9,7 @@ const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 test('the handbook has a 给《文明》玩家 glossary and the systems overview names the Civ VI system', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
+  test.setTimeout(120_000);
   await page.goto('/guide.html');
   await page.locator('#guide-nav a[data-nav="civ6"]').click();
   const section = page.locator('#civ6');

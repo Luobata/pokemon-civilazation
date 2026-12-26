@@ -22,8 +22,6 @@ export type LateGameTuning = {
   raidShareGold: number; raidMaxGold: number; raidMinSharePercent: number;
   /** §5.5 the near-victory warning threshold (percent of a victory route). */
   watchPercent: number;
-  /** §7.2 the AI escorts settlers while it has fewer cities than this. */
-  escortMaxCities: number;
   /** §8 Poké Balls given when domestication is researched. */
   giftBalls: number;
 };
@@ -38,7 +36,6 @@ export const LATE_GAME_TUNING: LateGameTuning = {
   raidFirstRound: 90, raidInterval: 20, raidRounds: 3, raidAnnounce: 5, raidBaseHp: 60, raidHpPerCiv: 15, raidCapitalDistance: 5,
   raidShareGold: 60, raidMaxGold: 180, raidMinSharePercent: 10,
   watchPercent: 75,
-  escortMaxCities: 4,
   giftBalls: 3,
 };
 

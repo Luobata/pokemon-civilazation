@@ -8,7 +8,7 @@ test('v22: entering an era, the end-turn button asks for a dedication, the era s
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
   const fixture = dedicationFixture(), honor = fixture.state.expansion!.eraHonors!.players[0];
-  await page.goto('/?seed=1&gameplay=22');
+  await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'dedication.json', mimeType: 'application/json', buffer: Buffer.from(fixture.save) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');
 

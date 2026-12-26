@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import { GAME_CONTENT } from '../../src/content/units.ts';
 import type { SpeciesId } from '../../src/content/units.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { CREW_SPECIALTIES, CREW_SPECIALTY_IDS, IMPROVEMENT_RULES_V23, crewSpecialtyFor } from '../../src/content/improvements.ts';
 import type { TypeId } from '../../src/content/species.ts';
 import { createGame } from '../../src/core/game.ts';
@@ -13,13 +12,13 @@ import { workedTileYield } from '../../src/core/city.ts';
 import { improvementOptions } from '../../src/core/improvements.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
-const duel = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion,
+const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'human', starterId: 'charmander', leaderId: 'misty' }] });
 const act = (state: GameState, action: Command['action']) => step(state, { actorId: state.activePlayerId, expectedSeq: state.commandSeq, action });
 const hq = (state: GameState) => state.cities[state.players[0].headquartersCityId];
 
 function crewSite(escortId: SpeciesId, biome: 'grassland' | 'forest' = 'grassland') {
-  const state = createGame(duel(27)), capital = hq(state);
+  const state = createGame(duel()), capital = hq(state);
   const tileIndex = state.map.tiles.findIndex((_, index) => hexDistance(indexToHex(index, state.map), capital.position, state.map) === 1
     && !state.expansion!.world.resources[index] && !state.expansion!.rareBerries!.deposits[index]);
   expect(tileIndex).toBeGreaterThanOrEqual(0);
@@ -35,7 +34,7 @@ test('every type maps to exactly one specialty', () => {
 });
 
 test('trains builders with a registered escort and rejects unregistered escorts', () => {
-  const state = createGame(duel(27)), city = hq(state), escortId = state.players[0].registeredSpeciesIds[0] as SpeciesId;
+  const state = createGame(duel()), city = hq(state), escortId = state.players[0].registeredSpeciesIds[0] as SpeciesId;
   expect(act(state, { type: 'SetProductionQueue', cityId: city.id, orders: [{ item: { kind: 'logistics', defId: 'builder', escortId } }] }).ok).toBe(true);
   expect(act(state, { type: 'SetProductionQueue', cityId: city.id, orders: [{ item: { kind: 'logistics', defId: 'builder', escortId: 'dragonite' } }] }).ok).toBe(false);
 });
@@ -46,7 +45,7 @@ test('a garden crew records its specialty on the tile and adds food there', () =
   expect(built.ok).toBe(true);
   if (!built.ok) return;
   expect(built.state.expansion!.improvements!.tiles[tileIndex]).toMatchObject({ kind: 'berryFarm', crew: 'garden' });
-  const plain = createGame(duel(27));
+  const plain = createGame(duel());
   plain.map.tiles[tileIndex] = 'grassland';
   plain.expansion!.improvements!.tiles[tileIndex] = { kind: 'berryFarm', builtBy: 0, builtAtRound: 0 };
   expect(workedTileYield(built.state, tileIndex, built.state.players[0], GAME_CONTENT).food)
@@ -66,7 +65,7 @@ test('a fire crew (开荒) sends production to the nearest own city on each buil
 });
 
 test('a water crew (引水) reaches ocean tiles two away', () => {
-  const state = createGame(duel(27)), capital = hq(state);
+  const state = createGame(duel()), capital = hq(state);
   // Make a coastal tile two steps from a land tile next to the capital (this seed's capital is inland).
   const stand = capital.workedTileIds.find(index => state.map.tiles[index] !== 'ocean') ?? state.map.tiles.findIndex((tile, index) => tile !== 'ocean' && hexDistance(indexToHex(index, state.map), capital.position, state.map) === 1);
   const ocean = state.map.tiles.findIndex((_, index) => hexDistance(indexToHex(index, state.map), indexToHex(stand, state.map), state.map) === 2

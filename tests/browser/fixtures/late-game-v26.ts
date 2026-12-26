@@ -11,8 +11,8 @@ import { serializeSave } from '../../../src/app/save.ts';
 import type { CommandLog } from '../../../src/app/session.ts';
 import type { Command, GameSetup, GameState, PlayerView } from '../../../src/core/model.ts';
 
-// Real v26 games (depth-v26 lane 2): the AI plays every seat (seat 0 is the human seat), nothing is patched, so saves replay exactly.
-const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+// real games (depth-v26 lane 2): the AI plays every seat (seat 0 is the human seat), nothing is patched, so saves replay exactly.
+const setupFor = (seed: number): GameSetup => ({ seed, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, ...[1, 2, 3].map(id => ({ id, controller: 'ai' as const, personality: 'conservative' as const }))] });
 export type V26Fixture = { state: GameState; save: string; id: number };
 
@@ -24,7 +24,7 @@ function play(seed: number, pick: (view: PlayerView) => number | undefined): V26
     const view = observe(state, state.activePlayerId, content);
     const id = state.activePlayerId === 0 ? pick(view) : undefined;
     if (id !== undefined) {
-      const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+      const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
       return { state, save: serializeSave(state, log), id };
     }
     let command = planNext(view, { ...RULE_QUERIES, content }, memory);

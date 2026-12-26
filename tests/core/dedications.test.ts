@@ -4,7 +4,6 @@ import { DEDICATION_IDS, DEDICATIONS } from '../../src/content/dedications.ts';
 import type { DedicationId } from '../../src/content/dedications.ts';
 import { ERA_HONOR_RULES_V22 } from '../../src/content/era-honors.ts';
 import type { EraAge } from '../../src/content/era-honors.ts';
-import type { GameplayVersion } from '../../src/content/eras.ts';
 import { RULE_QUERIES } from '../../src/ai/query.ts';
 import { planNext } from '../../src/ai/plan.ts';
 import { planDedicationAction } from '../../src/ai/dedication-plan.ts';
@@ -24,8 +23,8 @@ import type { Command, EventPayload, GameSetup, GameState } from '../../src/core
 import { turnReminders, turnStep } from '../../src/browser/turn-button.ts';
 import { toastFor, toastResolved } from '../../src/browser/notifications.ts';
 
-const setup = (gameplayVersion: GameplayVersion): GameSetup => ({ seed: 32, width: 24, height: 16, roundLimit: 100, expansionVersion: 1,
-  eraProgression: 'simple-v1', gameplayVersion, players: [
+const setup = (): GameSetup => ({ seed: 32, width: 24, height: 16, roundLimit: 100, expansionVersion: 1,
+  eraProgression: 'simple-v1', gameplayVersion: 30 as const, players: [
     { id: 0, controller: 'ai', personality: 'expansion', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'aggressive', leaderId: 'lance' },
     { id: 2, controller: 'ai', personality: 'conservative', leaderId: 'joy' }] });
 const clone = (state: GameState) => JSON.parse(JSON.stringify(state)) as GameState;
@@ -33,7 +32,7 @@ const record = (state: GameState, playerId = 0) => state.expansion!.eraHonors!.p
 
 /** Moves player 0 into the next era with `previous` as the finished era's age and `score` points over 10 rounds. */
 function enterEra(previous: EraAge, score: number): { state: GameState; events: EventPayload[] } {
-  const before = createGame(setup(27));
+  const before = createGame(setup());
   Object.assign(record(before), { age: previous, score, eraStartRound: before.round - 10 });
   const after = clone(before);
   // Every tech: player 0 is in a later era whatever the thresholds are.
@@ -45,7 +44,7 @@ const choose = (state: GameState, dedicationIds: string[], actorId = 0) =>
   step(state, { actorId, expectedSeq: state.commandSeq, action: { type: 'ChooseDedication', dedicationIds: dedicationIds as DedicationId[] } });
 
 test('era games carry a dedication ledger', () => {
-  expect(record(createGame(setup(27))).dedication).toEqual({ pending: 0, heroic: false, chosen: [], progress: {} });
+  expect(record(createGame(setup())).dedication).toEqual({ pending: 0, heroic: false, chosen: [], progress: {} });
   expect(DEDICATION_IDS).toHaveLength(8);
   for (const id of DEDICATION_IDS) {
     expect(DEDICATIONS[id].promise.length).toBeGreaterThan(0);
@@ -68,7 +67,7 @@ test('entering an era asks for 1 card (normal, dark, golden) or 3 (heroic: golde
 });
 
 test('ChooseDedication: only while pending, with the exact count and no duplicates', () => {
-  const fresh = createGame(setup(27));
+  const fresh = createGame(setup());
   expect(validateDedicationAction(fresh, 0, { type: 'ChooseDedication', dedicationIds: ['ballMaster'] })).toBe('dedication-not-pending');
   expect(choose(fresh, ['ballMaster']).ok).toBe(false);
 
@@ -103,7 +102,7 @@ test('ChooseDedication: only while pending, with the exact count and no duplicat
 
 test('promises add era score in normal and dark ages (not in golden ones), and feed the next age', () => {
   for (const age of ['normal', 'dark', 'golden'] as const) {
-    const before = createGame(setup(27));
+    const before = createGame(setup());
     Object.assign(record(before), { age, dedication: { pending: 0, heroic: false, chosen: ['ballMaster', 'professorNotes'], progress: {} } });
     const after = clone(before);
     // One successful capture and one discovery (milestones +1 each), in the same era.
@@ -117,7 +116,7 @@ test('promises add era score in normal and dark ages (not in golden ones), and f
     expect(record(after, 1).score).toBe(0);
   }
   // The promise points are part of the score the next age is judged on.
-  const before = createGame(setup(27));
+  const before = createGame(setup());
   Object.assign(record(before), { age: 'normal', score: 11, eraStartRound: before.round - 10, dedication: { pending: 0, heroic: false, chosen: ['evolutionLight'], progress: {} } });
   const after = clone(before);
   after.players[0].research.unlockedIds = Object.keys(contentFor(after.setup).techs) as never;
@@ -128,7 +127,7 @@ test('promises add era score in normal and dark ages (not in golden ones), and f
 });
 
 test('golden effects apply only in golden and heroic ages and replace the fixed golden bonus', () => {
-  const base = createGame(setup(27)), effects = playerPolicyEffects(base, 0), league = leaguePointsPerRound(base, 0);
+  const base = createGame(setup()), effects = playerPolicyEffects(base, 0), league = leaguePointsPerRound(base, 0);
   const withAge = (age: EraAge, chosen: DedicationId[]) => {
     const state = clone(base);
     Object.assign(record(state), { age, dedication: { pending: 0, heroic: chosen.length === 3, chosen, progress: {} } });
@@ -154,8 +153,8 @@ test('golden effects apply only in golden and heroic ages and replace the fixed 
 });
 
 function play(rounds: number): { state: GameState; commands: Command[]; chosen: EventPayload[]; rejected: number } {
-  const content = contentFor(setup(27));
-  let state = createGame(setup(27), content);
+  const content = contentFor(setup());
+  let state = createGame(setup(), content);
   const commands: Command[] = [], memory: RejectedCitySite[] = [], chosen: EventPayload[] = [];
   let rejected = 0;
   while (!state.outcome && state.round < rounds) {
@@ -177,7 +176,7 @@ function play(rounds: number): { state: GameState; commands: Command[]; chosen: 
   return { state, commands, chosen, rejected };
 }
 
-test('a real v22 AI game: every era change is answered at once, promises score, and the game replays exactly', () => {
+test('a real AI game: every era change is answered at once, promises score, and the game replays exactly', () => {
   const { state, commands, chosen, rejected } = play(60);
   expect(rejected).toBe(0);
   expect(chosen.length).toBeGreaterThan(0);
@@ -190,7 +189,7 @@ test('a real v22 AI game: every era change is answered at once, promises score, 
   const sample = clone(state);
   Object.assign(record(sample, sample.activePlayerId).dedication!, { pending: 1, chosen: [] });
   expect(planDedicationAction(observe(sample, sample.activePlayerId))).toMatchObject({ type: 'ChooseDedication', dedicationIds: [expect.any(String)] });
-  const log: CommandLog = { version: 1, ...gameVersions(state.setup), contentVersion: state.contentVersion, setup: state.setup, commands };
+  const log: CommandLog = { version: 1, ...gameVersions(), contentVersion: state.contentVersion, setup: state.setup, commands };
   expect(canonicalSerialize(replay(log))).toBe(canonicalSerialize(state));
 }, 180_000);
 
@@ -199,5 +198,5 @@ test('v22 golden / dark lines are stricter than the legacy defaults and the view
   expect(ageFor(9, 10, ERA_HONOR_RULES_V22)).toBe('dark');
   expect(ageFor(12, 10, ERA_HONOR_RULES_V22)).toBe('normal');
   expect(ageFor(15, 10, ERA_HONOR_RULES_V22)).toBe('golden');
-  expect(observe(createGame(setup(27)), 0).expansion!.eraHonors).toMatchObject(ERA_HONOR_RULES_V22);
+  expect(observe(createGame(setup()), 0).expansion!.eraHonors).toMatchObject(ERA_HONOR_RULES_V22);
 });

@@ -15,7 +15,7 @@ import { step } from '../../src/core/step.ts';
 import { isFlying } from '../../src/core/movement.ts';
 import type { GameSetup, GameState } from '../../src/core/model.ts';
 
-const setup = (seed = 31, width = 40, height = 26): GameSetup => ({ seed, width, height, roundLimit: 200, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 27,
+const setup = (seed = 31, width = 40, height = 26): GameSetup => ({ seed, width, height, roundLimit: 200, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30,
   players: [0, 1, 2, 3].map(id => ({ id, controller: 'ai' as const, starterId: 'bulbasaur' as const, personality: 'expansion' as const })) });
 const around = (state: { map: GameState['map'] }, index: number) => neighbors(indexToHex(index, state.map), state.map).map(hex => hexToIndex(hex, state.map)!).filter(i => i !== null);
 

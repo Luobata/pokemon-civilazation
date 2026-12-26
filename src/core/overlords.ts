@@ -1,5 +1,4 @@
 // Wild overlord habitats: placement and offering interactions.
-import { isV30 } from '../content/eras.ts';
 import { isRegionalSpecies, speciesGeneration } from '../content/roster.ts';
 import type { SpeciesId } from '../content/species.ts';
 import type { Content } from '../content/units.ts';
@@ -46,7 +45,7 @@ export function validateOfferToOverlord(state: GameState, actorId: number, actio
   const definitions = WORLD();
   if (hexDistance(city.position, overlord.position, state.map) > definitions.overlords.reach) return 'world-target-unreachable';
   if (overlord.lastOfferRoundByPlayer[actorId] === state.round) return 'world-already-offered';
-  if (isV30(state) && (overlord.bondByPlayer[actorId] ?? 0) >= definitions.overlords.tier3Bond) return 'overlord-bond-max';
+  if ((overlord.bondByPlayer[actorId] ?? 0) >= definitions.overlords.tier3Bond) return 'overlord-bond-max';
   if (action.currency === 'food' && city.food < definitions.overlords.foodCost) return 'world-payment-unavailable';
   if (action.currency === 'gold' && state.players[actorId].gold < definitions.overlords.goldCost) return 'world-payment-unavailable';
   return null;

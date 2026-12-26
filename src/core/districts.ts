@@ -1,7 +1,6 @@
 import { CITY_NETWORK_RULES, DISTRICT_COMBOS } from '../content/city-network.ts';
 import { DISTRICTS, districtTech, emptyDistrictEffects } from '../content/districts.ts';
 import type { DistrictId, DistrictEffects } from '../content/districts.ts';
-import type { GameplayVersion } from '../content/eras.ts';
 import type { TechId } from '../content/economy.ts';
 import type { ImprovementId } from '../content/improvements.ts';
 import type { BiomeId } from '../content/rules.ts';
@@ -19,7 +18,7 @@ export type ConstructionSite = { tileIndex: number; ownerId: number; category: '
 export type DistrictView = { tiles: ObservedDistrict[]; projects: DistrictProject[]; constructionSites?: ConstructionSite[] };
 type SiteCity = Pick<CityState, 'id' | 'ownerId' | 'position' | 'population' | 'workedTileIds' | 'lockedTileIds'>;
 export type DistrictInput = {
-  gameplayVersion?: GameplayVersion; playerId: number; techs: readonly TechId[];
+  playerId: number; techs: readonly TechId[];
   map: GridSize & { tiles: readonly (BiomeId | null)[] }; visible: ReadonlySet<number>;
   territoryOwnerIds: readonly (readonly number[] | null)[]; knownLandTiles: ReadonlySet<number>;
   constructionSites: readonly ConstructionSite[];
@@ -46,7 +45,7 @@ export function districtOccupiedTiles(state: GameState): Set<number> {
 }
 export function districtInput(state: GameState, playerId: number, visible: ReadonlySet<number>, replacement?: { cityId: number; queue: ProductionOrder[] }): DistrictInput {
   const cities = Object.values(state.cities).sort((a, b) => a.id - b.id);
-  return { gameplayVersion: state.setup.gameplayVersion, playerId, techs: state.players[playerId].research.unlockedIds,
+  return { playerId, techs: state.players[playerId].research.unlockedIds,
     map: state.map, visible, territoryOwnerIds: territoryOwners(state),
     knownLandTiles: new Set(state.map.tiles.flatMap((biome, index) => biome !== 'ocean' && (visible.has(index) || Object.hasOwn(state.knowledge[playerId].rememberedTiles, index)) ? [index] : [])),
     constructionSites: [], cities, completed: Object.values(state.expansion?.districts?.tiles ?? {}).sort(compare),
@@ -58,7 +57,7 @@ export function districtInput(state: GameState, playerId: number, visible: Reado
 export function districtViewInput(view: PlayerView): DistrictInput {
   const own = view.economy.cities, visible = new Set(view.visibleTileIds);
   const other = view.cities.filter(city => !own.some(owned => owned.id === city.id));
-  return { gameplayVersion: view.gameplayVersion, playerId: view.playerId, techs: view.economy.player.research.unlockedIds,
+  return { playerId: view.playerId, techs: view.economy.player.research.unlockedIds,
     map: view.map, visible, territoryOwnerIds: view.territoryOwnerIds,
     knownLandTiles: new Set(view.map.tiles.flatMap((biome, index) => biome !== null && biome !== 'ocean' ? [index] : [])),
     constructionSites: view.expansion?.districts?.constructionSites ?? [], cities: [...own, ...[...new Map(other.map(city => [city.id, city])).values()]
@@ -71,7 +70,7 @@ export function districtViewInput(view: PlayerView): DistrictInput {
 /** Same arithmetic for complete authority input and partial observed input. No hidden reads. */
 const MAIN_EFFECT: Record<DistrictId, 'research' | 'trainedXp' | 'gold' | 'production' | 'food'> = {
   researchDistrict: 'research', gymDistrict: 'trainedXp', harborDistrict: 'gold', powerPlantDistrict: 'production', gardenDistrict: 'food' };
-export function districtEffects(input: Pick<DistrictInput, 'map' | 'cities' | 'improvements'> & Partial<Pick<DistrictInput, 'visible' | 'gameplayVersion' | 'completed'>>, kind: DistrictId, tileIndex: number): DistrictBreakdown {
+export function districtEffects(input: Pick<DistrictInput, 'map' | 'cities' | 'improvements'> & Partial<Pick<DistrictInput, 'visible' | 'completed'>>, kind: DistrictId, tileIndex: number): DistrictBreakdown {
   const definition = DISTRICTS[kind], base = { ...definition.base }, total = { ...base };
   const adjacent = neighbors(indexToHex(tileIndex, input.map), input.map).flatMap(hex => { const index = hexToIndex(hex, input.map); return index === null ? [] : [index]; }).sort((a, b) => a - b);
   const unknownAdjacentTileIds = adjacent.filter(index => input.map.tiles[index] === null || (input.visible !== undefined && !input.visible.has(index)));
@@ -136,7 +135,7 @@ export function districtSites(view: PlayerView, cityId: number, kind: DistrictId
 export function cityDistrictEffects(state: GameState, cityId: number): DistrictEffects {
   const total = emptyDistrictEffects(), city = state.cities[cityId];
   if (!state.expansion?.districts || !city || city.ownerId === null || city.capturedAtRound === state.round) return total;
-  const input = { map: state.map, cities: Object.values(state.cities), gameplayVersion: state.setup.gameplayVersion,
+  const input = { map: state.map, cities: Object.values(state.cities),
     completed: Object.values(state.expansion.districts.tiles).filter(item => item.builtAtRound < state.round),
     improvements: Object.entries(state.expansion.improvements?.tiles ?? {}).map(([index, item]) => ({ ...item, tileIndex: Number(index) })) };
   for (const item of Object.values(state.expansion.districts.tiles).sort(compare).filter(item => item.cityId === cityId && item.builtAtRound < state.round)) {

@@ -20,11 +20,11 @@ import { createMapUnit, maxUnitHp } from '../../src/core/unit.ts';
 import { encounterCaptureChance, exhaustAfterStrike, isExhausted } from '../../src/core/wild-encounters.ts';
 
 afterEach(() => vi.restoreAllMocks());
-const setup = (gameplayVersion: 27): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion,
+const setup = (): GameSetup => ({ seed: 31, width: 24, height: 16, roundLimit: 100, expansionVersion: 1, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
   players: [{ id: 0, controller: 'human', starterId: 'bulbasaur' }, { id: 1, controller: 'ai' }] });
 /** Player 0's starter alone on the map, with a city (knocked-out Pokémon recover there), domestication and two Poké Balls. */
-function arena(version: 27): { state: GameState; content: Content; starter: MapUnit } {
-  const state = createGame(setup(version)), content = contentFor(state.setup);
+function arena(): { state: GameState; content: Content; starter: MapUnit } {
+  const state = createGame(setup()), content = contentFor(state.setup);
   const starter = Object.values(state.units).find(unit => unit.ownerId === 0 && unit.kind === 'pokemon') as MapUnit;
   const settler = Object.values(state.units).find(unit => unit.ownerId === 0 && unit.kind === 'logistics') as MapUnit;
   for (const id of Object.keys(state.units).map(Number)) if (id !== starter.id) delete state.units[id];
@@ -45,7 +45,7 @@ function addWild(state: GameState, content: Content, near: Hex, speciesId: Speci
 }
 
 test('exhaustion: a strike to at most 40% exhausts a wild Pokémon once for 2 rounds; the first encounter of a species pays +15 XP and +5 science', () => {
-  const { state, content, starter } = arena(27);
+  const { state, content, starter } = arena();
   const wild = addWild(state, content, starter.position, 'rattata', 41), xp = starter.xp, reserve = state.players[0].research.reserve;
   expect(exhaustAfterStrike(state, starter, wild, content)).toBeNull(); // 41% is above the line
   wild.hp = 40;
@@ -62,7 +62,7 @@ test('exhaustion: a strike to at most 40% exhausts a wild Pokémon once for 2 ro
 });
 
 test('exhaustion through combat: the attack that leaves the wild Pokémon alive at most 40% exhausts it', () => {
-  const { state, content, starter } = arena(27);
+  const { state, content, starter } = arena();
   const wild = addWild(state, content, starter.position, 'rattata', 41);
   const events = resolveAttack(state, starter.id, { kind: 'unit', id: wild.id }, content);
   const survived = state.units[wild.id] && isMapUnit(state.units[wild.id]);
@@ -72,7 +72,7 @@ test('exhaustion through combat: the attack that leaves the wild Pokémon alive 
 });
 
 test('an exhausted wild Pokémon neither strikes nor moves; on its last round HP returns to 41%, then it acts again', () => {
-  const { state, content, starter } = arena(27);
+  const { state, content, starter } = arena();
   const wild = addWild(state, content, starter.position, 'rattata', 20);
   wild.exhaustedUntilRound = state.round + 1;
   const position = { ...wild.position };
@@ -87,7 +87,7 @@ test('an exhausted wild Pokémon neither strikes nor moves; on its last round HP
 });
 
 test('capture: the first ball is certain (no draw), later exhausted targets +25 (cap 95); preview = authority', () => {
-  const { state, content, starter } = arena(27);
+  const { state, content, starter } = arena();
   const first = addWild(state, content, starter.position, 'rattata', 40);
   first.exhaustedUntilRound = state.round + 1;
   expect(state.activePlayerId).toBe(0);
@@ -126,7 +126,7 @@ test('capture: the first ball is certain (no draw), later exhausted targets +25 
 test('newbie protection: knocked out by a wild Pokémon up to round 30 → 1 round, back at 50%; later as before', () => {
   const heals: number[] = [];
   for (const [round, rounds, percent] of [[30, 1, 50], [31, 2, undefined]] as const) {
-    const { state, content, starter } = arena(27);
+    const { state, content, starter } = arena();
     state.round = round;
     starter.hp = 1;
     addWild(state, content, starter.position, 'rattata');
@@ -147,7 +147,7 @@ test('newbie protection: knocked out by a wild Pokémon up to round 30 → 1 rou
 });
 
 test('the view shows the exhaustion (public, with the unit) and only the own ledger', () => {
-  const { state, content, starter } = arena(27);
+  const { state, content, starter } = arena();
   const wild = addWild(state, content, starter.position, 'rattata', 40);
   exhaustAfterStrike(state, starter, wild, content);
   const mine = observe(state, 0, content), theirs = observe(state, 1, content);
@@ -157,7 +157,7 @@ test('the view shows the exhaustion (public, with the unit) and only the own led
 });
 
 test('option A: the first ball after domestication is certain on a full-HP wild Pokémon too; the second one draws as before', () => {
-  const { state, content, starter } = arena(27);
+  const { state, content, starter } = arena();
   const wild = addWild(state, content, starter.position, 'rattata');
   expect(isExhausted(wild, state.round)).toBe(false);
   const preview = previewCapture(observe(state, 0, content), starter.id, wild.id, 'pokeBall', content);
