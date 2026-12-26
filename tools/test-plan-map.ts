@@ -45,6 +45,8 @@ export type SpecRule = { files: string[]; specs: string[]; why: string };
  * src/app, src/*.css, *.html, public) that matches no rule runs ALL specs and the plan says so: add a rule.
  */
 export const SPEC_RULES: SpecRule[] = [
+  { files: ['src/browser/render/painted/citadel.ts', 'public/citadels/**', 'src/field.css'], specs: ['map-citadel.spec.ts', 'mobile-client.spec.ts', 'map-painted-art.spec.ts'],
+    why: 'painted population tiers, map controls and foreground clearance' },
   { files: ['src/browser/main.ts', 'src/browser/shell/**', 'src/browser/screens.ts', 'src/app/**', 'index.html'], specs: ALL,
     why: 'game page wiring: every spec loads it' },
   { files: ['src/browser/render/**', 'src/browser/canvas.ts', 'src/browser/camera.ts', 'src/browser/terrain.ts', 'src/browser/map-icons.ts',

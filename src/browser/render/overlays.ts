@@ -59,6 +59,8 @@ export type LayerCache = { key: string; canvas: HTMLCanvasElement };
 export type RendererOptions = {
   /** Cache the terrain/border and fog layers. Off draws every layer directly (reference output). */
   cacheLayers?: boolean;
+  /** Read the local painted-town preference without replacing the renderer or its terrain cache. */
+  citadels?: () => boolean;
   /** ui-25d: '25d' draws tiles as lifted columns with billboards (needs `applyRenderMode('25d')`); default 'flat'. */
   mode?: RenderMode;
 };

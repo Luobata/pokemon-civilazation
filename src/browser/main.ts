@@ -59,7 +59,8 @@ import { FACTIONS, RENDER_MODE_KEY, applyRenderMode, createMapRenderer, requeste
 import type { AnimationFrame, DebugOverlay, RenderMode } from './render/index.ts';
 import { createMinimap } from './render/minimap.ts';
 import { applyTheme, defaultYields, requestedTheme, saveTheme, saveYields, storedTheme, storedYields } from './theme.ts';
-import { onMapArtChange } from './render/painted/map-art.ts';
+import { citadelTier, loadCitadels } from './render/painted/citadel.ts';
+import { onMapArtChange, svgArtWanted } from './render/painted/map-art.ts';
 import { locateTrack } from './render/animation.ts';
 import { describeTile, tileSummary } from './tile-info.ts';
 import { rememberedUnits, revealCount } from './fog-memory.ts';
@@ -139,7 +140,21 @@ applyTheme(theme);
 showYields.checked = storedYields() ?? defaultYields(theme);
 const initialRenderMode: RenderMode = theme === 'painted' ? 'painted' : requestedRenderMode(location.search, storedRenderMode);
 applyRenderMode(initialRenderMode);
-const renderer = createMapRenderer(canvas, { mode: initialRenderMode });
+// A view preference only. The map, selection and session stay mounted across comparisons.
+const cityArt = document.querySelector<HTMLElement>('#city-art')!;
+const cityArtName = document.querySelector<HTMLElement>('#city-art-name')!;
+const cityButtons = cityArt.querySelectorAll<HTMLButtonElement>('button');
+const artParams = new URLSearchParams(location.search);
+let miniature = artParams.has('city') ? artParams.get('city') !== 'original' : svgArtWanted(location.search);
+const renderer = createMapRenderer(canvas, { mode: initialRenderMode, citadels: () => miniature });
+function updateCityArt() {
+  for (const button of cityButtons) button.setAttribute('aria-pressed', String((button.dataset.cityArt === 'mini') === miniature));
+  requestCanvasFrame();
+}
+for (const button of cityButtons) button.addEventListener('click', () => {
+  miniature = button.dataset.cityArt === 'mini';
+  updateCityArt();
+});
 const pickIndex = (point: Point, view: PlayerView) => hexToIndex(renderer.pick(point, camera), view.map);
 
 let frameRequested = false, fullFrameNeeded = true, ambientTimer: number | null = null;
@@ -391,8 +406,13 @@ function controls() {
   const targets = ui.selected === null ? [] : actionTargets(view, ui.selected, ui.actionMode, ui.selectedBall);
   const placementSite = ui.districtPlacement && ui.districtPlacement.tileIndex !== null
     ? previewDistrict(view, ui.districtPlacement.cityId, ui.districtPlacement.kind, ui.districtPlacement.tileIndex) : null;
+  const selectedTown = view.economy.cities.find(city => city.id === ui.selectedCity);
+  cityArtName.textContent = selectedTown
+    ? `${cityName(view, selectedTown.id)} · ${['', '村落', '商镇', '都城'][citadelTier(selectedTown.population)]}` : '';
   selection.textContent = unit && ui.inspectedTile !== null ? `${unitDefinition(unit, CONTENT).name} → ${tileSummary(describeTile(view, ui.inspectedTile))} · 右侧可直接攻击或捕捉`
     : unit ? `${unitDefinition(unit, CONTENT).name} · 行动点 ${unit.actionLeft} · ${goToOrders.has(unit.id) ? `路标${goToEta(view, unit.id)}` : unit.actionLeft ? '点击高亮格直接移动，右键远处的格子设路标' : '本回合已行动'}`
+    : selectedTown && theme === 'painted' && document.documentElement.classList.contains('layout-phone')
+      ? `${cityArtName.textContent} · 人口 ${selectedTown.population}`
     : ui.selectedCity !== null ? `已选 ${cityName(view, ui.selectedCity)} · 在城市面板建造、训练或采购`
     : ui.inspectedTile !== null ? `查看：${tileSummary(describeTile(view, ui.inspectedTile))}`
     : '点选城市管理生产，点选单位执行行动，点任意地块查看详情；拖动地图平移，滚轮缩放。';
@@ -714,6 +734,15 @@ function ghostTiles(view: PlayerView): Set<number> {
   return tiles;
 }
 onMapArtChange(() => requestCanvasFrame());
+updateCityArt();
+void loadCitadels().then(() => {
+  cityButtons[1].disabled = false;
+  requestCanvasFrame();
+}, () => {
+  miniature = false;
+  cityButtons[1].title = '城邦图片加载失败，已使用原版';
+  updateCityArt();
+});
 function mapRenderInput(view: PlayerView, animation: AnimationFrame) {
   const paths = ui.selected === null ? {} : reachablePaths(view, ui.selected);
   const targets = ui.selected === null ? [] : actionTargets(view, ui.selected, ui.actionMode, ui.selectedBall).map(target => hexToIndex(target.position, view.map)!);

@@ -32,6 +32,7 @@ import { drawBasePainted } from './terrain.ts';
 import { MEDALLION, TOWN, medallionFrame, plate, rememberedTownSprite, townSprite, typeBadge, yieldRow } from './tokens.ts';
 import type { TownLook } from './tokens.ts';
 import { drawIcon } from '../../map-icons.ts';
+import { citadelSprite } from './citadel.ts';
 import { loadMapArt, mapArtKey } from './map-art.ts';
 
 const ROLE_MARK = { settler: '拓', builder: '工', trader: '商' } as const;
@@ -52,7 +53,8 @@ export type PaintedBackend = {
   lift(hex: Hex): number;
 };
 
-type Ctx = Draw & { dpr: number; typeOf(unit: UnitMarkIdentity): TypeId | null };
+type Bounds = Point & { halfWidth: number; halfHeight: number };
+type Ctx = Draw & { dpr: number; miniature: boolean; occupied: Bounds[]; northFlags: Map<number, number>; typeOf(unit: UnitMarkIdentity): TypeId | null };
 /** Medallion radius (CSS px) for a tile radius. */
 const medallionRadius = (radius: number) => Math.max(11, Math.min(25, radius * .5));
 /** The medallion centre sits a little above the tile centre; its pole stands on the front of the tile. */
@@ -99,6 +101,8 @@ function maxPips(g: CanvasRenderingContext2D, c: Point, m: number, max: NonNulla
 function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks = {}, scale = 1) {
   if (!d.onscreen(p)) return;
   const g = d.context, m = medallionRadius(d.radius) * scale, mb = bucket(m * d.dpr), k = m / mb, c = medallionCentre(p, d.radius * scale);
+  const extent = m * (o.max ? 1.65 : 1.12);
+  d.occupied.push({ ...c, halfWidth: extent, halfHeight: Math.max(extent, m * 1.32) });
   if (o.max) maxHalo(g, c, m, o.max.phase);
   const frame = medallionFrame({ ownerId: unit.ownerId, color: ownerColor(unit.ownerId), hostile: Boolean(o.hostile), spent: Boolean(o.spent) }, mb);
   g.drawImage(frame, c.x - MEDALLION.cx * m, c.y - MEDALLION.cy * m, frame.width * k, frame.height * k);
@@ -147,12 +151,24 @@ function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks =
 /** The boss medallion is larger (the flat map draws the boss at 1.5×). */
 const MAX_MEDALLION_SCALE = 1.35;
 
+// On the two northern tiles the small second flag belongs on the OUTSIDE
+// shoulder. Leave a population-sized gap even at 1× without changing hit tests.
+const populationRadius = (radius: number) => Math.max(7, Math.min(12, radius * .26));
+function flagPoint(d: Ctx, index: number, shared = false): Point {
+  const p = d.centers[index], side = d.northFlags.get(index);
+  if (shared) return { x: p.x + (side ?? 1) * d.radius * .62, y: p.y + d.radius * (side ? .08 : .3) };
+  if (!side) return p;
+  const clearance = populationRadius(d.radius) + 2 + medallionRadius(d.radius) * 1.12;
+  const offset = Math.min(d.radius * .21, Math.max(0, clearance - Math.sqrt(3) * d.radius / 2));
+  return { x: p.x + side * offset, y: p.y };
+}
+
 function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
-  const { context: g, centers, radius, scene } = d, posed = new Set(frame.poses.map(pose => pose.unit.id));
+  const { context: g, radius, scene } = d, posed = new Set(frame.poses.map(pose => pose.unit.id));
   const pokemonTiles = new Set(scene.units.filter(item => item.unit.kind === 'pokemon').map(item => item.index));
   const drawItem = (item: SceneUnit) => {
-    const shared = item.unit.kind !== 'pokemon' && pokemonTiles.has(item.index), base = centers[item.index];
-    const p = shared ? { x: base.x + radius * .62, y: base.y + radius * .3 } : base;
+    const shared = item.unit.kind !== 'pokemon' && pokemonTiles.has(item.index);
+    const p = flagPoint(d, item.index, shared);
     medallion(d, item.unit, p, { spent: item.actionLeft === 0, hostile: item.hostile, enraged: item.enraged, status: item.status, rank: item.rank, promotable: item.promotable, hp: item.hp,
       max: item.max, exhausted: item.exhausted }, shared ? .6 : item.max ? MAX_MEDALLION_SCALE : 1);
   };
@@ -184,6 +200,9 @@ function cityTownLook(city: SceneCity): TownLook {
   const population = city.population ?? (city.capital ? (era === 'late' ? 11 : era === 'middle' ? 6 : 3) : (era === 'late' ? 7 : era === 'middle' ? 4 : 2));
   return { color: ownerColor(city.ownerId), population, capital: city.capital, wonders: city.wonders ?? 0, era, damage: city.damage ?? 0 };
 }
+function liveTown(d: Ctx, city: SceneCity, R: number) {
+  return (d.miniature ? citadelSprite(d.scene, city, R) : undefined) ?? townSprite(cityTownLook(city), R, d.squash);
+}
 function drawCities(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d, R = bucket(radius * d.dpr), k = radius / R;
   for (const city of scene.cities) {
@@ -194,7 +213,7 @@ function drawCities(d: Ctx) {
       g.strokeStyle = 'rgba(255,214,110,.35)'; g.lineWidth = radius * .16; g.stroke();
       g.strokeStyle = '#F5CF62'; g.lineWidth = Math.max(2, radius * .05); g.stroke();
     }
-    const { town } = townSprite(cityTownLook(city), R, squash);
+    const { town } = liveTown(d, city, R);
     g.drawImage(town, p.x - TOWN.ox * radius, p.y - TOWN.oy * radius, town.width * k, town.height * k);
   }
 }
@@ -236,15 +255,53 @@ function drawGhosts(d: Ctx, zoom: number) {
   }
 }
 function drawTownLights(d: Ctx, level: number) {
-  const { context: g, centers, radius, scene, squash } = d, R = bucket(radius * d.dpr), k = radius / R;
+  const { context: g, centers, radius, scene } = d, R = bucket(radius * d.dpr), k = radius / R;
   g.save(); g.globalAlpha = level; g.globalCompositeOperation = 'lighter';
   for (const city of scene.cities) {
     const p = centers[city.index];
     if (!d.onscreen(p)) continue;
-    const { lights } = townSprite(cityTownLook(city), R, squash);
+    const { lights } = liveTown(d, city, R);
     g.drawImage(lights, p.x - TOWN.ox * radius, p.y - TOWN.oy * radius, lights.width * k, lights.height * k);
   }
   g.restore();
+}
+
+function freeLabel(d: Ctx, box: Bounds) {
+  return box.x - box.halfWidth >= 3 && box.x + box.halfWidth <= d.width - 3
+    && box.y - box.halfHeight >= 3 && box.y + box.halfHeight <= d.height - 3
+    && !d.occupied.some(other => Math.abs(box.x - other.x) < box.halfWidth + other.halfWidth
+      && Math.abs(box.y - other.y) < box.halfHeight + other.halfHeight);
+}
+
+function healthBar(g: CanvasRenderingContext2D, city: SceneCity, x: number, y: number, width: number) {
+  if (!city.hp || city.hp.current >= city.hp.max) return;
+  g.fillStyle = 'rgba(20,14,8,.9)'; g.beginPath(); g.roundRect(x, y, width, 5, 2.5); g.fill();
+  g.fillStyle = city.hp.current * 2 < city.hp.max ? '#E0604F' : '#7FD08A';
+  g.beginPath(); g.roundRect(x + 1, y + 1, (width - 2) * city.hp.current / city.hp.max, 3, 1.5); g.fill();
+}
+
+/** Reserve the gap between northern flags first. At the top edge use the shoulders, never the gate. */
+function compactLabel(d: Ctx, city: SceneCity, p: Point, color: string) {
+  const g = d.context, radius = d.radius, r = populationRadius(radius);
+  const bar = city.hp && city.hp.current < city.hp.max ? 6 : 0;
+  const x = Math.max(r + 5, Math.min(d.width - r - 5, p.x));
+  const north = p.y - radius * .96 - r - bar - Math.min(2, Math.max(0, radius - 23));
+  if (p.x < 0 || p.x > d.width || p.y < 0 || p.y > d.height) return;
+  const slots = [
+    { x, y: north }, { x, y: north - r }, { x, y: p.y - radius * .8 },
+    ...[-1, 1].map(side => ({ x: p.x + side * (radius * .86 + r), y: Math.max(r + 5, p.y - radius * .35) })),
+    { x, y: Math.max(r + 5, p.y - radius * .45) },
+  ];
+  const anchor = slots.find(point => freeLabel(d, { x: point.x, y: point.y + bar / 2, halfWidth: r + 1, halfHeight: r + 1 + bar / 2 }));
+  if (!anchor) return;
+  d.occupied.push({ x: anchor.x, y: anchor.y + bar / 2, halfWidth: r + 2, halfHeight: r + 2 + bar / 2 });
+  disc(g, anchor.x, anchor.y, r, darken(color, .28), '', undefined, OUTLINE);
+  g.beginPath(); g.arc(anchor.x, anchor.y, r - 1, 0, Math.PI * 2);
+  g.strokeStyle = city.selected ? '#FFF0B0' : BRASS; g.lineWidth = 1.5; g.stroke();
+  g.font = `800 ${Math.max(10, Math.round(r * 1.25))}px ${SERIF}`;
+  g.fillStyle = '#FFF8E6'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(city.population === undefined ? (city.ownerId === null ? '爪' : String(city.ownerId + 1)) : String(city.population), anchor.x, anchor.y + .5, 1.55 * r);
+  healthBar(g, city, anchor.x - r, anchor.y + r + 1, r * 2);
 }
 
 /** Ribbon banner: civ emblem, population medallion, name in serif, capital star / wonder crown, HP bar when damaged. */
@@ -254,7 +311,14 @@ function cityBanner(d: Ctx, city: SceneCity, p: Point) {
   g.font = `700 ${nameSize}px ${SERIF}`;
   const nameWidth = g.measureText(city.name).width, extra = (city.capital ? h * .8 : 0) + (city.wonders ? h * .8 : 0);
   const pop = city.population !== undefined ? h * .95 : 0, width = h * .9 + pop + nameWidth + extra + h * .7;
-  const left = p.x - width / 2 + h * .25, top = p.y - radius - h * .5;
+  const damaged = city.hp && city.hp.current < city.hp.max;
+  const left = p.x - width / 2 + h * .25, top = p.y - radius - h - (damaged ? 8 : 2);
+  const box = { x: p.x, y: top + h * .5, halfWidth: width / 2 + h * .6, halfHeight: h * .64 + (damaged ? 5 : 1) };
+  if (!freeLabel(d, box)) {
+    compactLabel(d, city, p, color);
+    return;
+  }
+  d.occupied.push(box);
   // Tails behind the body.
   for (const side of [-1, 1]) {
     const x = side < 0 ? left - h * .15 : left + width - h * .25;
@@ -298,30 +362,38 @@ function cityBanner(d: Ctx, city: SceneCity, p: Point) {
     g.beginPath(); g.moveTo(x - r, ey + r * .6); g.lineTo(x - r, ey - r * .4); g.lineTo(x - r * .45, ey); g.lineTo(x, ey - r * .7); g.lineTo(x + r * .45, ey); g.lineTo(x + r, ey - r * .4); g.lineTo(x + r, ey + r * .6); g.closePath();
     g.fillStyle = '#F6D46A'; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 1; g.stroke();
   }
-  if (city.hp && city.hp.current < city.hp.max) {
-    const barTop = top + h + 2, barLeft = left + h * .6, barWidth = width - h * .9;
-    g.fillStyle = 'rgba(20,14,8,.9)'; g.beginPath(); g.roundRect(barLeft, barTop, barWidth, 5, 2.5); g.fill();
-    g.fillStyle = city.hp.current * 2 < city.hp.max ? '#E0604F' : '#7FD08A'; g.beginPath(); g.roundRect(barLeft + 1, barTop + 1, (barWidth - 2) * city.hp.current / city.hp.max, 3, 1.5); g.fill();
-  }
+  healthBar(g, city, left + h * .6, top + h + 2, width - h * .9);
 }
 
 function drawYields(d: Ctx) {
   const { context: g, centers, radius, scene, squash } = d, all = scene.layers.yields && radius >= YIELD_MIN_RADIUS;
   if (!all && radius < 10) return;
+  const lowRows = new Set(scene.units.map(item => item.index));
+  for (const city of scene.cities) lowRows.add(neighbourIndexOf(scene, city.index, 0));
   const r = Math.max(4.5, Math.min(8.5, radius * .19)), rb = bucket(r * d.dpr), k = r / rb, fog = new Set(scene.fog);
+  // Paint the worked-tile outline under the coins, especially at the bridge.
+  for (const index of scene.workedTiles) {
+    const p = centers[index];
+    if (!d.onscreen(p)) continue;
+    hexPath(g, p.x, p.y, radius * .92, squash); g.strokeStyle = 'rgba(245,207,98,.75)'; g.lineWidth = Math.max(1.5, radius * .05); g.stroke();
+  }
   for (const row of scene.yields) {
     const p = centers[row.index];
     if (!d.onscreen(p) || (!all && !row.inFocus) || (fog.has(row.index) && !row.inFocus)) continue;
     const sprite = yieldRow(row.yields, rb);
     if (!sprite) continue;
     g.save(); if (!row.workable) g.globalAlpha = .45;
-    g.drawImage(sprite, p.x - sprite.width * k / 2, p.y + radius * .55 * squash - sprite.height * k / 2, sprite.width * k, sprite.height * k);
+    const side = d.northFlags.get(row.index);
+    const x = p.x + (side ?? 0) * radius * .15;
+    const y = p.y + radius * (side ? .65 : lowRows.has(row.index) ? .87 : .55) * squash;
+    const halfWidth = sprite.width * k / 2, halfHeight = sprite.height * k / 2;
+    d.occupied.push({ x, y, halfWidth, halfHeight });
+    g.drawImage(sprite, x - halfWidth, y - halfHeight, sprite.width * k, sprite.height * k);
     g.restore();
   }
   for (const index of scene.workedTiles) {
     const p = centers[index];
     if (!d.onscreen(p)) continue;
-    hexPath(g, p.x, p.y, radius * .92, squash); g.strokeStyle = 'rgba(245,207,98,.75)'; g.lineWidth = Math.max(1.5, radius * .05); g.stroke();
     disc(g, p.x - radius * .52, p.y - radius * .38 * squash, Math.max(5, radius * .16), '#F5CF62', '民', OUTLINE);
   }
 }
@@ -379,7 +451,7 @@ function drawInteraction(d: Ctx) {
   for (const target of scene.targets) {
     const p = centers[target.index];
     if (!d.onscreen(p)) continue;
-    const c = medallionCentre(p, radius), r = medallionRadius(radius) * 1.28, capture = target.mode === 'capture', color = capture ? '#F2B441' : '#FF6B5E';
+    const c = medallionCentre(flagPoint(d, target.index), radius), r = medallionRadius(radius) * 1.28, capture = target.mode === 'capture', color = capture ? '#F2B441' : '#FF6B5E';
     g.beginPath(); g.arc(c.x, c.y, r, 0, Math.PI * 2); g.strokeStyle = 'rgba(20,10,6,.8)'; g.lineWidth = Math.max(4, r * .2); g.stroke();
     g.setLineDash([r * .5, r * .28]); g.strokeStyle = target.pending ? '#FFF8E6' : color; g.lineWidth = Math.max(2, r * .1); g.stroke(); g.setLineDash([]);
     for (let q = 0; q < 4; q++) {
@@ -400,7 +472,7 @@ function drawInteraction(d: Ctx) {
 function drawSelection(d: Ctx, frame: AnimationFrame) {
   const { context: g, centers, radius, scene, squash } = d;
   if (scene.selectedUnit !== null && !frame.poses.length && d.onscreen(centers[scene.selectedUnit])) {
-    const p = centers[scene.selectedUnit], c = medallionCentre(p, radius), r = medallionRadius(radius) * 1.2;
+    const p = centers[scene.selectedUnit], c = medallionCentre(flagPoint(d, scene.selectedUnit), radius), r = medallionRadius(radius) * 1.2;
     g.beginPath(); g.ellipse(p.x, p.y + radius * .5 * squash, radius * .62, radius * .62 * squash * .55, 0, 0, Math.PI * 2);
     g.strokeStyle = 'rgba(255,214,110,.5)'; g.lineWidth = radius * .1; g.stroke();
     g.beginPath(); g.arc(c.x, c.y, r, 0, Math.PI * 2);
@@ -650,7 +722,14 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       const span = scene.wrap ? mapSpan(scene) * camera.zoom : 0;
       const copies = copyShifts(scene, camera, width, radius * 4).map(shift => ({ shift, centers: shift === 0 ? centers : centers.map(p => ({ x: p.x + shift, y: p.y })) }));
       const budget = { particles: PARTICLE_CAP }, typeOf = typeReader(view);
-      const all: Ctx[] = copies.map(copy => ({ context, width, height, radius, centers: copy.centers, onscreen, scene, shift: copy.shift, span, budget, squash, liftAt: () => 0, dpr, typeOf }));
+      const occupied: Bounds[] = [], miniature = options.citadels?.() ?? false;
+      const northFlags = new Map<number, number>();
+      for (const city of scene.cities) {
+        if (city.population === undefined) continue;
+        northFlags.set(neighbourIndexOf(scene, city.index, 2), -1);
+        northFlags.set(neighbourIndexOf(scene, city.index, 1), 1);
+      }
+      const all: Ctx[] = copies.map(copy => ({ occupied, miniature, northFlags, context, width, height, radius, centers: copy.centers, onscreen, scene, shift: copy.shift, span, budget, squash, liftAt: () => 0, dpr, typeOf }));
       const indexOf = (hex: Hex) => hexToIndex(hex, scene);
       const viewKey = `${generation}|${mapArtKey()}|painted${squash}|${deviceWidth}x${deviceHeight}@${dpr}|${camera.x},${camera.y},${camera.zoom}`;
       const settled = viewKey === lastView;
@@ -718,7 +797,11 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       }
       for (const item of all) drawGhosts(item, camera.zoom);
       for (const item of all) drawUnits(item, frame, camera);
-      // City banners over the flags (city names stay readable); they sit low enough to cover only the rim of a flag above.
+      // Use actual projected positions (including animated flags and seam copies) in both art modes.
+      if (!far) for (const item of all) for (const badge of scene.badges) {
+        const p = item.centers[badge.index], r = Math.max(12, radius * .66) * .56 + (badge.luxury ? 4 : 1);
+        if (onscreen(p)) occupied.push({ x: p.x, y: p.y - radius * .5, halfWidth: r, halfHeight: r });
+      }
       for (const item of all) drawBanners(item);
       for (const item of all) drawInteraction(item);
       for (const item of all) drawGoTo(item);
