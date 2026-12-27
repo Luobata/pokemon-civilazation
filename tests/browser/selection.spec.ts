@@ -184,3 +184,43 @@ for (const width of [390, 768, 1280]) test(`selected unit controls fit a ${width
   else expect(panel.x).toBeGreaterThan(map.width / 2);
   expect(panel.x + panel.width).toBeLessThanOrEqual(width);
 });
+
+test('PT-14: a zoomed-out painted portrait wins over the ground behind it, outside the disk the ground wins', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.goto('/?theme=painted&seed=12345');
+  await page.locator('#animate').uncheck();
+  const sample = await page.evaluate(async () => {
+    const { session, camera, developerAdapter } = await import('/src/browser/main.ts' as string);
+    const { HEX_RADIUS, hexToWorld } = await import('/src/browser/camera.ts' as string);
+    const { hexToIndex } = await import('/src/core/hex.ts' as string);
+    const { portraitAt } = await import('/src/browser/shell/input.ts' as string);
+    const view = session.getView();
+    const unit = view.units.find((u: { ownerId: number; kind: string }) => u.ownerId === view.playerId && u.kind === 'pokemon');
+    const origin = hexToWorld(unit.position), canvas = document.querySelector('#map')!;
+    const rect = canvas.getBoundingClientRect(), x = 450, y = 380;
+    Object.assign(camera, { zoom: 1, x: x - origin.x, y: y - origin.y });
+    canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 1000, clientX: rect.x + x, clientY: rect.y + y }));
+    const cy = y - HEX_RADIUS * camera.zoom * .28;
+    const index = hexToIndex(unit.position, view.map);
+    const inside = { x: x + 3, y: cy - 9 };
+    const outside = [{ x, y: cy - 13 }, { x: x - 13, y: cy }, { x: x + 13, y: cy }]
+      .find(p => !portraitAt(p, view, camera) && developerAdapter.pickTile(p.x, p.y) !== index);
+    if (!outside) throw new Error('Need an exposed terrain edge');
+    const screen = (p: { x: number; y: number }) => ({ x: rect.x + p.x, y: rect.y + p.y });
+    return { id: unit.id, index, inside: screen(inside), outside: screen(outside), base: screen({ x, y }),
+      behind: developerAdapter.pickTile(inside.x, inside.y), edge: developerAdapter.pickTile(outside.x, outside.y) };
+  });
+  expect(sample.behind).not.toBe(sample.index);
+  await page.mouse.click(sample.inside.x, sample.inside.y);
+  await expect(page.locator('#unit-select')).toHaveValue(String(sample.id));
+  await page.locator('#clear-selection').click();
+  await page.mouse.click(sample.outside.x, sample.outside.y);
+  await expect(page.locator('#tile-info')).toBeVisible();
+  const expected = await page.evaluate(async index => {
+    const { session } = await import('/src/browser/main.ts' as string);
+    return (await import('/src/browser/tile-coords.ts' as string)).tileCoords(index, session.getView().map);
+  }, sample.edge);
+  await expect(page.locator('#tile-info .tile-coords')).toHaveText(expected);
+  await page.mouse.click(sample.base.x, sample.base.y);
+  await expect(page.locator('#unit-select')).toHaveValue(String(sample.id));
+});

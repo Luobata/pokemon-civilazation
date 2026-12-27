@@ -95,9 +95,7 @@ test('world page: next-action cards from the own view only, locate centres the c
   tip = await hoverTip(page, bracket.locator('.title-count'));
   await expect(tip).toContainText('四天王最多算 1 个');
 
-  // Civ-term hints still work on the page.
-  await panel.locator('[data-civ-hint="overlord"]').hover();
-  await expect(page.locator('#civ-hint-card')).toContainText('《文明 6》的城邦');
+  await expect(panel).not.toContainText(/文明\s*6[：:]/);
 
   // Locate: shift the camera by whole map copies first (the wrapped map looks the same), then click 定位 on the gym card.
   const gymTile = Number(await gymCard.locator('[data-locate-tile]').getAttribute('data-locate-tile'));

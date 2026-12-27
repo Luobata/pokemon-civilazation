@@ -28,7 +28,6 @@ const resourceIcon = (id: string, size: number, label?: string) => (MAP_ICON_NAM
   ? uiIcon(id as UiIconName, { size, label }) : uiIcon('essence', { size, label });
 const resourceName = (id: string): string => (WORLD_DEFINITIONS.berries as Record<string, { name: string }>)[id]?.name ?? (WORLD_DEFINITIONS.stones as Record<string, { name: string }>)[id]?.name ?? id;
 import { parseAuditAction } from '../audit/commands.ts';
-import { civHint } from './civ-hint.ts';
 import { researchBookMarkup } from './research-card.ts';
 import { artImage, statChip, uiIcon } from './ui-icons.ts';
 import type { UiIconName } from './ui-icons.ts';
@@ -127,7 +126,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   const world = exp.world, records = Object.values(world.player?.pokedex ?? {});
   if (CONTENT.regionalDex) html += card('s22-pokedex', '地区图鉴与探索胜利', `${regionalDexMarkup(view, CONTENT)}${researchBookMarkup(view, CONTENT)}`);
   else html += card('s22-pokedex', '图鉴与探索胜利', `<p class="world-stats">${statChip('pokedex', `${records.filter(record => record.observed && (record.battled || record.captured)).length}/${world.victory?.targetDocumentedSpecies ?? 18}`, '完整记录')}${statChip('class:scout', records.filter(record => record.observed).length, '观察')}${statChip('swords', records.filter(record => record.battled).length, '对战')}${statChip('pokeBall', dexCaptureCounts(view, records).caught, '捕捉')}${dexCaptureCounts(view, records).owned ? statChip('star', dexCaptureCounts(view, records).owned, '拥有（初始伙伴，非捕捉）') : ''}</p><p class="unit-note">已观察且战斗或捕捉的物种计入完整记录。</p><div class="dex-strip">${records.filter(record => record.observed).map(record => `<span class="dex-entry${record.battled || record.captured ? ' documented' : ''}">${artImage(pokemonSpritePath(record.speciesId), { size: 40, label: `${CONTENT.species[record.speciesId].name}${isStarterRecord(view, record) ? ' · 拥有（初始伙伴）' : record.captured ? ' · 已捕捉' : record.battled ? ' · 已对战' : ' · 已观察'}` })}${isStarterRecord(view, record) ? uiIcon('star', { size: 12, className: 'dex-mark' }) : record.captured ? uiIcon('pokeBall', { size: 12, className: 'dex-mark' }) : record.battled ? uiIcon('swords', { size: 12, className: 'dex-mark' }) : ''}</span>`).join('') || '<p>尚未观察</p>'}</div>${researchBookMarkup(view, CONTENT)}`);
-  html += card('s18-nests', `暴走巢穴 ${civHint('nest')}`, '<p>靠近巢穴后派宝可梦清剿，消耗行动点；巢穴会周期性派出敌对野生单位。</p>'
+  html += card('s18-nests', `暴走巢穴`, '<p>靠近巢穴后派宝可梦清剿，消耗移动力；巢穴会周期性派出敌对野生单位。</p>'
     + world.nests.map(nest => {
       const row = `<p class="world-row">${uiIcon('nest', { size: 28 })}<span class="world-row-name">巢穴 #${nest.id} <small>(${nest.position.q},${nest.position.r})</small></span><span class="hp-bar" role="img" aria-label="HP ${nest.hp}/${nest.maxHp}" title="HP ${nest.hp}/${nest.maxHp}"><span style="width:${Math.round(nest.hp * 100 / Math.max(1, nest.maxHp))}%"></span></span>${statChip('heart', `${nest.hp}/${nest.maxHp}`, 'HP')}${statChip('turns', nest.nextSpawnRound, '下次刷新（轮）')}</p>`;
       if (!unit) return row;
@@ -139,7 +138,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
       const previewText = `预计造成 ${preview.damage} 伤害（${preview.clears ? '本次可清除' : `巢穴余 ${preview.nestHpAfter}/${nest.maxHp}`}），受反击 ${preview.counter}（#${unit.id} 余 ${preview.unitHpAfter}/${species.maxHp} HP）`;
       return row + `<div class="nest-action-row">${button(`以 #${unit.id} 清剿`, { type: 'ClearNest', unitId: unit.id, nestId: nest.id }, canClear, blocker ? `${blocker} · ${previewText}` : previewText)}<small class="nest-clear-preview">${escape(previewText)}${blocker ? ` · ${escape(blocker)}` : ''}</small></div>`;
     }).join(''));
-  html += card('s19-overlords', `霸主与羁绊 ${civHint('overlord')}`, '<p>附近城市可用 10 食物或 20 金币供奉，每轮一次。羁绊 15/40/75 解锁视野与本地产出。</p>'
+  html += card('s19-overlords', `霸主与羁绊`, '<p>附近城市可用 10 食物或 20 金币供奉，每轮一次。羁绊 15/40/75 解锁视野与本地产出。</p>'
     + world.overlords.map(site => {
       const maxed = site.bond >= WORLD_DEFINITIONS.overlords.tier3Bond;
       const inReach = city ? hexDistance(city.position, site.position, view.map) <= WORLD_DEFINITIONS.overlords.reach : false;
@@ -158,7 +157,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
           + `${button('供奉金币', { type: 'OfferToOverlord', overlordId: site.id, cityId: city.id, currency: 'gold' }, !goldReason, goldReason)}`
           + `${maxed ? `<small class="overlord-max-note">已达最高档（羁绊 ${WORLD_DEFINITIONS.overlords.tier3Bond}）</small>` : ''}</div>` : '');
     }).join(''));
-  html += card('s20-berries', `树果、进化石与满意度 ${civHint('satisfaction')}`, `<p class="world-stats">${statChip('satisfaction', `${world.player?.satisfaction ?? 0}/100`, '满意度')}</p><p class="unit-note">移动到资源地块后采集；树果提供食物与满意度，石头存入库存。</p>`
+  html += card('s20-berries', `树果、进化石与满意度`, `<p class="world-stats">${statChip('satisfaction', `${world.player?.satisfaction ?? 0}/100`, '满意度')}</p><p class="unit-note">移动到资源地块后采集；树果提供食物与满意度，石头存入库存。</p>`
     + world.resources.map(site => `<p class="world-row">${resourceIcon(site.definitionId, 24)}<span class="world-row-name">${escape(resourceName(site.definitionId))} <small>(${site.position.q},${site.position.r})</small></span>${statChip('check', site.remaining, '剩余')}</p>`
       + (unit ? button('采集', { type: 'HarvestResource', unitId: unit.id, tileIndex: site.tileIndex }, Boolean(unit.actionLeft) && site.remaining > 0 && hexDistance(unit.position, site.position, view.map) === 0) : '')).join('')
     + `<p class="world-stats">进化石：${Object.entries(world.player?.stoneInventory ?? {}).map(([id, count]) => `<span class="icon-stat" role="img" aria-label="${escape(resourceName(id))} ${count}" title="${escape(resourceName(id))} ${count}">${resourceIcon(id, 18)}<b aria-hidden="true">${count}</b></span>`).join('') || '无'}</p>`
@@ -185,7 +184,7 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   const rare = exp.rareBerries;
   if (rare) {
     const partners = exp.civilization.relations.filter(relation => relation.tradeSinceRound !== null && !relation.targetEliminated);
-    html += card('s38-rare-berries', `稀有树果 ${rare.distinct}/${RARE_BERRY_IDS.length}${rare.festival ? ' · 丰收节' : ''} ${civHint('rareBerry')}`, `<p>城市耕作稀有树果地块即拥有该种类。每拥有一种：满意度每轮 +${RARE_BERRY_RULES.satisfactionPerType}、各城羁绊每轮 +${RARE_BERRY_RULES.bondPerType}；拥有 ${RARE_BERRY_RULES.festivalTypes} 种时进入丰收节，每城食物 +1。</p>`
+    html += card('s38-rare-berries', `稀有树果 ${rare.distinct}/${RARE_BERRY_IDS.length}${rare.festival ? ' · 丰收节' : ''}`, `<p>城市耕作稀有树果地块即拥有该种类。每拥有一种：满意度每轮 +${RARE_BERRY_RULES.satisfactionPerType}、各城羁绊每轮 +${RARE_BERRY_RULES.bondPerType}；拥有 ${RARE_BERRY_RULES.festivalTypes} 种时进入丰收节，每城食物 +1。</p>`
       + `<ul class="rare-berry-list">${RARE_BERRY_IDS.map(id => `<li class="${rare.owned[id] ? 'owned' : ''}"><b>${RARE_BERRIES[id].mark}</b>${RARE_BERRIES[id].name} · ${({ forest: '森林', mountain: '山地', desert: '荒漠', grassland: '草原', snow: '雪原', ocean: '海洋' } as Record<string, string>)[RARE_BERRIES[id].biome]} · 拥有 ${rare.owned[id]}</li>`).join('')}</ul>`
       + (partners.length ? `<p>多余的一份可以赠送给贸易伙伴：信任 +${RARE_BERRY_RULES.giftTrust}，自己获得 ${RARE_BERRY_RULES.giftGold} 金币，同一伙伴每 ${RARE_BERRY_RULES.giftCooldown} 轮一次。</p>`
         + partners.map(relation => RARE_BERRY_IDS.filter(id => rare.owned[id] >= 2).map(id => button(`赠送${RARE_BERRIES[id].name}给${civName(view, relation.targetPlayerId)}`, { type: 'GiftBerry', targetPlayerId: relation.targetPlayerId, berry: id })).join('')).join('')
@@ -194,8 +193,8 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   const contest = exp.contests;
   if (contest) {
     const leader = [...contest.rivals].sort((a, b) => b.appeal - a.appeal)[0];
-    html += card('s39-contests', `华丽大赛 · 人气 ${contest.own.appeal}/${contest.target} ${civHint('contest')}`, `<p>华丽大赛馆每轮产出人气：每座馆 +${CONTEST_RULES.perHall}，再按已登记物种、稀有物种、稀有树果种类和属性道馆加成（每座馆最多 +${CONTEST_RULES.hallCap}）。人气达到 ${contestMinimum(view, CONTENT)} 且为每个对手的 ${CONTEST_RULES.winRatio} 倍时获得华丽大赛胜利。</p>`
-      + `<p>当前每轮 +${contest.own.perRound} · 大赛馆 ${contest.own.halls.length} 座${Object.keys(contest.own.building).length ? ` · 建造中 ${Object.entries(contest.own.building).map(([id, progress]) => `${escape(cityName(view, Number(id)))} ${progress}/${CONTEST_RULES.hallCost}`).join('、')}` : ''}${leader ? ` · 最高对手：文明 ${leader.playerId + 1} ${leader.appeal}` : ''}</p>`
+    html += card('s39-contests', `华丽大赛 · 人气 ${contest.own.appeal}/${contest.target}`, `<p>华丽大赛馆每轮产出人气：每座馆 +${CONTEST_RULES.perHall}，再按已登记物种、稀有物种、稀有树果种类和属性道馆加成（每座馆最多 +${CONTEST_RULES.hallCap}）。人气达到 ${contestMinimum(view, CONTENT)} 且为每个对手的 ${CONTEST_RULES.winRatio} 倍时获得华丽大赛胜利。</p>`
+      + `<p>当前每轮 +${contest.own.perRound} · 大赛馆 ${contest.own.halls.length} 座${Object.keys(contest.own.building).length ? ` · 建造中 ${Object.entries(contest.own.building).map(([id, progress]) => `${escape(cityName(view, Number(id)))} ${progress}/${CONTEST_RULES.hallCost}`).join('、')}` : ''}${leader ? ` · 最高对手：${civName(view, leader.playerId)} ${leader.appeal}` : ''}</p>`
       + (!treeGateOpen(player, 'contestHall') ? `<p id="contest-hall-locked">建造大赛馆需要先研究「${techOf(contentForView(view), TREE_GATES.contestHall).name}」。</p>`
         : city ? button(`在${cityName(view, city.id)}建造大赛馆 · ${CONTEST_RULES.hallGold} 金`, { type: 'BuildContestHall', cityId: city.id }, player.gold >= CONTEST_RULES.hallGold && !contest.own.halls.includes(city.id) && contest.own.building[city.id] === undefined) : '')
       // Playtest 2026-11 U7: the button says how long the cooldown still runs (and any other reason it is off).
@@ -235,24 +234,22 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
         ? `<p class="faith-stats">供奉点 <b class="num">${offeringNow.offeringPoints}/${offeringCap}</b>（上限 ${FAITH_V30_TUNING.offeringCapBase} + ${FAITH_V30_TUNING.offeringCapPerSanctuary} × ${ownSanctuaries} 圣所）· 累计 <b class="num">${offeringNow.lifetimeOfferings}</b>${mineFaith ? ` · 当前可选 <b class="num">${readyTargets}</b> 城` : ''}</p>`
         : `<p>供奉点 ${offeringNow.offeringPoints} · 累计 ${offeringNow.lifetimeOfferings}</p>`);
     if (!mineFaith) {
-      {
-        const legendCards = `<div class="faith-legend-cards" aria-label="神兽效果对比">${LEGEND_IDS.map(id => {
-          const info = LEGENDS[id], taker = legendFaith.faiths.find(item => item.legend === id);
-          const types = info.types.map(typeId => TYPE_NAMES[typeId]).join('/');
-          return `<button type="button" class="faith-legend-card${taker ? ' is-taken' : ''}${id === free[0] ? ' is-selected' : ''}" data-pick-legend="${id}" style="--legend:${info.color}"${disabled || taker ? ' disabled' : ''}>
-            <span class="faith-card-head"><b>${info.mark}</b><strong>${escape(info.name)}</strong><small>${escape(types)}</small></span>
-            <span class="faith-card-desc">${escape(info.blessing)}</span>
-            <em class="faith-card-state">${taker ? `已被${escape(civName(view, taker.founderId))}创立` : '可选'}</em>
-          </button>`;
-        }).join('')}</div>`;
-        body += free.length ? `<div class="faith-found">${legendCards}<label>已选传说<select id="faith-legend">${free.map(id => `<option value="${id}">${LEGENDS[id].name} · ${LEGENDS[id].blessing}</option>`).join('')}</select></label>`
-          + `<fieldset class="faith-tenets"><legend>教义效果对比（选 2 条）</legend><div class="faith-tenet-cards">${TENET_IDS.map(id => `<label class="faith-tenet-card"><input type="checkbox" data-tenet="${id}"><span><b>${TENETS[id].name}</b><small>${TENETS[id].description}</small></span></label>`).join('')}</div></fieldset>`
-          + `<button type="button" id="found-faith" ${disabled || offeringNow.lifetimeOfferings < FAITH_RULES.foundLifetime || offeringNow.offeringPoints < FAITH_RULES.foundCost ? 'disabled' : ''}>创立信仰 · ${FAITH_RULES.foundCost} 供奉点</button></div>`
-          : `${legendCards}<p>五位传说都已被其他文明选择。</p>`;
-      }
+      const legendCards = `<div class="faith-legend-cards" aria-label="神兽效果对比">${LEGEND_IDS.map(id => {
+        const info = LEGENDS[id], taker = legendFaith.faiths.find(item => item.legend === id);
+        const types = info.types.map(typeId => TYPE_NAMES[typeId]).join('/');
+        return `<button type="button" class="faith-legend-card${taker ? ' is-taken' : ''}${id === free[0] ? ' is-selected' : ''}" data-pick-legend="${id}" style="--legend:${info.color}"${disabled || taker ? ' disabled' : ''}>
+          <span class="faith-card-head"><b>${info.mark}</b><strong>${escape(info.name)}</strong><small>${escape(types)}</small></span>
+          <span class="faith-card-desc">${escape(info.blessing)}</span>
+          <em class="faith-card-state">${taker ? `已被${escape(civName(view, taker.founderId))}创立` : '可选'}</em>
+        </button>`;
+      }).join('')}</div>`;
+      body += free.length ? `<div class="faith-found">${legendCards}<label>已选传说<select id="faith-legend">${free.map(id => `<option value="${id}">${LEGENDS[id].name} · ${LEGENDS[id].blessing}</option>`).join('')}</select></label>`
+        + `<fieldset class="faith-tenets"><legend>教义效果对比（选 2 条）</legend><div class="faith-tenet-cards">${TENET_IDS.map(id => `<label class="faith-tenet-card"><input type="checkbox" data-tenet="${id}"><span><b>${TENETS[id].name}</b><small>${TENETS[id].description}</small></span></label>`).join('')}</div></fieldset>`
+        + `<button type="button" id="found-faith" ${disabled || offeringNow.lifetimeOfferings < FAITH_RULES.foundLifetime || offeringNow.offeringPoints < FAITH_RULES.foundCost ? 'disabled' : ''}>创立信仰 · ${FAITH_RULES.foundCost} 供奉点</button></div>`
+        : `${legendCards}<p>五位传说都已被其他文明选择。</p>`;
     } else {
       const spreadPrice = FAITH_RULES.spreadCost - (mineFaith.tenets.includes('missionaries') ? 5 : 0);
-      body += `<p class="faith-own" style="--legend:${LEGENDS[mineFaith.legend].color}"><b>${LEGENDS[mineFaith.legend].mark}</b>${LEGENDS[mineFaith.legend].name}信仰 · ${mineFaith.followers}/${legendFaith.totalCities} 座城市（全图至少 ${minimum} 座，需 ${target} 座皈依，每个在场对手至少 1 座${"，出局对手须旧首都皈依"}）· 教义：${mineFaith.tenets.map(id => TENETS[id].name).join('、')}</p>`
+      body += `<p class="faith-own" style="--legend:${LEGENDS[mineFaith.legend].color}"><b>${LEGENDS[mineFaith.legend].mark}</b>${LEGENDS[mineFaith.legend].name}信仰 · ${mineFaith.followers}/${legendFaith.totalCities} 座城市（全图至少 ${minimum} 座，需 ${target} 座皈依，每个在场对手至少 1 座，出局对手须旧首都皈依）· 教义：${mineFaith.tenets.map(id => TENETS[id].name).join('、')}</p>`
         + (`<p>${LEGENDS[mineFaith.legend].blessing}。传播：基础 ${spreadPrice} 供奉点（对交战方 +50%），目标须当前可见，且在改宗满 ${FAITH_V30_TUNING.spreadSourceMinRounds} 轮的己方信仰城 ${FAITH_RULES.spreadRange} 格内；每城每回合限传 ${FAITH_V30_TUNING.spreadLimitPerTargetPerRound} 次。信仰城市每轮向 ${FAITH_RULES.passiveRange} 格内自然传播 ${FAITH_RULES.passivePressure} 压力，压力达 ${FAITH_RULES.convertAt} 时改宗。</p>`
             + `<div class="faith-targets" id="faith-spread-targets"><p class="section-label">当前可见的传教目标</p>${v30Targets.length
               ? `<ul class="faith-target-list">${v30Targets.map(({ city: targetCity, status }) => {
@@ -279,50 +276,48 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
               </details>` : ''}</div>`);
     }
     body += `<ul class="faith-list">${legendFaith.faiths.map(item => `<li style="--legend:${LEGENDS[item.legend].color}"><b>${LEGENDS[item.legend].mark}</b>${civName(view, item.founderId)} · ${LEGENDS[item.legend].name} · ${item.followers} 城</li>`).join('') || '<li>尚无信仰</li>'}</ul>`;
-    html += card('s40-faith', `传说信仰${mineFaith ? ` · ${LEGENDS[mineFaith.legend].name}` : ''} ${civHint('faith')}`, body);
+    html += card('s40-faith', `传说信仰${mineFaith ? ` · ${LEGENDS[mineFaith.legend].name}` : ''}`, body);
   }
   const civ = exp.civilization, faith = civ.player;
-  {
-    const { offering, phantoms } = CIVILIZATION_CONTENT;
-    const remaining = phantoms.definitions.filter(definition => !faith.summonedPhantomIds.includes(definition.id));
-    const capped = offeringCap !== null;
-    const eligible = ownSanctuaries > 0 || (city && (exp.essences?.gyms.some(gym => gym.cityId === city.id)
-      || contest?.own.halls.includes(city.id)));
-    const reason = !eligible ? '需持有圣所，或在本城建成属性道馆或华丽大赛馆。'
-      : city && faith.offeredThisRoundByCity[city.id] ? '本城本轮已供奉。'
-        : !underCap ? `已达供奉上限（${offeringCap} 点）` : undefined;
-    const gained = capped ? Math.min(offering.points, offeringCap - faith.offeringPoints) : offering.points;
-    const preview = reason ?? `本次实得 +${gained} 点${capped && faith.offeringPoints + gained === offeringCap ? `，将达上限 ${offeringCap}` : ''}。${gained < offering.points ? '仍扣全价，可先传教或召唤腾出容量。' : ''}`;
-    const { offeringCapBase, offeringCapPerSanctuary } = FAITH_V30_TUNING;
-    const needed = Math.ceil((faith.nextPhantomCost - offeringCapBase) / offeringCapPerSanctuary);
-    const summonNote = !remaining.length ? '五类幻影均已召唤。'
-      : `第 ${faith.summonedPhantomIds.length + 1} 次召唤需 ${faith.nextPhantomCost} 点${capped && faith.nextPhantomCost > offeringCap
-        ? `，高于当前上限 ${offeringCap}。需持有 ${needed} 座圣所将上限升至 ${offeringCapBase + needed * offeringCapPerSanctuary}（当前 ${ownSanctuaries} 座）`
-        : ''}。剩余可选 ${remaining.length} 类。`;
-    const intro = capped
-      ? `<p>供奉点 <b class="num">${faith.offeringPoints}/${offeringCap}</b> · 己方圣所 ${ownSanctuaries} 座</p>`
-        + (city ? `<p>${escape(cityName(view, city.id))} · 每轮一次，消耗 ${offering.foodCost} 食物或 ${offering.goldCost} 金币。<strong>${preview}</strong></p>` : '')
-      : `<p>供奉点 <b class="num">${faith.offeringPoints}</b> · 下次召唤 ${faith.nextPhantomCost}。控制圣所后，每城每轮可用 10 食物或 20 金币换 5 点。</p>`;
-    html += card('s23-faith', `供奉与幻影（传奇训练家） ${civHint('phantom')}`, intro
-      + (city ? button('供奉食物', { type: 'MakeOffering', cityId: city.id, resource: 'food' }, !reason && city.food >= offering.foodCost, capped ? reason : undefined)
-        + button('供奉金币', { type: 'MakeOffering', cityId: city.id, resource: 'gold' }, !reason && player.gold >= offering.goldCost, capped ? reason : undefined) : '')
-      + (capped ? `<p>${summonNote}幻影仅能使用一次。</p>` : '<p>幻影仅能使用一次，召唤费用每次 +15；效果与名人堂可在审计台逐项查看。</p>')
-      + remaining.map(definition =>
-        button(`召唤${definition.name}`, { type: 'SummonPhantom', category: definition.id }, faith.offeringPoints >= faith.nextPhantomCost)).join('')
-      + faith.activePhantoms.map(phantomId => {
-        const action: Command['action'] = { type: 'ActivatePhantom', phantomId,
-          ...((phantomId === 'engineer' || phantomId === 'artist') && city ? { cityId: city.id } : {}),
-          ...(phantomId === 'general' ? { unitIds: own.slice(0, 6).map(unit => unit.id) } : {}) };
-        return button(`发动${CIVILIZATION_CONTENT.phantoms.definitions.find(definition => definition.id === phantomId)?.name ?? phantomId}`, action,
-          phantomId !== 'scientist' || player.research.techId !== null);
-      }).join('') + `<p>名人堂：${escape(faith.hallOfFame.join('、') || '暂无')}</p>`);
-  }
+  const { offering, phantoms } = CIVILIZATION_CONTENT;
+  const remaining = phantoms.definitions.filter(definition => !faith.summonedPhantomIds.includes(definition.id));
+  const capped = offeringCap !== null;
+  const eligible = ownSanctuaries > 0 || (city && (exp.essences?.gyms.some(gym => gym.cityId === city.id)
+    || contest?.own.halls.includes(city.id)));
+  const reason = !eligible ? '需持有圣所，或在本城建成属性道馆或华丽大赛馆。'
+    : city && faith.offeredThisRoundByCity[city.id] ? '本城本轮已供奉。'
+      : !underCap ? `已达供奉上限（${offeringCap} 点）` : undefined;
+  const gained = capped ? Math.min(offering.points, offeringCap - faith.offeringPoints) : offering.points;
+  const preview = reason ?? `本次实得 +${gained} 点${capped && faith.offeringPoints + gained === offeringCap ? `，将达上限 ${offeringCap}` : ''}。${gained < offering.points ? '仍扣全价，可先传教或召唤腾出容量。' : ''}`;
+  const { offeringCapBase, offeringCapPerSanctuary } = FAITH_V30_TUNING;
+  const needed = Math.ceil((faith.nextPhantomCost - offeringCapBase) / offeringCapPerSanctuary);
+  const summonNote = !remaining.length ? '五类幻影均已召唤。'
+    : `第 ${faith.summonedPhantomIds.length + 1} 次召唤需 ${faith.nextPhantomCost} 点${capped && faith.nextPhantomCost > offeringCap
+      ? `，高于当前上限 ${offeringCap}。需持有 ${needed} 座圣所将上限升至 ${offeringCapBase + needed * offeringCapPerSanctuary}（当前 ${ownSanctuaries} 座）`
+      : ''}。剩余可选 ${remaining.length} 类。`;
+  const intro = capped
+    ? `<p>供奉点 <b class="num">${faith.offeringPoints}/${offeringCap}</b> · 己方圣所 ${ownSanctuaries} 座</p>`
+      + (city ? `<p>${escape(cityName(view, city.id))} · 每轮一次，消耗 ${offering.foodCost} 食物或 ${offering.goldCost} 金币。<strong>${preview}</strong></p>` : '')
+    : `<p>供奉点 <b class="num">${faith.offeringPoints}</b> · 下次召唤 ${faith.nextPhantomCost}。控制圣所后，每城每轮可用 10 食物或 20 金币换 5 点。</p>`;
+  html += card('s23-faith', `供奉与幻影（传奇训练家）`, intro
+    + (city ? button('供奉食物', { type: 'MakeOffering', cityId: city.id, resource: 'food' }, !reason && city.food >= offering.foodCost, capped ? reason : undefined)
+      + button('供奉金币', { type: 'MakeOffering', cityId: city.id, resource: 'gold' }, !reason && player.gold >= offering.goldCost, capped ? reason : undefined) : '')
+    + (capped ? `<p>${summonNote}幻影仅能使用一次。</p>` : '<p>幻影仅能使用一次，召唤费用每次 +15；效果与名人堂可在审计台逐项查看。</p>')
+    + remaining.map(definition =>
+      button(`召唤${definition.name}`, { type: 'SummonPhantom', category: definition.id }, faith.offeringPoints >= faith.nextPhantomCost)).join('')
+    + faith.activePhantoms.map(phantomId => {
+      const action: Command['action'] = { type: 'ActivatePhantom', phantomId,
+        ...((phantomId === 'engineer' || phantomId === 'artist') && city ? { cityId: city.id } : {}),
+        ...(phantomId === 'general' ? { unitIds: own.slice(0, 6).map(unit => unit.id) } : {}) };
+      return button(`发动${CIVILIZATION_CONTENT.phantoms.definitions.find(definition => definition.id === phantomId)?.name ?? phantomId}`, action,
+        phantomId !== 'scientist' || player.research.techId !== null);
+    }).join('') + `<p>名人堂：${escape(faith.hallOfFame.join('、') || '暂无')}</p>`);
   html += card('s24-sanctuaries', '圣所挑战与起源胜利 · 80 金建立', '<p>派单位抵达圣所，支付 80 金币建立。部署最多三只宝可梦在两格内挑战守卫，队伍消耗行动并承受战损；集齐四块石板获得起源胜利。</p>'
     + civ.sanctuaries.map(site => {
       const onSite = own.find(unit => hexDistance(unit.position, site.position, view.map) === 0);
       const tileIdx = hexToIndex(site.position, view.map);
       const locate = tileIdx !== null ? locateButton(tileIdx, site.name) : '';
-      if ((tileIdx === null || !view.visibleTileIds.includes(tileIdx))) {
+      if (tileIdx === null || !view.visibleTileIds.includes(tileIdx)) {
         return `<div class="world-row sanctuary-row is-fogged"><span class="world-row-name">${escape(site.name)} · (${site.position.q},${site.position.r}) · 迷雾中，归属未知 · 状态未知</span>${locate}</div>`;
       }
       return `<div class="world-row sanctuary-row"><span class="world-row-name">${escape(site.name)} · (${site.position.q},${site.position.r}) · ${site.ownerId === null ? '未控制' : civName(view, site.ownerId)} · ${site.guardianDefeated ? '石板已获得' : escape(site.guardianName)}</span>${locate}</div>`
@@ -334,11 +329,11 @@ export function renderExpansionPanel(view: PlayerView, selectedUnitId: number | 
   // v26 D: TMs, special training, contest-season entries (none before v26).
   html += depthPanelCards(view, button, card);
   const peaceful = viewAtPeaceWithAll(view);
-  html += card('s27-championship', '六只队伍与联盟大会', `<p>下一届：第 ${civ.championship.nextRound} 轮。六只宝可梦报名，六队锦标赛、前两名轮空，获得 ${titlesNeeded} 届冠军即胜利${exp.gymCircuit ? '（战胜四天王也计 1 个头衔，四天王最多算 1 个）' : ''}。${'大会为表演赛，赛后不改变大地图参赛单位的 HP 与行动。'}</p><p>当前冠军数 ${civ.championship.titlesByPlayer[player.id] ?? 0}/${titlesNeeded} · ${civ.championship.registration ? '已报名' : '未报名'}</p>`
+  html += card('s27-championship', '六只队伍与联盟大会', `<p>下一届：第 ${civ.championship.nextRound} 轮。六只宝可梦报名，六队锦标赛、前两名轮空，获得 ${titlesNeeded} 届冠军即胜利${exp.gymCircuit ? '（战胜四天王也计 1 个头衔，四天王最多算 1 个）' : ''}。大会为表演赛，赛后不改变大地图参赛单位的 HP 与行动。</p><p>当前冠军数 ${civ.championship.titlesByPlayer[player.id] ?? 0}/${titlesNeeded} · ${civ.championship.registration ? '已报名' : '未报名'}</p>`
     + `<button type="button" data-lineup="championship:"${disabled || !peaceful || own.length < 6 ? ' disabled' : ''}>${civ.championship.registration ? '调整报名与出场顺序' : '报名 · 选择六只与出场顺序'}</button>`
       + leagueLineupMarkup(view)
       + (civ.championship.lineup?.length && !viewLeagueRoster(view).length ? `<p>本届公布的联盟训练家：${civ.championship.lineup.map(npc => `${escape(npc.name)}（${npc.roster.map(member => CONTENT.species[member.speciesId]?.name ?? member.speciesId).join('、')}）`).join('；')}</p>` : '')
-    + `<p>阵容：${own.slice(0, 6).map(unit => `#${unit.id} ${unit.kind === 'pokemon' ? CONTENT.species[unit.speciesId].name : ''}`).join('、')}</p><p>最近冠军：${civ.championship.history.map(season => `第${season.season}届 ${season.championPlayerId === null ? (viewLeagueTrainer(view, season.championEntrantId) ? escape(trainerDisplayName(viewLeagueTrainer(view, season.championEntrantId)!)) : 'NPC') : `文明${season.championPlayerId + 1}`}`).join('；') || '尚未举办'}</p>`);
+    + `<p>阵容：${own.slice(0, 6).map(unit => `#${unit.id} ${unit.kind === 'pokemon' ? CONTENT.species[unit.speciesId].name : ''}`).join('、')}</p><p>最近冠军：${civ.championship.history.map(season => `第${season.season}届 ${season.championPlayerId === null ? (viewLeagueTrainer(view, season.championEntrantId) ? escape(trainerDisplayName(viewLeagueTrainer(view, season.championEntrantId)!)) : 'NPC') : civName(view, season.championPlayerId)}`).join('；') || '尚未举办'}</p>`);
   const pendingCallDefenders = new Set(activeViewCallToArms(view).map(req => req.defenderId));
   html += card('s28-deep-diplomacy', '联盟、贸易与信任', '<p>和平时期可提议结盟与贸易。贸易每五轮给双方 4 金币并增进信任；背叛需 20 金币，信任降至 -50 并进入冷却。</p>'
     + civ.relations.filter(relation => !view.civilizations.find(civ => civ.id === relation.targetPlayerId)?.eliminated).map(relation => {

@@ -1,3 +1,4 @@
+import { civName } from './civ-names.ts';
 import { tileCoords } from './tile-coords.ts';
 import { DISTRICTS, DISTRICT_IDS, districtTech } from '../content/districts.ts';
 import type { DistrictEffects, DistrictId } from '../content/districts.ts';
@@ -8,7 +9,6 @@ import type { PlayerView } from '../core/model.ts';
 import { BIOME_DISPLAY } from './canvas.ts';
 import { uiIcon } from './ui-icons.ts';
 import type { UiIconName } from './ui-icons.ts';
-import { civHint } from './civ-hint.ts';
 import { cityNameHtml } from './city-names.ts';
 
 const EFFECT_LABELS: Record<keyof DistrictEffects, string> = {
@@ -19,7 +19,7 @@ export function districtReason(reason: string | null, kind: DistrictId): string 
   const definition = DISTRICTS[kind], tech = techOf(GAME_CONTENT, districtTech(kind)).name;
   const biomes = definition.biomes.map(biome => BIOME_DISPLAY[biome].label).join('、');
   const messages: Record<string, string> = {
-    'districts-unavailable': '当前对局未启用设施区，需要显式 gameplay v10。',
+    'districts-unavailable': '当前对局未启用设施区。',
     'unknown-district': '未知的设施区类型，请重新选择。',
     'city-unavailable': '请先选择一座当前可下单的己方城市。',
     'district-tech-locked': `尚未研究「${tech}」，完成后即可建造。`,
@@ -78,7 +78,7 @@ export function cityDistrictMarkup(view: PlayerView, cityId: number): string {
   const districts = view.expansion?.districts;
   if (!districts) return '';
   const completed = cityDistrictDetails(view, cityId), projects = districts.projects.filter(item => item.cityId === cityId);
-  return `<section id="city-districts" class="city-districts" aria-label="城市设施区"><p class="section-label">设施区 ${completed.length + projects.length}/2 ${civHint('district')}</p>
+  return `<section id="city-districts" class="city-districts" aria-label="城市设施区"><p class="section-label">设施区 ${completed.length + projects.length}/2</p>
     ${completed.map(item => {
       const definition = DISTRICTS[item.kind];
       return `<details class="district-detail" data-district-tile="${item.tileIndex}"><summary><span class="district-mark has-icon">${uiIcon(item.kind as UiIconName, { size: 20 })}</span>${definition.name} · ${tileCoords(item.tileIndex, view.map)}${item.active ? '' : ' · 停用'}</summary>
@@ -90,5 +90,5 @@ export function cityDistrictMarkup(view: PlayerView, cityId: number): string {
 
 export function constructionNotice(view: PlayerView, tileIndex: number): string | null {
   const site = view.expansion?.districts?.constructionSites?.find(item => item.tileIndex === tileIndex);
-  return site ? `文明 ${site.ownerId + 1} · 施工中` : null;
+  return site ? `${civName(view, site.ownerId)} · 施工中` : null;
 }

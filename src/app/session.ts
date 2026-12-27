@@ -22,9 +22,12 @@ import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 
 export type CommandLog = { version: 1; schemaVersion: GameState['schemaVersion']; rulesVersion: GameState['rulesVersion']; contentVersion: string; setup: GameSetup; commands: Command[]; aiRejectedCitySites?: RejectedCitySite[] };
 
-export function replay(log: CommandLog, through = log.commands.length, checkpoint?: GameState, content: Content = contentFor(log.setup), observer?: ReplayStepObserver): GameState {
+export function replay(log: CommandLog, through?: number, checkpoint?: GameState, content?: Content, observer?: ReplayStepObserver): GameState {
   const versions = gameVersions();
-  if (!isGameplayVersion(log.setup?.gameplayVersion)) throw new Error('仅支持 v30 回放，旧版命令日志无法载入。');
+  if (!isGameplayVersion(log?.setup?.gameplayVersion)) throw new Error('仅支持 v30 回放，旧版命令日志无法载入。');
+  if (!Array.isArray(log.commands)) throw new Error('Unsupported log or replay sequence.');
+  if (through === undefined) through = log.commands.length;
+  content ??= contentFor(log.setup);
   if (log.version !== 1 || log.schemaVersion !== versions.schemaVersion || log.rulesVersion !== versions.rulesVersion || log.contentVersion !== content.version
     || !Number.isInteger(through) || through < 0 || through > log.commands.length) throw new Error('Unsupported log or replay sequence.');
   let state = createGame(log.setup, content);

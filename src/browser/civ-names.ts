@@ -15,20 +15,22 @@ export const CIV_SEAT_COLORS = ['#3BA68A', '#D3655C', '#9B83D0', '#D59A45'];
 export const civColor = (id: number): string => CIV_SEAT_COLORS[id] ?? '#5F6E66';
 
 type Civs = Pick<PlayerView, 'civilizations'>;
+// Some custom setups have no leader. Name those alliances by their public flag colour.
+const flagName = (id: number) => ['青绿联盟', '赤红联盟', '紫晶联盟', '金橙联盟'][id] ?? '其他联盟';
 const leaderOf = (view: Civs, id: number) => view.civilizations.find(civ => civ.id === id)?.leaderId;
 
-/** "小霞的华蓝联盟", or "文明 2" when the view has no leader for that seat (legacy games). */
+/** "小霞的华蓝联盟", or the flag name when the view has no leader for that seat (legacy games). */
 export function civName(view: Civs, id: number): string {
   const leader = leaderOf(view, id);
-  return leader ? `${LEADERS[leader].name}的${LEADER_CIV_NAMES[leader]}` : `文明 ${id + 1}`;
+  return leader ? `${LEADERS[leader].name}的${LEADER_CIV_NAMES[leader]}` : flagName(id);
 }
 /** "你" for the viewer, otherwise civName. */
 export const civOrYou = (view: Civs & Pick<PlayerView, 'playerId'>, id: number): string => id === view.playerId ? '你' : civName(view, id);
-/** The leader's name alone ("小霞"), or "文明 2". */
+/** The leader's name alone ("小霞"), or the flag name. */
 export function civLeaderName(view: Civs, id: number): string {
   const leader = leaderOf(view, id);
-  return leader ? LEADERS[leader].name : `文明 ${id + 1}`;
+  return leader ? LEADERS[leader].name : flagName(id);
 }
-/** A small flag in the seat colour, named for screen readers ("小霞的华蓝联盟（文明 2）"). */
+/** A small flag in the seat colour, named for screen readers ("小霞的华蓝联盟"). */
 export const civFlag = (view: Civs, id: number, size = 16): string =>
-  flagImage(civColor(id), { size, label: leaderOf(view, id) ? `${civName(view, id)}（文明 ${id + 1}）` : civName(view, id), className: 'civ-flag' });
+  flagImage(civColor(id), { size, label: civName(view, id), className: 'civ-flag' });

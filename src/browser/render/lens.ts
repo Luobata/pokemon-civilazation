@@ -1,3 +1,4 @@
+import { civName } from '../civ-names.ts';
 // docs/design/art-gameplay-next.md phase 1: information lenses. A lens tints the whole map by one kind of information and the
 // rest of the map fades under a paper veil (painted/backend.ts drawLens). Every lens reads the PlayerView only — tiles the viewer
 // has never explored never get a wash, and nothing is taken from outside the view. Pure (no DOM), so it is unit-tested in Node.
@@ -125,7 +126,7 @@ function territoryLens(view: PlayerView): SceneLens {
   const legend: LensTone[] = bonds ? [{ key: 'bondHigh', color: INK.bondHigh, label: '你的城市 · 羁绊 70 以上' }, { key: 'bondMid', color: INK.bondMid, label: '羁绊 40–69' },
     { key: 'bondLow', color: INK.bondLow, label: '羁绊低于 40（有脱离风险）' }] : [{ key: `owner${view.playerId}`, color: factionInk(view.playerId), label: '你的领土' }];
   if (!bonds) seen.delete(view.playerId);
-  for (const owner of [...seen].sort((a, b) => a - b)) legend.push({ key: `owner${owner === -1 ? 'N' : owner}`, color: factionInk(owner === -1 ? null : owner), label: owner === -1 ? '中立城市' : `文明 ${owner + 1} 的领土` });
+  for (const owner of [...seen].sort((a, b) => a - b)) legend.push({ key: `owner${owner === -1 ? 'N' : owner}`, color: factionInk(owner === -1 ? null : owner), label: owner === -1 ? '中立城市' : `${civName(view, owner)} 的领土` });
   return { id: 'territory', washes, pins: [], legend, note: bonds ? '你的城市按羁绊着色，其他文明按文明颜色。' : '各文明的领土。' };
 }
 

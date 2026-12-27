@@ -105,7 +105,7 @@ for (const [kind, title] of [['score', '轮上限计分'], ['conquest', '征服�
       expect(outcomeState.outcome?.winners).toEqual([]);
     }
     if (kind === 'score') {
-      await expect(page.locator('#outcome-summary')).toContainText('文明 1、文明 2');
+      await expect(page.locator('#outcome-summary')).toContainText('青绿联盟、赤红联盟');
       expect((await state(page)).outcome?.winners).toEqual([0, 1]);
     }
     await expect(page.locator('#end-turn')).toBeDisabled();
@@ -153,7 +153,7 @@ test('new game applies round limit, AI count and personality', async ({ page }) 
 test('visible AI movement uses projected events and a real AI turn replays identically', async ({ page }) => {
   await importFixture(page, visibleAiSave());
   await page.locator('#end-turn').click({ modifiers: ['Shift'] });
-  await expect(page.locator('#activity-list')).toContainText('文明 2单位移动');
+  await expect(page.locator('#activity-list')).toContainText('赤红联盟单位移动');
   await page.screenshot({ path: `${reports}/m4ui-ai-turn.png`, fullPage: true });
   await page.goto('/?seed=12345');
   await page.locator('#animate').uncheck();

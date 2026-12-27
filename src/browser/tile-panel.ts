@@ -9,7 +9,7 @@ import { cityName } from './city-names.ts';
 const esc = (text: string | number) => String(text).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!);
 const TONE_LABEL = { own: '己方', peace: '和平', enemy: '敌对', neutral: '中立', wild: '野生', info: '' } as const;
 const KIND_LABEL: Record<TileEntity['kind'], string> = { city: '城市', unit: '单位', resource: '资源', luxury: '奢侈品', nest: '巢穴',
-  overlord: '霸主', sanctuary: '圣所', legend: '传说', improvement: '改良', district: '设施区', construction: '施工', landmark: '地标', gym: '道馆', rival: '劲敌', memory: '记忆', road: '道路', disaster: '灾害' };
+  overlord: '霸主', sanctuary: '圣所', legend: '传说', improvement: '改良', district: '设施区', construction: '施工', landmark: '地标', gym: '道馆', rival: '劲敌', memory: '记忆' };
 
 export type TilePanelOptions = {
   onSelectUnit(id: number): void;
@@ -22,10 +22,17 @@ export type TilePanelOptions = {
 function tileCoordsMarkup(index: number, view: PlayerView): string {
   return `<span class="tile-coords" role="img" title="地图坐标（列, 行）：${tileCoordsLabel(index, view.map)}" aria-label="坐标：${tileCoordsLabel(index, view.map)}">${tileCoords(index, view.map)}</span>`;
 }
+// A camera/animation refresh can land between pointerdown and click. Keep the actual
+// button (and its focus) while its immutable view, target, attacker and lock are unchanged.
+let rendered: { root: HTMLElement; view: PlayerView; index: number | null; selected: number | null; disabled: boolean } | undefined;
+
 /** Click inspector for any tile: what it is, who owns it, what stands on it and what you can do. */
 export function renderTilePanel(view: PlayerView, index: number | null, options: TilePanelOptions): void {
   const root = document.querySelector<HTMLElement>('#tile-info');
   if (!root) return;
+  if (rendered?.root === root && rendered.view === view && rendered.index === index
+    && rendered.selected === options.selectedUnitId && rendered.disabled === options.disabled) return;
+  rendered = { root, view, index, selected: options.selectedUnitId, disabled: options.disabled };
   if (index === null) { root.innerHTML = ''; root.hidden = true; return; }
   root.hidden = false;
   const info = describeTile(view, index);

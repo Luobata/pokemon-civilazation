@@ -65,7 +65,7 @@ export function foundingReason(view: PlayerView, unit: MapUnit): string | null {
   const index = hexToIndex(unit.position, view.map)!;
   const biome = view.map.tiles[index];
   const siteBlock = viewSiteBlocksCity(view, index);
-  return !unit.actionLeft ? '本回合已行动。结束回合后，开拓队恢复行动点。'
+  return !unit.actionLeft ? '本回合已行动。结束回合后，开拓队恢复移动力。'
     : biome === 'ocean' ? '海洋上无法建城，请选择陆地。'
     : viewGymBlocksCity(view, index) ? '巡回道馆所在的地块不能建城，请移到旁边的格子。'
     : siteBlock === 'nest' ? '暴走巢穴所在的地块不能建城，请先清剿或移到旁边的格子。'
@@ -219,7 +219,7 @@ function barActions(view: PlayerView, unit: MapUnit, mode: ActionMode, lock: str
     actions.push({
       id: 'improve-unit', action: 'improve', icon: 'improve', label: builder ? '改良' : '施工', hotkey: 'I', key: UNIT_BAR_HOTKEYS.improve,
       title: builder ? '地块改良' : '施工改良',
-      reason: lock ?? (options.length ? null : unit.actionLeft ? '移到己方领地内的非城市地块（渔场可在相邻陆地施工）即可改良。' : '本回合行动点已用完。'),
+      reason: lock ?? (options.length ? null : unit.actionLeft ? '移到己方领地内的非城市地块（渔场可在相邻陆地施工）即可改良。' : '本回合移动力已用完。'),
       detail: options.length > 1 ? `可选：${options.map(option => option.label).join('；')}` : options[0]?.label
         ?? (builder ? lockedImprovementHints(view, unit.id, content).map(hint => `研究「${techOf(content, hint.tech as TechId).name}」后可建${IMPROVEMENTS[hint.kind].name}`).join('；') : ''),
     });

@@ -235,7 +235,7 @@ export function buildScene(input: MapRenderInput): MapScene {
       fallback: '劲', crown: false, ring: '#D3655C', luxury: false, dim: true });
     for (const site of expansion.civilization.sanctuaries) {
       const index = indexOf(site.position);
-      if (index !== null && (true)) badges.push({ kind: 'icon', index, icon: site.guardianDefeated ? 'tablet' : 'sanctuary', ring: '#B58AD6', luxury: false, dim: !visible.has(index) });
+      if (index !== null) badges.push({ kind: 'icon', index, icon: site.guardianDefeated ? 'tablet' : 'sanctuary', ring: '#B58AD6', luxury: false, dim: !visible.has(index) });
     }
   }
 

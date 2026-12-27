@@ -1,7 +1,8 @@
 // Map canvas pointer, hover tooltip, keyboard navigation, and global hotkey controllers.
 import { hexToIndex } from '../../core/hex.ts';
 import type { PlayerView } from '../../core/model.ts';
-import { edgePanDirection, zoomAt } from '../camera.ts';
+import { neighbourIndexOf } from '../render/projection.ts';
+import { edgePanDirection, HEX_RADIUS, tileToScreen, zoomAt } from '../camera.ts';
 import type { Camera, Point } from '../camera.ts';
 import { previewSummary, targetPreviews } from '../target-preview.ts';
 import { describeTile, tileSummary } from '../tile-info.ts';
@@ -10,6 +11,40 @@ import { stepKeyboardHex } from './game-shell.ts';
 export function localCanvasPoint(canvas: HTMLCanvasElement, event: { clientX: number; clientY: number }): Point {
   const rect = canvas.getBoundingClientRect();
   return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+/**
+ * Painted portraits float above the ground. Mirror painted/backend's flagPoint and
+ * medallion geometry here, in CSS pixels. Never change the ground inverse projection.
+ * Only live, visible units participate. The last painted row wins overlapping disks.
+ */
+export function portraitAt(point: Point, view: PlayerView, camera: Camera) {
+  const r = HEX_RADIUS * camera.zoom, radius = Math.max(11, Math.min(25, r * .5));
+  const north = new Map<number, number>();
+  for (const city of view.economy.cities) {
+    const index = hexToIndex(city.position, view.map)!;
+    north.set(neighbourIndexOf(view.map, index, 2), -1);
+    north.set(neighbourIndexOf(view.map, index, 1), 1);
+  }
+  const pokemon = new Set(view.units.filter(u => u.kind === 'pokemon').map(u => hexToIndex(u.position, view.map)));
+  const raid = view.expansion?.raids?.active;
+  let hit: { index: number; id: number; own: boolean } | null = null;
+  for (const unit of view.units) {
+    const index = hexToIndex(unit.position, view.map)!;
+    if (hit && hit.index > index) continue;
+    // Use the copy nearest the pointer, including at either end of the wrap seam.
+    const p = tileToScreen(unit.position, camera, view.map, point.x * 2);
+    const side = north.get(index), shared = unit.kind !== 'pokemon' && pokemon.has(index);
+    const scale = shared ? .6 : raid?.unitId === unit.id && raid.max?.shields != null ? 1.35 : 1;
+    const clearance = Math.max(7, Math.min(12, r * .26)) + 2 + radius * 1.12;
+    const offset = Math.min(r * .21, Math.max(0, clearance - Math.sqrt(3) * r / 2));
+    const x = p.x + (shared ? (side ?? 1) * r * .62 : (side ?? 0) * offset);
+    const y = p.y + (shared ? r * (side ? .08 : .3) : 0) - r * scale * .28;
+    if (Math.hypot(point.x - x, point.y - y) <= radius * scale) {
+      hit = { index, id: unit.id, own: unit.ownerId === view.playerId };
+    }
+  }
+  return hit;
 }
 
 export type MapPointerOptions = {
@@ -23,7 +58,7 @@ export type MapPointerOptions = {
   onDragStart?: () => void;
   onPan: () => void;
   onZoom: () => void;
-  onClick: (index: number | null) => void;
+  onClick: (index: number | null, point: Point) => void;
   onHover?: (event: PointerEvent, point: Point, index: number | null, dragging: boolean) => void;
   onLeave?: () => void;
   onContextMenu?: (event: MouseEvent, point: Point, index: number | null) => void;
@@ -115,7 +150,8 @@ export function installMapPointerControls(options: MapPointerOptions): void {
     if (!click || options.isBusy?.()) return;
     const view = getView();
     if (!view) return;
-    options.onClick(pickIndex(localCanvasPoint(canvas, event), view));
+    const point = localCanvasPoint(canvas, event);
+    options.onClick(pickIndex(point, view), point);
   });
 
   canvas.addEventListener('wheel', event => {
@@ -187,6 +223,8 @@ export function installMapKeyboardControls(options: {
   isBusy: () => boolean;
   getSelected: () => number | null;
   getCursor: () => number | null;
+  targeting: () => boolean;
+  isBlocked: () => boolean;
   onCursorChange: (nextIndex: number) => void;
   onActivate: (index: number, confirmSelection: boolean) => void;
   onEscape: () => void;
@@ -195,7 +233,12 @@ export function installMapKeyboardControls(options: {
   minZoom?: () => number;
 }): void {
   const { canvas, camera } = options;
+  let cursorMoved = false;
+  const resetCursor = () => { cursorMoved = false; };
+  canvas.addEventListener('blur', resetCursor);
+  canvas.addEventListener('pointerdown', resetCursor);
   canvas.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || options.isBlocked()) return;
     // Shift + arrows pan the camera (installCameraPan); plain arrows move the tile cursor.
     if (event.shiftKey && event.key.startsWith('Arrow')) return;
     if (options.isBusy()) return;
@@ -210,11 +253,16 @@ export function installMapKeyboardControls(options: {
     const stepped = stepKeyboardHex(fallback, event.key, view.map);
     if (stepped !== null) {
       event.preventDefault();
+      cursorMoved = true;
       options.onCursorChange(stepped);
-    } else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
+    } else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+      && (cursorMoved || options.targeting())) {
       event.preventDefault();
+      if (event.repeat) return;
+      resetCursor();
       options.onActivate(fallback, true);
     } else if (event.key === 'Escape') {
+      resetCursor();
       event.preventDefault();
       options.onEscape();
     } else if (event.key === '+' || event.key === '=' || event.key === '-') {
@@ -236,6 +284,7 @@ export function installGlobalHotkeys(options: {
   hasIdleUnits: (view: PlayerView) => boolean;
   onEscape: () => void;
   onEndTurn: (force: boolean) => void;
+  turnBlocked: () => boolean;
   onCycleUnit: (step: 1 | -1) => void;
   onSelectCity: (cityId: number | null) => void;
   onOpenResearch: () => void;
@@ -244,16 +293,19 @@ export function installGlobalHotkeys(options: {
 }): void {
   document.addEventListener('keydown', event => {
     const target = event.target as HTMLElement | null;
-    if (target?.matches('input, select, textarea, [contenteditable="true"]')) return;
+    if (event.defaultPrevented || event.isComposing || target?.isContentEditable || target?.closest('input, select, textarea, [role="textbox"]')) return;
     // Hotkeys act on the map: not behind an open screen or dialog (Esc and Tab are handled by screens.ts).
     if (document.querySelector('dialog[open]') || !document.querySelector<HTMLElement>('#screen-host')!.hidden) return;
     if (event.key === 'Escape' && target !== options.canvas && !target?.closest('#combat-card') && !document.querySelector('#unit-action-bar .unit-action-menu')) {
       options.onEscape();
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.altKey && !event.shiftKey) {
+      const force = event.ctrlKey || event.metaKey;
+      if (event.repeat && target?.closest('#end-turn')) { event.preventDefault(); return; }
+      if (options.turnBlocked() || (!force && target?.closest('button, a, summary, [role="button"], [role="menuitem"]'))) return;
       event.preventDefault();
-      options.onEndTurn(true);
+      if (!event.repeat && !options.isBusy()) options.onEndTurn(force);
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;

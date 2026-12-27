@@ -466,7 +466,8 @@ test('V10: an own wonder off screen — the camera glides to the city, the gold 
   await page.locator('#legend-arrival-close').click();
   await expect.poll(() => cameraNow(page)).toBe(home);
 
-  // Reduced motion: no camera move; the pillar (city off screen) is skipped, the card and the horn remain.
+  // The same turn also contains three hits on two defenders. Reduced motion may
+  // locate each defender once, without a tween, flash or extra pan for the wonder.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await importSave(page, fixture.save);
   await spyAudio(page);
@@ -475,7 +476,11 @@ test('V10: an own wonder off screen — the camera glides to the city, the gold 
   const calmFrames = await sampleFrames(page, 600);
   await page.locator('#end-turn').click({ modifiers: ['Shift'] });
   await expect(page.locator('#legend-arrival-root .legend-arrival')).toBeVisible({ timeout: 60_000 });
-  expect(new Set((await calmFrames()).map(sample => sample.camera))).toEqual(new Set([still]));
+  const calm = await calmFrames();
+  const changes = calm.filter((sample, i) => sample.camera !== (i ? calm[i - 1].camera : still));
+  expect(changes).toHaveLength(2);
+  for (const sample of changes) expect(sample.frame.effects).toContainEqual(expect.objectContaining({ label: '受击', progress: .5 }));
+  expect(calm.flatMap(sample => sample.frame.effects).some(effect => effect.kind === 'impact')).toBe(false);
   expect((await audioLog(page)).play).toContain('wonder');
 });
 

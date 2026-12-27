@@ -405,7 +405,8 @@ test.describe('phone landscape', () => {
         if (i) await page.reload();
         await page.locator('[data-resume="yes"]').tap();
         await expect(page.locator('.resume-bar')).toHaveCount(0);
-        await expect(page.locator('#current-gameplay')).toHaveText('本局 v' + version);
+        expect(await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).session.getView().gameplayVersion)).toBe(version);
+        await expect(page.locator('#screen-menu')).not.toContainText(/本局 v\d+/);
         if (i === 0) await page.locator('#end-turn').click({ modifiers: ['Shift'] });
         await expect.poll(async () => (await shellState(page)).round, { timeout: 20_000 }).toBe(2);
         await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));

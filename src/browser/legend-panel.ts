@@ -7,7 +7,6 @@ import { BIOME_DISPLAY } from './canvas.ts';
 import { legendSiteBiome, viewLegendBlocker } from '../core/legends.ts';
 import type { LegendView } from '../core/legends.ts';
 import type { PlayerView } from '../core/model.ts';
-import { civHint } from './civ-hint.ts';
 import { civOrYou } from './civ-names.ts';
 import { cityNameHtml } from './city-names.ts';
 import { contentForView } from '../content/units.ts';
@@ -84,7 +83,7 @@ export function legendScreenMarkup(view: PlayerView): string {
       ${site && !wonder ? `<button type="button" data-legend-site="${site.tileIndex}">在地图上定位踪迹</button>` : ''}
       ${chapters.length ? `<details class="legend-story"><summary>剧情（${chapters.length}/3）</summary>${chapters.map(([title, text]) => `<h4>${title}</h4><p>${text}</p>`).join('')}</details>` : ''}</div></article>`;
   };
-  return `<div class="legend-screen"><p class="legend-summary">你建成 ${built} 座传说奇观 · 全世界已建成 ${legends.wonders.length}/${ids.length} 座 · 你的线索 ${legends.clues.length} · 当前第 ${legends.generation} 世代 ${civHint('wonder')}${legendFavorChip(view, content)}</p>${legendRaceMarkup(view)}
+  return `<div class="legend-screen"><p class="legend-summary">你建成 ${built} 座传说奇观 · 全世界已建成 ${legends.wonders.length}/${ids.length} 座 · 你的线索 ${legends.clues.length} · 当前第 ${legends.generation} 世代${legendFavorChip(view, content)}</p>${legendRaceMarkup(view)}
     ${groups.map(generation => `<section class="legend-generation"><h2>第 ${generation} 世代</h2><div class="legend-grid">${ids.filter(id => LEGEND_WONDERS[id].generation === generation).map(card).join('')}</div></section>`).join('')}</div>`;
 }
 

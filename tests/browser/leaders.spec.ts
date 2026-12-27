@@ -132,7 +132,8 @@ test('importing a previous ruleset explains the rejection in Chinese and keeps t
     const file = JSON.parse(raw);
     file.state.setup.gameplayVersion = file.log.setup.gameplayVersion = version;
     await page.locator('#import-save').setInputFiles({ name: `game-v${version}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
-    await expect(page.locator('#action-notice')).toContainText('仅支持 v30 存档');
+    await expect(page.locator('#action-notice')).toContainText('当前对局与原档已保留。存档版本不匹配');
+    await expect(page.locator('#action-notice')).not.toContainText(/原版本打开|v\d+/);
     await expect(page.locator('#action-notice')).toContainText('请重新开局');
     expect(canonicalSerialize(await state(page))).toBe(canonicalSerialize(initial));
   }

@@ -37,7 +37,7 @@ async function movePoints(page: Page) {
 async function clickMove(page: Page) {
   const points = await movePoints(page);
   await page.mouse.click(points.from.x, points.from.y);
-  await expect(page.locator('#selection')).toContainText('行动点 1');
+  await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
   await page.mouse.click(points.to.x, points.to.y);
   return points;
 }
@@ -64,7 +64,7 @@ for (const seed of [12345, 0]) {
     expect(movedState.commandSeq).toBe(1);
     await page.locator('#end-turn').click({ modifiers: ['Shift'] });
     await expect(page.locator('#map-info')).toContainText('第 2 轮 · 当前文明 1');
-    await expect(page.locator('#selection')).toContainText('行动点 1');
+    await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
     const final = await snapshot(page), commandCount = final.log.commands.length;
     expect(commandCount).toBeGreaterThan(1);
     expect(final.state).toBe(canonicalSerialize(replay(final.log)));
@@ -133,7 +133,7 @@ test('playing interpolation, skipping, and disabling animation preserve the same
 
     const points = await movePoints(page);
     await page.mouse.click(points.from.x, points.from.y);
-    await expect(page.locator('#selection')).toContainText('行动点 1');
+    await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
     await expect(page.locator('#skip')).toBeDisabled();
     await expect(page.locator('#end-turn')).toBeEnabled();
 
@@ -283,8 +283,10 @@ test('keyboard cursor selects and moves a unit through the existing command path
     throw new Error('No cardinal movement fixture');
   });
   await page.locator('#map').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Enter');
-  await expect(page.locator('#selection')).toContainText('行动点 1');
+  await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
   await page.keyboard.press(fixture.key);
   await page.keyboard.press('Enter');
   await expect.poll(async () => JSON.parse((await snapshot(page)).state).units[fixture.unitId].position).toEqual(fixture.destination);

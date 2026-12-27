@@ -69,7 +69,7 @@ test('found city, finish production, save/load JSON and continue identically in 
     await expect.poll(async () => { const unit = (await state(page)).units[settler.id]; return isMapUnit(unit) ? unit.position : null; }).toEqual(destination);
     await page.locator('#end-turn').click({ modifiers: ['Shift'] });
     await page.locator('#unit-select').selectOption(String(settler.id));
-    await expect(page.locator('#selection')).toContainText('行动点 1');
+    await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
   }
   await page.locator('#unit-select').selectOption(String(settler.id));
   await page.locator('#found-city').click();

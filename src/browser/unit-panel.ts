@@ -1,15 +1,16 @@
+import { civName } from './civ-names.ts';
 import { captureNote } from './encounter-ui.ts';
 import { isEmbarked } from '../core/terrain.ts';
 import { strengthMarkup } from './strength-panel.ts';
 import { captureBlocker, evolutionState, foundingReason } from './unit-action-bar.ts';
 import { classModifierLabels, hasAffinity } from '../core/unit-classes.ts';
-import { CLASS_COUNTERS, CLASS_IDS, CLASS_NAMES, CLASS_NATIVE_TYPES } from '../content/unit-classes.ts';
+import { CLASS_COUNTERS, CLASS_IDS, CLASS_NAMES } from '../content/unit-classes.ts';
 import { ROLE_POKEMON, BUILDER_RULES } from '../content/roles.ts';
 import { tradeDestinations } from '../core/city-network.ts';
 import { ESCORT_BONUSES, escortBonusKind } from '../content/city-network.ts';
 import type { MapUnit } from '../core/model.ts';
 import type { Content } from '../content/units.ts';
-import { movementBudget } from '../core/movement.ts';
+import { movementLabel } from './selection-panel.ts';
 import type { SpeciesId } from '../content/species.ts';
 import { EVOLUTION_BLOCKER_TEXT } from '../core/roster.ts';
 import { evolutionPanelMarkup } from './evolution-panel.ts';
@@ -40,7 +41,6 @@ import { MAX_RAID_REASONS, viewRaidDynamaxBlocker } from '../core/max-raids.ts';
 import { pokemonPortrait } from './sprites.ts';
 import { WORLD_DEFINITIONS } from '../content/world-systems.ts';
 import type { StoneId } from '../content/world-systems.ts';
-import { civHint } from './civ-hint.ts';
 import { researchCardMarkup } from './research-card.ts';
 import { typeBadge, uiIcon } from './ui-icons.ts';
 import type { UiIconName } from './ui-icons.ts';
@@ -62,23 +62,18 @@ type Callbacks = {
   issue?: (action: Command['action']) => void;
 };
 
-/** v16: remaining movement points (a unit can still attack while it has any); older rules: one action per round. */
+/** Show remaining movement alongside any restrictions on combat. */
 function actionPointLabel(view: PlayerView, unit: MapUnit, content: Content): string {
   // v24 A2: a land unit carried on water.
   const embarked = isEmbarked(unit, view.map, content) ? ' · 乘浪中：防守 −10，不能攻击' : '';
-  return actionPoints(view, unit, content) + embarked;
+  return movementLabel(view, unit, content) + embarked;
 }
 
-function actionPoints(view: PlayerView, unit: MapUnit, content: Content): string {
-  if (!unit.actionLeft) return '本轮已行动';
-  const budget = movementBudget(view, unit, content);
-  return `移动 ${Math.max(0, budget - (unit.movesSpent ?? 0))}/${budget}`;
-}
 /** v19: the unit's class, what it counters, what counters it, and type affinity. */
-function classNoteMarkup(view: PlayerView, unit: MapUnit, content: Content): string {
+function classNoteMarkup(unit: MapUnit, content: Content): string {
   if (unit.kind !== 'pokemon') return '';
   const role = content.species[unit.speciesId].role, beatenBy = CLASS_IDS.filter(other => CLASS_COUNTERS[other].beats.includes(role));
-  return `<p class="unit-note" id="class-note">兵种「${CLASS_NAMES[role]}」：${CLASS_COUNTERS[role].beats.length ? `克制${CLASS_COUNTERS[role].beats.map(other => CLASS_NAMES[other]).join('、')}（战斗力 +5）` : CLASS_COUNTERS[role].note}${beatenBy.length ? `；怕${beatenBy.map(other => CLASS_NAMES[other]).join('、')}` : ''}${hasAffinity(unit, content) ? '；<b>属性契合</b>，战斗力 +3' : `；契合属性：${CLASS_NATIVE_TYPES[role].map(type => TYPE_NAMES[type]).join('、')}`}</p>`;
+  return `<p class="unit-note" id="class-note">兵种「${CLASS_NAMES[role]}」：${CLASS_COUNTERS[role].beats.length ? `克制${CLASS_COUNTERS[role].beats.map(other => CLASS_NAMES[other]).join('、')}（战斗力 +5）` : CLASS_COUNTERS[role].note}${beatenBy.length ? `；怕${beatenBy.map(other => CLASS_NAMES[other]).join('、')}` : ''}${hasAffinity(unit, content) ? '；<b>属性契合</b>，战斗力 +3' : ''}</p>`;
 }
 export function renderUnitPanel(view: PlayerView, selected: number | null, mode: ActionMode,
   target: PendingTarget | null, ballId: BallId, busy: boolean, callbacks: Callbacks,
@@ -94,13 +89,13 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
     const repairs = viewRepairs(view, unit.id, CONTENT);
     const yieldText = (kind: ImprovementId) => Object.entries(improvementYield(kind, view.economy.player)).filter(([, amount]) => amount > 0)
       .map(([key, amount]) => `${({ food: '食', production: '产', gold: '金', research: '研' } as const)[key as 'food']}+${amount}`).join(' ');
-    root.innerHTML = `<div class="unit-card builder-card"><div class="unit-head"><div class="unit-portrait"><img src="${ROLE_POKEMON.builder.sprite}" alt="${ROLE_POKEMON.builder.species}" width="64" height="64"></div><div><strong>工匠 · ${ROLE_POKEMON.builder.species}</strong><small>地块改良 · 剩余 ${unit.charges ?? 0} 次 · 文明 ${view.playerId + 1}</small>${civHint('builder')}</div><span class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
+    root.innerHTML = `<div class="unit-card builder-card"><div class="unit-head"><div class="unit-portrait"><img src="${ROLE_POKEMON.builder.sprite}" alt="${ROLE_POKEMON.builder.species}" width="64" height="64"></div><div><strong>工匠 · ${ROLE_POKEMON.builder.species}</strong><small>地块改良 · 剩余 ${unit.charges ?? 0} 次 · ${civName(view, view.playerId)}</small></div><span title="森林、丘陵和过河可能多耗移动力，上下水或进入敌方控制区会停下。" class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
       <p class="settler-intro">站到己方领地内的地块上（渔场可在相邻陆地施工），一次行动就建好一处改良。每个工匠能建 ${BUILDER_RULES.charges} 处，用完后离开。没有战斗力，被攻击会直接被打散。</p>
       ${unit.escortId ? `<p class="unit-note" id="crew-note">随行：${CONTENT.species[unit.escortId].name} · 特长「${CREW_SPECIALTIES[crewSpecialtyFor(CONTENT.species[unit.escortId].typeId)].name}」：${CREW_SPECIALTIES[crewSpecialtyFor(CONTENT.species[unit.escortId].typeId)].label}（记在建成的地块上）</p>` : ''}
       ${repairs.length ? `<section class="improvement-box" id="repair-box" aria-label="修复改良">${repairs.map(tileIndex => `<button type="button" data-repair="${tileIndex}" ${busy ? 'disabled' : ''}>修复${IMPROVEMENTS[view.expansion!.improvements!.tiles.find(tile => tile.tileIndex === tileIndex)!.kind].name}（不消耗次数）</button>`).join('')}</section>` : ''}
       <section class="improvement-box" id="improvement-box" aria-label="地块改良">${options.length
         ? options.map(option => `<button type="button" data-improve="${option.tileIndex}:${option.kind}" ${busy ? 'disabled' : ''}>${IMPROVEMENTS[option.kind].name}（${yieldText(option.kind)}）</button>`).join('')
-        : `<p class="unit-note">${unit.actionLeft ? '移到己方领地内的非城市地块（渔场可在相邻陆地施工）即可改良。' : '本回合行动点已用完。'}</p>`}</section>
+        : `<p class="unit-note">${unit.actionLeft ? '移到己方领地内的非城市地块（渔场可在相邻陆地施工）即可改良。' : '本回合移动力已用完。'}</p>`}</section>
       ${inBar ? '' : `<div class="unit-actions"><button id="move-unit" ${busy || !unit.actionLeft ? 'disabled' : ''}>${mode === 'move' ? '取消移动' : '移动'}</button></div>`}</div>`;
     root.querySelector('#move-unit')?.addEventListener('click', () => callbacks.mode(mode === 'move' ? null : 'move'));
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-improve]')) button.addEventListener('click', () => {
@@ -112,7 +107,7 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
   }
   if (unit.kind === 'logistics' && unit.role === 'trader') {
     const destinations = tradeDestinations(view, unit.id);
-    root.innerHTML = `<div class="unit-card trader-card"><div class="unit-head"><div class="unit-portrait"><img src="${ROLE_POKEMON.trader.sprite}" alt="${ROLE_POKEMON.trader.species}" width="64" height="64"></div><div><strong>商队 · ${ROLE_POKEMON.trader.species}</strong><small>出发地：${unit.homeCityId !== undefined ? cityNameHtml(view, unit.homeCityId) : '—'} · 文明 ${view.playerId + 1}</small>${civHint('trader')}</div><span class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
+    root.innerHTML = `<div class="unit-card trader-card"><div class="unit-head"><div class="unit-portrait"><img src="${ROLE_POKEMON.trader.sprite}" alt="${ROLE_POKEMON.trader.species}" width="64" height="64"></div><div><strong>商队 · ${ROLE_POKEMON.trader.species}</strong><small>出发地：${unit.homeCityId !== undefined ? cityNameHtml(view, unit.homeCityId) : '—'} · ${civName(view, view.playerId)}</small></div><span title="森林、丘陵和过河可能多耗移动力，上下水或进入敌方控制区会停下。" class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
       <p class="settler-intro">走到另一座己方城市旁边，开通商路：目的城 食物 +2、生产 +1，出发城 金币 +3，一直有效（城市易主则中断）。路上被敌人攻击会被打散。</p>
       <ul class="trade-destinations">${destinations.map(item => `<li><button type="button" data-trade-route="${item.cityId}" ${busy || item.reason ? 'disabled' : ''}>通往${cityNameHtml(view, item.cityId)}</button>${item.reason ? `<small>${item.reason}</small>` : ''}</li>`).join('') || '<li><small>还没有别的己方城市。</small></li>'}</ul>
       ${inBar ? '' : `<div class="unit-actions"><button id="move-unit" ${busy || !unit.actionLeft ? 'disabled' : ''}>${mode === 'move' ? '取消移动' : '移动'}</button></div>`}</div>`;
@@ -122,10 +117,10 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
   }
   if (unit.kind === 'logistics') {
     const reason = foundingReason(view, unit);
-    root.innerHTML = `<div class="unit-card settler-card"><div class="unit-head"><div class="unit-portrait settler-portrait"><img src="${ROLE_POKEMON.settler.sprite}" alt="${ROLE_POKEMON.settler.species}" width="64" height="64"></div><div><strong>开拓队 · ${ROLE_POKEMON.settler.species}</strong><small>建立城市 · 文明 ${view.playerId + 1}</small>${civHint('settler')}</div><span class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
+    root.innerHTML = `<div class="unit-card settler-card"><div class="unit-head"><div class="unit-portrait settler-portrait"><img src="${ROLE_POKEMON.settler.sprite}" alt="${ROLE_POKEMON.settler.species}" width="64" height="64"></div><div><strong>开拓队 · ${ROLE_POKEMON.settler.species}</strong><small>建立城市 · ${civName(view, view.playerId)}</small></div><span title="森林、丘陵和过河可能多耗移动力，上下水或进入敌方控制区会停下。" class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
       <p class="settler-intro">在新的土地上建立一座人口为 1 的城市。</p>
       ${unit.escortId ? `<p class="unit-note" id="escort-note">随行：${CONTENT.species[unit.escortId].name} · 建城时 ${ESCORT_BONUSES[escortBonusKind(CONTENT.species[unit.escortId].typeId)].label}</p>` : ''}
-      <ol class="founding-steps"><li>移动到陆地，与其他城市至少相距 4 格。</li><li>${'移动消耗移动力；还有移动力就能当回合建城。'}</li><li>建城消耗这支开拓队，随后进入城市管理。</li></ol>
+      <ol class="founding-steps"><li>移动到陆地，与其他城市至少相距 4 格。</li><li>移动消耗移动力；还有移动力就能当回合建城。</li><li>建城消耗这支开拓队，随后进入城市管理。</li></ol>
       <p id="founding-status" class="founding-status ${reason ? 'unavailable' : ''}">${reason ?? '已知选址条件满足，可以在此建立城市。'}</p>
       ${inBar ? '' : `<div class="unit-actions"><button id="move-unit" ${busy || !unit.actionLeft ? 'disabled' : ''}>${mode === 'move' ? '取消移动' : '移动'}</button><button id="found-city" class="primary" ${busy || reason ? 'disabled' : ''}>在此建立城市</button></div>`}
       <p class="unit-note">需要更多开拓队：选中城市 → 训练开拓队 → 加入队列（${contentForView(view).units.settler.trainCost} 生产）。</p></div>`;
@@ -189,16 +184,16 @@ export function renderUnitPanel(view: PlayerView, selected: number | null, mode:
   // v24 D: the research card of the targeted wild / enemy Pokémon, else of this unit's species (keeps its open state across refreshes).
   const researchSpecies = targetUnit?.kind === 'pokemon' ? targetUnit.speciesId : unit.speciesId;
   const researchOpen = root.querySelector<HTMLDetailsElement>('#research-card')?.open ?? false;
-  root.innerHTML = `<div class="unit-card"><div class="unit-head"><div class="unit-portrait">${pokemonPortrait(unit.speciesId, 64, { alt: definition.name, paintedBox: 84 })}</div><div><strong>${definition.name}</strong><span class="unit-types">${typeBadge(species.typeId, 18)}${species.secondaryTypeId ? typeBadge(species.secondaryTypeId, 18) : ''}${uiIcon(`class:${species.role}`, { size: 18, label: CLASS_NAMES[species.role] })}</span><small>宝可梦 · 文明 ${view.playerId + 1}${unit.enraged ? ' · 激怒' : ''}</small></div><span class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
+  root.innerHTML = `<div class="unit-card"><div class="unit-head"><div class="unit-portrait">${pokemonPortrait(unit.speciesId, 64, { alt: definition.name, paintedBox: 84 })}</div><div><strong>${definition.name}</strong><span class="unit-types">${typeBadge(species.typeId, 18)}${species.secondaryTypeId ? typeBadge(species.secondaryTypeId, 18) : ''}${uiIcon(`class:${species.role}`, { size: 18, label: CLASS_NAMES[species.role] })}</span><small>宝可梦 · ${civName(view, view.playerId)}${unit.enraged ? ' · 激怒' : ''}</small></div><span title="森林、丘陵和过河可能多耗移动力，上下水或进入敌方控制区会停下。" class="unit-ap ${unit.actionLeft ? '' : 'spent'}">${actionPointLabel(view, unit, CONTENT)}</span></div>
     <div class="unit-vitals"><span>${uiIcon('heart', { size: 14 })}HP <strong>${unit.hp}/${species.maxHp}</strong><span class="vital-bar" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, unit.hp * 100 / species.maxHp))}%"></span></span></span><span>${uiIcon('star', { size: 14 })}EXP <strong>${unit.xp}${evolution ? `/${evolution.xp}` : ''}</strong>${evolution ? `<span class="vital-bar xp" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, unit.xp * 100 / evolution.xp))}%"></span></span>` : ''}</span></div>
     <div class="unit-details">${statTile('attack', '攻击战斗力', species.attack)}${statTile('defense', '防御战斗力', species.defense)}${statTile('range', '射程', species.range)}${statTile('move', '移动', species.move + doctrineEffects(player, view.eraProgression, unit, CONTENT).movementBonus + promotionMovement(view, unit.id))}${statTile('class:scout', '视野', species.vision)}</div>
     ${evolutionMarkup}
-    ${classNoteMarkup(view, unit, CONTENT)}
+    ${classNoteMarkup(unit, CONTENT)}
     ${researchCardMarkup(view, researchSpecies, CONTENT, researchOpen)}
-    ${`<p class="unit-note" id="assault-role">兵种：${ROLE_CITY_ASSAULT[species.role].label} · ${ROLE_CITY_ASSAULT[species.role].note}${doctrineEffects(player, view.eraProgression, unit, CONTENT).cityDamageBonus ? `；领袖战术再 +${doctrineEffects(player, view.eraProgression, unit, CONTENT).cityDamageBonus / 10}%` : ''}</p>`}
+    <p class="unit-note" id="assault-role">兵种：${ROLE_CITY_ASSAULT[species.role].label} · ${ROLE_CITY_ASSAULT[species.role].note}${doctrineEffects(player, view.eraProgression, unit, CONTENT).cityDamageBonus ? `；领袖战术再 +${doctrineEffects(player, view.eraProgression, unit, CONTENT).cityDamageBonus / 10}%` : ''}</p>
     ${inBar ? '' : `<div class="unit-actions"><button id="move-unit" class="${mode === 'move' ? 'selected' : ''}" ${busy || !unit.actionLeft ? 'disabled' : ''}>${mode === 'move' ? '取消移动' : '移动'}</button><button id="attack-unit" class="${mode === 'attack' ? 'selected' : ''}" ${busy || !unit.actionLeft ? 'disabled' : ''}>攻击</button><button id="capture-unit" class="${mode === 'capture' ? 'selected' : ''}" ${busy || !unit.actionLeft || !canCapture ? 'disabled' : ''}>捕捉</button><button id="evolve-unit" ${busy || !unit.actionLeft || !canEvolve ? 'disabled' : ''}>${evolution ? `${unit.xp < evolution.xp && candyPrice(evolution) !== null ? `神奇糖果 · ${candyPrice(evolution)} 金 → ` : '进化→'}${CONTENT.species[evolution.speciesId].name}` : '不可进化'}</button></div>`}
     ${view.expansion?.essences ? `<p class="unit-note" id="essence-note">属性精华：${identityEssences(unit, CONTENT).map(id => ESSENCES[id].name).join('、')} · 在${identityEssences(unit, CONTENT).map(id => BIOME_LABEL[ESSENCES[id].biome]).join('、')}防守时战斗力 +3</p>` : ''}
-    ${`<p class="unit-note" id="zoc-note">${exertsZoc(unit, CONTENT) ? '控制区：相邻敌军移动到此即停下。' : ''}${ignoresZoc(unit, CONTENT) ? '可无视敌方控制区。' : '进入敌方近战/快速单位相邻格会停下。'}夹击：相邻目标的友军 1 / 2 / 3 只，战斗力 +2 / +5 / +7。</p>`}
+    <p class="unit-note" id="zoc-note">森林、丘陵和过河可能多耗移动力，上下水会停下。${exertsZoc(unit, CONTENT) ? '控制区：相邻敌军移动到此即停下。' : ''}${ignoresZoc(unit, CONTENT) ? '可无视敌方控制区。' : '进入敌方近战/快速单位相邻格会停下。'}夹击：相邻目标的友军 1 / 2 / 3 只，战斗力 +2 / +5 / +7。</p>
     ${promotionMarkup(view, unit.id, busy)}
     ${unitGoldSinkMarkup(view, unit.id, busy)}
     ${eraMarkup}

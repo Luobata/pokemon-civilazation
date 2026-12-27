@@ -223,6 +223,8 @@ test('B U-d / BA5: the duel starts on the friendly stake; a serious duel at a lo
   await expect(picker).toBeVisible();
   await expect(picker.locator('[data-stake="spar"]')).toHaveAttribute('aria-checked', 'true');
   await expect(picker.locator('#lineup-stake-note')).toContainText('切磋');
+  await expect(picker.locator('#lineup-stake-note')).toContainText('落败后保留战斗伤势，不扣金币');
+  await expect(picker).not.toContainText(/写回|固定估算|结算时才抽/);
   await expect(picker.locator('#lineup-stake-warning')).toHaveCount(0);
   // Down to one Pokémon the estimate drops; 真剑 then warns below 20%.
   while (await picker.locator('.lp-row').count() > 1) await picker.locator('[data-remove]').last().click();

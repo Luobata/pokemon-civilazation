@@ -12,7 +12,7 @@ import type { GameSetup, GameState } from '../../src/core/model.ts';
 import { isMapUnit } from '../../src/core/model.ts';
 import { buildScene, sceneMarkedTiles } from '../../src/browser/render/scene.ts';
 import { BATTLE_MAX_MS, BURST_MS, COUNTER_DELAY_MS, GHOST_MS, LUNGE_MS, MOVE_STEP_MS, PROJECTILE_FROM_MS, RANGED_IMPACT_MS, SHAKE_MS, SWEEP_MS, Timeline, battleTiming, battleTrack,
-  captureTrack, matchupHint, moveTrack, shakeAmplitude, shakeAt } from '../../src/browser/render/animation.ts';
+  captureTrack, incomingHitTrack, matchupHint, moveTrack, shakeAmplitude, shakeAt } from '../../src/browser/render/animation.ts';
 import type { AnimationFrame, Track } from '../../src/browser/render/animation.ts';
 import { hexToWorld } from '../../src/browser/camera.ts';
 
@@ -214,4 +214,31 @@ test('cues run once when due, and the remaining ones when the track ends; skippi
   timeline.add(track('b'), 1000);
   timeline.clear();
   timeline.sample(1200, context); expect(ran).toEqual([10, 90]);
+});
+
+test.each([true, false])('PT-13: incoming hit centres before damage, motion=%s', motion => {
+  const target = { q: 3, r: 2 }, from = { x: 100, y: 80, zoom: 1.5 }, to = { x: -900, y: 80, zoom: 1.5 };
+  const spec = { key: 'defend', attacker: { q: 2, r: 2 }, target, damage: 18, counterDamage: 0, motion };
+  const { impact } = battleTiming(spec);
+  const raw = battleTrack(spec), track = incomingHitTrack(raw, target, from, to, impact, motion);
+  const pan = track.duration - raw.duration;
+  const frameAt = (ms: number) => {
+    const frame: AnimationFrame = { poses: [], effects: [] };
+    track.sample(ms, context, frame);
+    return frame;
+  };
+  expect(frameAt(0).camera).toEqual(motion ? from : to);
+  if (motion) {
+    expect(pan).toBeGreaterThan(0);
+    expect(frameAt(pan / 2).camera!.x).toBeCloseTo(-400);
+    expect(frameAt(pan / 2).effects).toEqual([]);
+  } else expect(pan).toBe(0);
+  const hit = frameAt(pan + impact + 10);
+  expect(hit.camera).toEqual(to);
+  expect(hit.effects).toContainEqual(expect.objectContaining({ kind: 'pulse', label: '受击', position: target }));
+  expect(hit.effects.some(effect => effect.kind === 'impact')).toBe(motion);
+  if (!motion) {
+    expect(hit.shake).toBeUndefined();
+    expect(frameAt(impact + 60).effects).toEqual(hit.effects);
+  }
 });

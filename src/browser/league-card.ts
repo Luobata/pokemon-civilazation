@@ -66,7 +66,7 @@ export function leagueSummary(view: PlayerView, season: ChampionshipSeason): { t
   const titles = view.expansion?.civilization?.championship.titlesByPlayer[view.playerId] ?? 0;
   const title = own === 'champion' ? `你赢得第 ${season.season} 届联盟大会冠军！` : `第 ${season.season} 届联盟大会：${champion ? entrantName(view, champion) : '—'}夺冠`;
   const detail = own === 'champion' ? `冠军头衔 ${titles}。点开看对阵与每只宝可梦的战绩。`
-    : own ? `你的队伍：${PLACEMENT_NAMES[own]}。${'大会为表演赛，参赛宝可梦在大地图上的 HP 与行动不受影响。'}`
+    : own ? `你的队伍：${PLACEMENT_NAMES[own]}。大会为表演赛，参赛宝可梦在大地图上的 HP 与行动不受影响。`
       : '你没有报名。和平时在「世界 › 联盟大会」报名六只宝可梦。';
   return { title, detail, own };
 }

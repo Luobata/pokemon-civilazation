@@ -30,7 +30,6 @@ import { buildingArtPath } from './building-art.ts';
 import { pokemonSpritePath } from './sprites.ts';
 import { cityDistrictMarkup, districtTypeCards } from './district-panel.ts';
 import type { DistrictId } from '../content/districts.ts';
-import { civHint } from './civ-hint.ts';
 import { tileCoords } from './tile-coords.ts';
 import { statChip, uiIcon } from './ui-icons.ts';
 import { PROJECT_HELP, PROJECT_ICONS, projectCardsMarkup, projectEffectText } from './city-projects-ui.ts';
@@ -124,10 +123,8 @@ function lockedSpeciesMarkup(view: PlayerView, content: Content, city: PlayerVie
     .flatMap(id => {
       const blocker = classTrainingBlocker(player, view.eraProgression, badges, id, content);
       if (blocker) return [{ id, text: blocker.text }];
-      {
-        const deployReason = deploymentBlocker(view.map, city.position, { kind: 'pokemon', speciesId: id }, content);
-        if (deployReason) return [{ id, text: deployReason }];
-      }
+      const deployReason = deploymentBlocker(view.map, city.position, { kind: 'pokemon', speciesId: id }, content);
+      if (deployReason) return [{ id, text: deployReason }];
       return [];
     });
   if (!locked.length) return '';
@@ -139,7 +136,7 @@ function escortSelectMarkup(view: PlayerView, content: Content): string {
   const ids = [...view.economy.player.registeredSpeciesIds].filter(id => content.species[id]).sort();
   // v23: the same escort gives a 工匠 its crew specialty.
   const crew = (id: SpeciesId) => { const item = CREW_SPECIALTIES[crewSpecialtyFor(content.species[id].typeId)]; return `／工匠：${item.name}（${item.label}）`; };
-  return `<label class="escort-select">随行宝可梦<select id="escort-species">${ids.map(id => `<option value="${id}">${content.species[id].name} · ${'开拓队：'}${ESCORT_BONUSES[escortBonusKind(content.species[id].typeId)].label}${crew(id as SpeciesId)}</option>`).join('')}</select></label>`;
+  return `<label class="escort-select">随行宝可梦<select id="escort-species">${ids.map(id => `<option value="${id}">${content.species[id].name} · 开拓队：${ESCORT_BONUSES[escortBonusKind(content.species[id].typeId)].label}${crew(id as SpeciesId)}</option>`).join('')}</select></label>`;
 }
 function withEscort(item: LegacyProductionItem, root: HTMLElement): LegacyProductionItem {
   const escort = root.querySelector<HTMLSelectElement>('#escort-species')?.value;
@@ -241,6 +238,8 @@ function cityFaithSection(view: PlayerView, cityId: number, disabled: boolean): 
     : '';
   return { banner, headerAlert, detailsNote: '' };
 }
+export const essenceHelp = `各类精华上限 ${ESSENCE_RULES.cap}，超出部分不保留。精华不会自然衰减。每座正在训练宝可梦的城市每轮自动消耗 ${ESSENCE_RULES.trainingSpend} 点对应主属性精华，训练进度 +${ESSENCE_RULES.trainingBoost}，同系道馆加至 +${ESSENCE_RULES.gymTrainingBoost}。不足时不消耗。`;
+
 export function renderEconomyPanel(view: PlayerView, selectedCity: number | null,
   issue: (action: Command['action']) => void, disabled = false,
   onDistrictPlacement?: (cityId: number, kind: DistrictId) => void): void {
@@ -278,7 +277,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
       .map(defId => ({ kind: 'pokemon' as const, defId })),
     { kind: 'logistics', defId: 'settler' },
     ...(view.expansion?.cityNetwork && city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? [{ kind: 'logistics' as const, defId: 'trader' as const }] : []),
-    ...([{ kind: 'logistics' as const, defId: 'builder' as const }]),
+    { kind: 'logistics', defId: 'builder' },
     ...buildableLegends(view, city).map(defId => ({ kind: 'legend' as const, defId })),
     // v27 ③: the projects this city may queue now.
     ...CITY_PROJECT_IDS.filter(defId => cityProjectBlocker(viewCityProjectInput(view, city, CONTENT), defId) === null).map(defId => ({ kind: 'project' as const, defId })),
@@ -297,14 +296,15 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   const gym = essences?.gyms.find(item => item.cityId === city.id)?.essence;
   const bondInfo = view.expansion?.bonds?.[city.id];
   const isHq = city.id === player.headquartersCityId;
-  const bondMarkup = bondInfo && isHq ? `<section id="city-bond" class="city-bond"><p class="section-label">城市羁绊 · 联盟总部始终稳定 ${civHint('bond')}</p></section>` : bondInfo ? `<section id="city-bond" class="city-bond ${bondInfo.bond < 30 ? 'danger' : bondInfo.pressure.total < 0 ? 'warn' : ''}"><p class="section-label">城市羁绊 ${bondInfo.bond}/100 · 每轮 ${bondInfo.pressure.total >= 0 ? '+' : ''}${bondInfo.pressure.total} ${civHint('bond')}</p><div class="bond-bar" aria-hidden="true"><span style="width:${bondInfo.bond}%"></span></div><p class="unit-note">${bondInfo.pressure.parts.map(part => `${part.label} ${part.value >= 0 ? '+' : ''}${part.value}`).join(' · ')}${bondInfo.pressure.total < 0 ? '。降到 0 时城市会脱离成为中立营地；驻军、宝可梦中心和属性道馆可稳住羁绊。' : ''}</p></section>` : '';
+  const bondMarkup = bondInfo && isHq ? `<section id="city-bond" class="city-bond"><p class="section-label">城市羁绊 · 联盟总部始终稳定</p></section>` : bondInfo ? `<section id="city-bond" class="city-bond ${bondInfo.bond < 30 ? 'danger' : bondInfo.pressure.total < 0 ? 'warn' : ''}"><p class="section-label">城市羁绊 ${bondInfo.bond}/100 · 每轮 ${bondInfo.pressure.total >= 0 ? '+' : ''}${bondInfo.pressure.total}</p><div class="bond-bar" aria-hidden="true"><span style="width:${bondInfo.bond}%"></span></div><p class="unit-note">${bondInfo.pressure.parts.map(part => `${part.label} ${part.value >= 0 ? '+' : ''}${part.value}`).join(' · ')}${bondInfo.pressure.total < 0 ? '。降到 0 时城市会脱离成为中立营地；驻军、宝可梦中心和属性道馆可稳住羁绊。' : ''}</p></section>` : '';
   const faithSection = cityFaithSection(view, city.id, disabled);
   // The bond lives in 详情, so a falling bond is flagged in the header where it cannot be missed.
   const bondAlert = bondInfo && !isHq && (bondInfo.bond < 30 || bondInfo.pressure.total < 0)
     ? ` · <button type="button" class="city-alert ${bondInfo.bond < 30 ? 'danger' : ''}" data-city-section="details" title="城市羁绊正在下降，详见「详情」">羁绊 ${bondInfo.bond} ↓</button>` : '';
   const era = view.expansion?.eraAbilities;
   const weatherMarkup = era?.unlocked.includes('weather') && essences ? `<div class="gym-build"><label>召唤天气（城市周围 ${ERA_ABILITY_RULES.weatherRadius} 格，${ERA_ABILITY_RULES.weatherRounds} 轮）<select id="weather-kind">${WEATHER_IDS.some(id => essences.stock[WEATHERS[id].essence] >= ERA_ABILITY_RULES.weatherCost) ? '' : `<option value="" selected disabled>精华不足（需 ${ERA_ABILITY_RULES.weatherCost}）</option>`}${WEATHER_IDS.map(id => `<option value="${id}" ${essences.stock[WEATHERS[id].essence] < ERA_ABILITY_RULES.weatherCost ? 'disabled' : ''}>${WEATHERS[id].name} · ${ERA_ABILITY_RULES.weatherCost} ${ESSENCES[WEATHERS[id].essence].name}</option>`).join('')}</select></label><button id="summon-weather" ${disabled || view.round < era.own.weatherReadyAtRound || !WEATHER_IDS.some(id => essences.stock[WEATHERS[id].essence] >= ERA_ABILITY_RULES.weatherCost) ? 'disabled' : ''}>${view.round < era.own.weatherReadyAtRound ? `冷却至第 ${era.own.weatherReadyAtRound} 轮` : '召唤'}</button></div><p class="unit-note">${ERA_ABILITIES.weather.description}</p>` : '';
-  const essenceMarkup = essences && cityEssence ? `<section id="city-essences" class="city-essences" aria-label="属性精华"><p class="section-label">属性精华 · 每轮</p><div class="essence-row">${ESSENCE_IDS.filter(id => cityEssence[id]).map(id => `<span class="essence-chip" style="--essence:${ESSENCES[id].color}"><b>${ESSENCES[id].mark}</b>+${cityEssence[id]}</span>`).join('') || '<span class="unit-note">暂无</span>'}</div>
+  const essenceMarkup = essences && cityEssence ? `<section id="city-essences" class="city-essences" aria-label="属性精华"><p class="section-label">属性精华 · 本城每轮产出</p><div class="essence-row">${ESSENCE_IDS.filter(id => cityEssence[id]).map(id => `<span class="essence-chip" style="--essence:${ESSENCES[id].color}"><b>${ESSENCES[id].mark}</b>+${cityEssence[id]}</span>`).join('') || '<span class="unit-note">暂无</span>'}</div>
+      <p class="unit-note">${essenceHelp}</p>
       ${gym ? `<p class="gym-status">${ESSENCES[gym].name}道馆：${ESSENCES[gym].types.map(type => TYPE_NAMES[type]).join('、')}系训练消耗精华时进度 +${ESSENCE_RULES.gymTrainingBoost}，出场经验 +${ESSENCE_RULES.gymTrainedXp}，每轮 +${ESSENCE_RULES.gymEssenceYield} ${ESSENCES[gym].name}。</p>`
         : !treeGateOpen(player, 'gym') ? `<p class="unit-note" id="gym-locked">建造属性道馆需要先研究「${techOf(CONTENT, TREE_GATES.gym).name}」。</p>`
         : `<div class="gym-build"><label>建造属性道馆<select id="gym-essence">${ESSENCE_IDS.some(id => essences.stock[id] >= ESSENCE_RULES.gymEssenceCost) ? '' : `<option value="" selected disabled>精华不足（需任一属性 ${ESSENCE_RULES.gymEssenceCost}）</option>`}${ESSENCE_IDS.map(id => `<option value="${id}" ${essences.stock[id] < ESSENCE_RULES.gymEssenceCost ? 'disabled' : ''}>${ESSENCES[id].name}道馆（${ESSENCES[id].types.map(type => TYPE_NAMES[type]).join('/')}）· 库存 ${essences.stock[id]}</option>`).join('')}</select></label><button id="build-gym" ${disabled || player.gold < ESSENCE_RULES.gymGoldCost || !ESSENCE_IDS.some(id => essences.stock[id] >= ESSENCE_RULES.gymEssenceCost) ? 'disabled' : ''}>建造 · ${ESSENCE_RULES.gymEssenceCost} 精华 + ${ESSENCE_RULES.gymGoldCost} 金</button></div>`}
@@ -332,9 +332,9 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     const cost = costOf(order.item);
     return `<li class="${i === 0 ? 'is-current' : ''}">${productionIcon(order.item)}<div class="queue-body"><div class="queue-name"><span title="${itemName(order.item)}">${itemName(order.item)}</span><span>${order.progress}/${cost}</span></div><div class="queue-progress"><span style="width:${Math.min(100, order.progress * 100 / cost)}%"></span></div></div><span class="queue-eta" title="${i === 0 ? '当前生产' : '排队中'} · 预计完成">${roundsText(queueEtas[i])}</span><div class="queue-actions"><button data-up="${i}" aria-label="上移" title="上移" ${i ? '' : 'disabled'}>▲</button><button data-down="${i}" aria-label="下移" title="下移" ${i < city.queue.length - 1 ? '' : 'disabled'}>▼</button><button data-remove="${i}" aria-label="取消" title="取消">✕</button></div></li>`;
   }).join('');
-  const productionHelp = productionKind === 'project' ? PROJECT_HELP : productionKind === 'legend' ? '传说奇观全世界只有一座：先建成的文明得到它，别人在建的同名奇观作废并按一半退还金币。奇观跟着城市走。' : productionKind === 'district' ? '选择设施区类型，再在地图上选格预览；确认后才会加入队列。' : productionKind === 'logistics' ? (view.expansion?.cityNetwork ? `${`工匠（${ROLE_POKEMON.builder.species}）修建地块改良，每个能建 ${BUILDER_RULES.charges} 处。`}开拓队（${ROLE_POKEMON.settler.species}）建新城；随行宝可梦的属性决定新城的开局特长（只对开拓队有效）。商队需要本城有友好商店，走到另一座己方城市旁边即可开通商路（目的城 食物 +2、生产 +1，出发城 金币 +3）。${city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? '' : '本城还没有友好商店，不能训练商队。'}` : '训练完成后，开拓队出现在城市周围。选中它，前往新的土地建城。') : productionKind === 'pokemon' ? '训练已经登记的宝可梦。完成后在城市周围出场。' : '建筑留在这座城市内，建成后自动提供产出或训练效果。';
+  const productionHelp = productionKind === 'project' ? PROJECT_HELP : productionKind === 'legend' ? '传说奇观全世界只有一座：先建成的文明得到它，别人在建的同名奇观作废并按一半退还金币。奇观跟着城市走。' : productionKind === 'district' ? '选择设施区类型，再在地图上选格预览；确认后才会加入队列。' : productionKind === 'logistics' ? (view.expansion?.cityNetwork ? `工匠（${ROLE_POKEMON.builder.species}）修建地块改良，每个能建 ${BUILDER_RULES.charges} 处。开拓队（${ROLE_POKEMON.settler.species}）建新城；随行宝可梦的属性决定新城的开局特长（只对开拓队有效）。商队需要本城有友好商店，走到另一座己方城市旁边即可开通商路（目的城 食物 +2、生产 +1，出发城 金币 +3）。${city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? '' : '本城还没有友好商店，不能训练商队。'}` : '训练完成后，开拓队出现在城市周围。选中它，前往新的土地建城。') : productionKind === 'pokemon' ? '训练已经登记的宝可梦。完成后在城市周围出场。' : '建筑留在这座城市内，建成后自动提供产出或训练效果。';
   const yieldCell = (key: keyof typeof YIELD_LABEL) => `<div class="yield-item ${key}">${uiIcon(key, { size: 18, label: YIELD_LABEL[key] })}<small aria-hidden="true">${YIELD_LABEL[key]}</small><strong>${city.yields[key]}</strong></div>`;
-  const titleMarkup = `<h2 class="economy-title"><span id="city-display-name">${cityNameHtml(view, city.id)}</span><span class="civ-badge">文明 ${view.playerId + 1}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>`;
+  const titleMarkup = `<h2 class="economy-title"><span id="city-display-name">${cityNameHtml(view, city.id)}</span><span class="civ-badge">${civLeaderName(view, view.playerId)}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>`;
   root.innerHTML = `<div class="economy-head"><div id="city-summary" class="city-summary">${titleMarkup}
     <p class="city-meta">人口 <b>${city.population}</b> · HP ${city.hp}/${maxCityHp(city, CONTENT)} · 观测者 ${city.population - city.workedTileIds.length} · <span id="city-growth-turns" class="${net > 0 ? '' : 'stalled'}">${growthText}</span>${bondAlert}${faithSection.headerAlert}</p></div>
     <div class="yield-grid" aria-label="城市产出">${yieldCell('food')}${yieldCell('production')}${yieldCell('gold')}${yieldCell('research')}</div>

@@ -31,6 +31,9 @@ test('default seed 10: the human loses the capital and the same commands replay 
   await verifyImportedReplay(page, saved);
   await expect(page.locator('#gameover-dialog')).toBeVisible();
   await expect(page.locator('#outcome-title')).toHaveText('失败出局');
+  await expect(page.locator('#outcome-ranking')).toContainText('渡的烟墨联盟');
+  await expect(page.locator('#outcome-ranking')).not.toContainText(/文明\s*\d/);
+  await expect(page.locator('#hud-upkeep')).toHaveText('0 金币');
   await expect(page.locator('#end-turn')).toBeDisabled();
 });
 
@@ -204,7 +207,7 @@ test(`v${version} complete small-map game with milestone screenshots and identic
   const dialog = page.locator('#gameover-dialog');
   await expect(dialog.locator('#outcome-title')).toHaveText('轮上限计分');
   expect([prefixes.length, game.commands.length - prefixes.length]).toEqual([1033, 1382]);
-  await expect(dialog.locator('#outcome-summary')).toHaveText('获胜：文明 1 · 第 100 轮');
+  await expect(dialog.locator('#outcome-summary')).toHaveText('获胜：大木博士的真新联盟 · 第 100 轮');
   await expect(dialog.locator('#outcome-ranking tr td:nth-child(3)')).toHaveText(['1535', '1220']);
   await expect(dialog.locator('#outcome-ranking tr td:nth-child(4)')).toHaveText(['3×80', '3×80']);
   await expect(page.locator('#legend-arrival-root .legend-arrival')).toHaveCount(1);

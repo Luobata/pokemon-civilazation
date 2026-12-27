@@ -1,5 +1,5 @@
 // docs/design/art-gameplay-next.md phase 3 (G4): read-only illustrated chronicle across all versions.
-// Tracks city founding, first contact, first battle, wonders, disasters, era transitions, lost & recaptured cities.
+// Tracks city founding, first contact, first battle, wonders, era transitions, lost & recaptured cities.
 // Renders inside #screen-log, triggers an era-review modal on live era transitions, and renders the full timeline on gameover.
 import { eraDefinitions, eraState } from '../content/eras.ts';
 import { ERA_AGES } from '../content/era-honors.ts';
@@ -36,7 +36,6 @@ const KIND_BADGE: Record<ChronicleKind, string> = {
   firstContact: '初逢',
   firstBattle: '首战',
   wonder: '奇观',
-  disaster: '天灾',
   eraAdvance: '世代',
   cityLost: '失城',
   cityRecaptured: '光复',
@@ -112,7 +111,7 @@ export class ChronicleLog {
     // Seed founding capital entry so the chronicle always opens with the civ's beginning.
     const hqId = view.economy.player.headquartersCityId;
     const leaderId = view.economy.player.leaderId;
-    const leaderName = leaderId ? LEADERS[leaderId].name : `文明 ${view.playerId + 1}`;
+    const leaderName = leaderId ? LEADERS[leaderId].name : civName(view, view.playerId);
     const firstEra = eraDefinitions(view.eraProgression ?? 'simple-v1')[0];
     this.push(1, { index: 0, name: firstEra.name }, 'cityFounded', `建都「${cityName(view, hqId, view.playerId)}」`, `${leaderName}于原野立邦，开启文明新篇。`);
   }

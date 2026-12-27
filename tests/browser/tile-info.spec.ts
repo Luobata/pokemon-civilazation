@@ -35,7 +35,7 @@ async function clickTile(page: Page, index: number) {
 
 for (const [fixture, kind, tones, expected] of [
   ['attack', 'unit', ['wild'], '野生'],
-  ['visible-ai', 'unit', ['peace', 'enemy'], '文明 '],
+  ['visible-ai', 'unit', ['peace', 'enemy'], '联盟'],
   ['neutral', 'city', ['neutral'], '中立营地'],
 ] as const) test(`clicking a ${kind} (${tones.join('/')}) opens the tile inspector`, async ({ page }) => {
   await importSave(page, reachableFixture(fixture).save);
@@ -77,6 +77,7 @@ test('plain terrain shows yields and the hover tooltip names the tile', async ({
 });
 
 for (const [fixture, button] of [['attack', '攻击'], ['capture-success', '用精灵球捕捉']] as const) test(`selected unit → click target → ${button} from the tile panel`, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const recorded = reachableFixture(fixture), action = recorded.action!;
   await importSave(page, recorded.save);
   await page.locator('#fit').click();
@@ -100,6 +101,17 @@ for (const [fixture, button] of [['attack', '攻击'], ['capture-success', '用�
   await expect(page.locator('#unit-panel')).not.toBeEmpty();
   await page.screenshot({ path: `${reports}/tile-preview-${fixture}.png` });
   const before = await page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState().commandSeq; });
-  await preview.getByRole('button', { name: button }).click();
+  const shortcut = preview.getByRole('button', { name: button });
+  if (action.type === 'Attack') {
+    // PT-03: a frame between press and release used to detach the pressed button.
+    await page.locator('#animate').check();
+    await shortcut.hover();
+    await page.mouse.down();
+    await page.locator('#map').dispatchEvent('wheel', { deltaY: 1 });
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await page.mouse.up();
+  } else await shortcut.click();
   await expect.poll(async () => page.evaluate(async () => { const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState().commandSeq; })).toBe(before + 1);
+  const issued = await page.evaluate(async () => (await import('/src/browser/main.ts' as string)).developerAdapter.exportLog().commands.at(-1).action);
+  expect(issued).toEqual(action);
 });

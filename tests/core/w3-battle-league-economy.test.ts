@@ -816,7 +816,7 @@ describe('W3 (§2.5 & §2.9): Economy deficit buffer (E1), projected gold (E2), 
     }
   });
 
-  test('E1 round-end boundary: prosperity gold clears deficitRounds (to 0 and > 0), insufficient expansion income keeps deficit, mid-turn solvency does not reset grace buffer, is unchanged', () => {
+  test('E1 round-end boundary: prosperity gold clears deficitRounds (to 0 and > 0), insufficient expansion income keeps deficit, mid-turn solvency does not reset grace buffer', () => {
     // 1. Prosperity gold (+2 from WorldSatisfactionSettled) recovering -2 -> 0 and -1 -> +1 clears both bankrupt and deficitRounds.
     for (const [pokemonCount, expectedGold] of [[3, 0], [2, 1]] as const) {
       const { state, content } = flatGrassGame();

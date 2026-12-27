@@ -14,7 +14,6 @@ import { missingPrerequisites } from '../core/tech-tree.ts';
 import { techUnlocks } from './tech-info.ts';
 import type { TechUnlock } from './tech-info.ts';
 import { drawTreeLinks } from './tree-links.ts';
-import { civHint } from './civ-hint.ts';
 import { escapeAttr, statChip, uiIcon } from './ui-icons.ts';
 import type { UiIconName } from './ui-icons.ts';
 import { TECH_ICONS, UNLOCK_KIND_NAMES, unlockChip, unlockPicture } from './unlock-icons.ts';
@@ -203,7 +202,7 @@ export function renderTechTree(root: HTMLElement, view: PlayerView, content: Con
   const percent = current ? Math.min(100, Math.round(research.progressByTech[current] * 100 / def(content, current).cost)) : 0;
   root.innerHTML = `<section class="research-box" aria-label="研究选择">
       <div class="research-summary"><div class="research-current">${current ? `<span class="detail-icon active">${uiIcon(TECH_ICONS[current], { size: 36 })}</span>` : ''}<div><small>当前研究</small><strong id="research-status">${current ? `${def(content, current).name} ${research.progressByTech[current]}/${def(content, current).cost}` : '未选课题，科研进入储备'}</strong>
-        <span class="research-stats">${statChip('research', `+${perRound}`, '每轮科研')}${statChip('turns', research.reserve, '储备科研')}${statChip('check', `${research.unlockedIds.length}/${all.length}`, '已完成科技')}${found ? `${statChip('pokedex', `${found.length}/${all.length}`, '图鉴发现')} ${civHint('discovery')}` : ''}</span></div></div>
+        <span class="research-stats">${statChip('research', `+${perRound}`, '每轮科研')}${statChip('turns', research.reserve, '储备科研')}${statChip('check', `${research.unlockedIds.length}/${all.length}`, '已完成科技')}${found ? statChip('pokedex', `${found.length}/${all.length}`, '图鉴发现') : ''}</span></div></div>
         <div class="research-controls"><label>研究课题<select id="research-topic" ${disabled ? 'disabled' : ''}><option value="">选择课题</option>${topics.map(id => `<option value="${id}" ${id === current ? 'selected' : ''}>第${def(content, id).tier}列 ${def(content, id).name} ${research.progressByTech[id]}/${def(content, id).cost}${found?.includes(id) ? ' ★' : ''}</option>`).join('')}</select></label>
         <button id="set-research" ${disabled || !topics.length ? 'disabled' : ''}>选择研究</button><small id="research-empty" class="research-empty" role="note" hidden></small></div></div>
       ${current ? `<div class="research-progress" aria-hidden="true"><span style="width:${percent}%"></span></div>` : ''}

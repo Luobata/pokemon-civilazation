@@ -16,7 +16,7 @@ test('every leader heads a named civilization', () => {
   expect(new Set(Object.values(LEADER_CIV_NAMES)).size).toBe(LEADER_IDS.length);
 });
 
-test('toasts use the leader and civilization name; seats without a leader keep 文明 N', () => {
+test('toasts use the leader and civilization name; seats without a leader use their flag colour', () => {
   const view = observe(createGame(setup(true)), 0);
   expect(civName(view, 1)).toBe('渡的烟墨联盟');
   expect(civOrYou(view, 0)).toBe('你');
@@ -28,5 +28,5 @@ test('toasts use the leader and civilization name; seats without a leader keep �
   expect(war.title).toBe('渡的烟墨联盟向你宣战！');
   expect(toastFor({ type: 'CivilizationEliminated', eliminatedPlayerId: 1 }, view)!.title).toBe('渡的烟墨联盟出局');
   const legacy = observe(createGame(setup(false)), 0);
-  expect(civName(legacy, 1)).toBe('文明 2');
+  expect(civName(legacy, 1)).toBe('赤红联盟');
 });

@@ -126,7 +126,7 @@ export function stakeMarkup(view: PlayerView, stake: RivalDuelStake, estimate: n
   return `<p class="lp-stakes" role="radiogroup" aria-label="赌注">`
     + `<button type="button" role="radio" data-stake="spar" aria-checked="${stake === 'spar'}">${uiIcon('handshake', { size: 14 })}切磋</button>`
     + `<button type="button" role="radio" data-stake="serious" aria-checked="${stake === 'serious'}">${uiIcon('swords', { size: 14 })}真剑</button></p>`
-    + `<p class="lp-stake-note" id="lineup-stake-note">${stake === 'spar' ? `切磋：赢了得一半奖励（${spar}），劲敌不走；输了只写回 HP。`
+    + `<p class="lp-stake-note" id="lineup-stake-note">${stake === 'spar' ? `切磋：赢了得一半奖励（${spar}），劲敌不走；落败后保留战斗伤势，不扣金币。`
       : `真剑：赢了得全额奖励（${full}；劲敌满 HP 时金币 ×1.5${rivals?.streak ? '，连胜 ×1.25' : ''}）和「劲敌之证」时代分 +1，劲敌离场；输了劲敌拿走奖金 ${prize} 金，本次剩余轮里气势 +3。`}</p>`
     // Playtest 2026-11b BA5 / U-d: a serious duel at a low estimate is warned about (the default stake is the friendly one).
     + (stake === 'serious' && estimate !== null && estimate < LOW_ESTIMATE ? `<p class="cp-reason lp-stake-warning" id="lineup-stake-warning" role="alert">${uiIcon('alarm', { size: 14, label: '警告' })}估计胜率只有 ${estimate}%：真剑输了劲敌拿走 ${prize} 金、气势 +3。先切磋试试，或换人再来。</p>` : '');
@@ -205,7 +205,7 @@ export function lineupPickerMarkup(view: PlayerView, target: PickerTarget, order
     <section class="lp-lineup"><h3>出场顺序</h3><ol id="lineup-order">${rows || '<li class="lp-empty">点左边的宝可梦加入队伍</li>'}</ol></section>
     <section class="lp-foes"><h3>对手${leader ? ` · ${esc(leader)}` : ''}</h3>${tabs}${trainerHead}<ul>${foes.map((foe, index) => index === ace ? `<li class="ace" data-ace="1">${fighterChip(foe, content, uiIcon('star', { size: 14, label: '招牌宝可梦' }))}</li>` : `<li>${fighterChip(foe, content)}</li>`).join('') || '<li class="lp-empty">对手名单赛前 5 轮公布</li>'}</ul></section></div>
     ${matchupGridMarkup(lineup, foes, '属性克制：你的出场顺序对这支对手', 'lineup-grid', true)}
-    <div class="lp-estimate"><b id="lineup-estimate">${estimate === null ? '—' : `${estimate}%`}</b>${estimate === null ? '' : `<span class="lp-tier tier-${winRateTier(estimate).tone}" id="lineup-tier">${winRateTier(estimate).label}</span>${bar(estimate)}`}<small>估计胜率（16 次固定估算，取整到 5%；真实对战的随机在结算时才抽）</small></div>
+    <div class="lp-estimate"><b id="lineup-estimate">${estimate === null ? '—' : `${estimate}%`}</b>${estimate === null ? '' : `<span class="lp-tier tier-${winRateTier(estimate).tone}" id="lineup-tier">${winRateTier(estimate).label}</span>${bar(estimate)}`}<small>赛前估计胜率，仅供参考。实际胜负还要看临场发挥。</small></div>
     ${estimate === null ? '' : `<p class="lp-why" id="lineup-why">${uiIcon('clipboard', { size: 14, label: '胜率原因' })}${esc(estimateReason(lineup, foes))}${spec.opponents.length > 1 ? `<small>（对 ${esc(spec.names[Math.min(opponent, spec.opponents.length - 1)] ?? '这一队')}）</small>` : ''}</p>`}
     ${suggestion ? `<p class="lp-why" id="lineup-suggest-why">${uiIcon('check', { size: 14, label: '建议顺序' })}${esc(suggestion)}</p>` : ''}
     ${target.kind === 'rival' ? stakeMarkup(view, stake, estimate) : ''}

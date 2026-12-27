@@ -16,6 +16,11 @@ test('v19: the unit panel names the class, its counters and affinity; training i
   await page.locator('#unit-select').selectOption(String(starter.id));
   await expect(page.locator('#class-note')).toContainText('兵种「远程」');
   await expect(page.locator('#class-note')).toContainText('克制飞行、水面');
+  await expect(page.locator('#class-note')).not.toContainText('契合属性：');
+  await expect(page.locator('#selection')).toContainText(await page.locator('.unit-ap').innerText());
+  await expect(page.locator('#zoc-note')).toContainText('过河');
+  await expect(page.locator('#hud-essences .essence-chip').first()).toContainText('/50');
+  await expect(page.locator('#hud-essences .essence-chip').first()).toHaveAttribute('title', /不会自然衰减.*每轮自动消耗 2 点/);
   await page.locator('#city-select').selectOption(String(game.players[0].headquartersCityId));
   await page.locator('[data-production-kind="pokemon"]').click();
   // The class is a named shield badge on the sprite.

@@ -1,3 +1,5 @@
+import { contentForView, unitDefinition } from '../content/units.ts';
+import { movementLabel } from './selection-panel.ts';
 import type { SpeciesId } from '../content/species.ts';
 import type { StoneId } from '../content/world-systems.ts';
 import { bindEraPanel, renderEraPanel } from './era-panel.ts';
@@ -128,7 +130,6 @@ function actionForType(type: string): Record<string, unknown> {
   const action: Record<string, unknown> = { type };
   const fields = type in BASE_ACTIONS ? BASE_ACTIONS[type] : EXPANSION_ACTION_FIELDS[type as keyof typeof EXPANSION_ACTION_FIELDS] as Record<string, unknown>;
   for (const [key, rule] of Object.entries(fields)) {
-    if (type === 'MakePeace' && key === 'reparations' && view && !true) continue;
     const value = defaultFor(rule);
     if (value !== undefined) action[key] = value;
   }
@@ -194,14 +195,14 @@ function render(): void {
   const pendingPeace = hasPendingPeace(currentView);
   const ended = currentView.outcome !== null;
   const disabled = !active || ended || pendingPeace;
-  status.textContent = `房间 ${currentClient.roomId} · v${currentView.gameplayVersion} · 文明 ${currentView.playerId + 1} · 第 ${currentView.round}/${currentView.roundLimit} 轮 · ${active ? '轮到你行动' : `等待文明 ${currentView.activePlayerId + 1}`}`;
+  status.textContent = `房间 ${currentClient.roomId} · 文明 ${currentView.playerId + 1} · 第 ${currentView.round}/${currentView.roundLimit} 轮 · ${active ? '轮到你行动' : `等待文明 ${currentView.activePlayerId + 1}`}`;
   hud.textContent = `第 ${currentView.round} 轮 · 当前文明 ${currentView.activePlayerId + 1} · 序列 ${currentView.commandSeq} · 金币 ${currentView.economy.player.gold} · 城市 ${currentView.economy.cities.length} · 可见单位 ${currentView.units.length}`;
   renderTargets();
   renderInvites();
   updateOwnerControls();
   const unit = currentView.units.find(candidate => candidate.id === ui.selected && candidate.ownerId === currentView.playerId);
   const city = currentView.economy.cities.find(candidate => candidate.id === ui.selectedCity);
-  selectionInfo.textContent = unit ? `己方单位 #${unit.id} · ${unit.kind === 'pokemon' ? unit.speciesId : '开拓队'} · HP ${unit.hp} · 行动 ${unit.actionLeft}`
+  selectionInfo.textContent = unit ? `己方单位 #${unit.id} · ${unitDefinition(unit, contentForView(currentView)).name} · HP ${unit.hp} · ${movementLabel(currentView, unit, contentForView(currentView))}`
     : city ? `${cityName(currentView, city.id)} · 人口 ${city.population} · HP ${city.hp}`
     : '点击地图选择己方单位或城市；常规操作面板会随选择更新。';
   document.querySelector<HTMLButtonElement>('#end-turn')!.disabled = disabled;

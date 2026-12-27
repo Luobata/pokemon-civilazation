@@ -40,7 +40,7 @@ test('O1 / F3: 世代 and 时代 on the era screen, leader-named civilizations i
   const list = page.locator('#diplomacy .diplomacy-list');
   for (const name of names) await expect(list).toContainText(name);
   // Each name has a seat-colour flag with an accessible name.
-  await expect(list.locator('.diplomacy-name img.civ-flag').first()).toHaveAttribute('alt', new RegExp(`${names[0]}（文明 \\d）`));
+  await expect(list.locator('.diplomacy-name img.civ-flag').first()).toHaveAttribute('alt', names[0]);
   await page.screenshot({ path: `${shots}/e-diplomacy.png` });
   // The war confirmation names the civilization too (cancelled: no rule is exercised here).
   await page.locator(`[data-war="${others[0].id}"]`).click();

@@ -14,7 +14,8 @@ test('P0-5: the end-turn button leads through pending items and only then reads 
   await expect(page.locator('#turn-hint')).toBeVisible();
   // Reminder chips stay readable (≥ 12px).
   expect(await page.evaluate(() => Math.min(...[...document.querySelectorAll('#turn-reminders button')].map(button => parseFloat(getComputedStyle(button).fontSize))))).toBeGreaterThanOrEqual(12);
-  await endTurn(page).click();
+  await page.locator('#map').focus();
+  await page.keyboard.press('Enter');
   await expect(page.locator('#screen-research')).toBeVisible();
   await page.locator('#research-panel [data-tech]').first().click();
   await closeScreen(page);
@@ -34,15 +35,37 @@ test('P0-5: the end-turn button leads through pending items and only then reads 
   const waiting = Number((await endTurn(page).innerText()).match(/（(\d+)）/)![1]);
   for (let index = 0; index < waiting; index++) {
     await endTurn(page).click();
-    await expect(page.locator('#selection')).toContainText('行动点');
+    await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
   }
   await expect(endTurn(page)).toHaveText('第 1 轮 · 下一回合 ›');
   await expect(page.locator('#turn-hint')).toBeHidden();
   // The ‹ › buttons still cycle through every idle unit.
   await page.locator('[data-cycle-unit="next"]').click();
-  await expect(page.locator('#selection')).toContainText('行动点');
+  await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
 
-  await endTurn(page).click();
+  await openScreen(page, 'menu');
+  await page.locator('#map-size').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await closeScreen(page);
+  await page.locator('#map').focus();
+  // Exercise the form and native-dialog guards independently of the menu overlay.
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    input.remove();
+    const dialog = document.querySelector<HTMLDialogElement>('#war-confirm')!;
+    dialog.showModal();
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    dialog.close();
+  });
+  await page.locator('#map').focus();
+  await page.locator('#map').dispatchEvent('keydown', { key: 'Enter', repeat: true, bubbles: true });
+  await page.locator('#map').dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+  await expect(page.locator('#round-display')).toHaveText(/^1\b/);
+  await page.keyboard.press('Enter');
   await expect(page.locator('#round-display')).toHaveText(/^2\b/);
   // Shift+click forces the end of the turn even with pending items.
   await expect(endTurn(page)).not.toHaveAttribute('data-state', 'ready');

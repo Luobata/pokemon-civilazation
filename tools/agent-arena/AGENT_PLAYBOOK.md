@@ -196,11 +196,11 @@ node tools/agent-arena/arena.mjs end-turn \
 ```bash
 # 开 2 Agent PvP 对局（默认 v30，40 轮上限示例；已有 match.json 会拒绝覆盖，需重建才加 --force）
 node tools/agent-arena/arena.mjs create --dir /tmp/civ-pvp \
-  --seats agent:conquest,agent:science --seed 42 --map small --gameplay 29 --round-cap 40
+  --seats agent:conquest,agent:science --seed 42 --map small --gameplay 30 --round-cap 40
 
 # 开 Agent 对内置 AI 的 PvE 对局
 node tools/agent-arena/arena.mjs create --dir /tmp/civ-pve \
-  --seats agent:faith,ai:aggressive,ai:expansion --seed 42 --map small --gameplay 29 --round-cap 40
+  --seats agent:faith,ai:aggressive,ai:expansion --seed 42 --map small --gameplay 30 --round-cap 40
 
 # 启动 HTTP 权威对战服务（真实 LLM Agent 参赛（含 PvP 与 PvE）必选：全接口 Bearer 令牌隔离 + 迷雾投影 + 长轮询）
 # 未传 --admin-token 时会自动生成 serverAdminToken 并仅打印到主持人终端

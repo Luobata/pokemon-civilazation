@@ -1,3 +1,4 @@
+import { civName } from './civ-names.ts';
 // Playtest 2026-11 U5: why a capture cannot happen, in the order a player would fix it. The checks mirror
 // previewCapture (src/core/preview.ts) and the authority's validation; this only words them.
 import type { BallId } from '../content/economy.ts';
@@ -31,7 +32,7 @@ export function captureTargetReason(view: PlayerView, unitId: number, tileIndex:
   if (target.kind !== 'pokemon') return '只能捕捉宝可梦，不能捕捉开拓队、工匠或商队。';
   if (target.ownerId === view.playerId) return '这是你自己的宝可梦。';
   if (viewIsRivalUnit(view, target.id)) return '劲敌的宝可梦不能捕捉，只能击退。';
-  if (target.ownerId !== null) return `只能捕捉野生宝可梦：这是文明 ${target.ownerId + 1} 的宝可梦。`;
+  if (target.ownerId !== null) return `只能捕捉野生宝可梦：这是${civName(view, target.ownerId)} 的宝可梦。`;
   const general = captureUnitReason(view, unitId, ballId);
   if (general) return general;
   const distance = unit ? hexDistance(unit.position, target.position, view.map) : Infinity;

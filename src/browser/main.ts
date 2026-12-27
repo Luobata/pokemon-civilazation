@@ -18,18 +18,18 @@ import { legendCompletionMarkup, legendScreenMarkup } from './legend-panel.ts';
 import type { LegendWonderId } from '../content/legend-wonders.ts';
 import type { SpeciesId } from '../content/species.ts';
 import type { StoneId } from '../content/world-systems.ts';
-import { ESSENCE_IDS, ESSENCES } from '../content/essences.ts';
+import { ESSENCE_IDS, ESSENCE_RULES, ESSENCES } from '../content/essences.ts';
 import { TYPE_NAMES } from '../content/type-names.ts';
 import { bindEraPanel, renderEraPanel } from './era-panel.ts';
 import { renderPolicyPanel } from './policy-panel.ts';
 import { renderExpansionPanel } from './expansion-panel.ts';
-import { renderEconomyPanel } from './economy-panel.ts';
+import { essenceHelp, renderEconomyPanel } from './economy-panel.ts';
 import { AUDIT_SNAPSHOT_KEY } from '../audit/sandbox.ts';
 import { renderUnitPanel } from './unit-panel.ts';
 import { installUnitActionBar, renderUnitActionBar } from './unit-action-bar.ts';
 import type { UnitBarGoTo } from './unit-action-bar.ts';
 import { installTrainerCards } from './trainer-card.ts';
-import { renderSelectionPanel } from './selection-panel.ts';
+import { movementLabel, renderSelectionPanel } from './selection-panel.ts';
 import { renderResearchPanel } from './research-panel.ts';
 import { renderLeaderPanel, renderLeaderSetup, selectedLeaderId } from './leader-panel.ts';
 import { loadPokemonSprites } from './sprites.ts';
@@ -97,7 +97,7 @@ import {
   buildEvolveAction, focusCameraOnHex,
 } from './shell/game-shell.ts';
 import {
-  createMapTooltip, installGlobalHotkeys, installCameraPan, installMapKeyboardControls, installMapPointerControls,
+  createMapTooltip, portraitAt, installGlobalHotkeys, installCameraPan, installMapKeyboardControls, installMapPointerControls,
 } from './shell/input.ts';
 import {
   PresentationController, battleActivityText as formatBattleActivityText, battleSides as formatBattleSides,
@@ -349,7 +349,7 @@ function reportGoToStops(stops: readonly GoToStop[]) {
   const view = currentView(), CONTENT = contentForView(view);
   const texts = stops.map(stop => {
     const unit = view.units.find(item => item.id === stop.unitId);
-    const text = stopText(stop, unit ? unitDefinition(unit, CONTENT).name : presentation.knownUnitLabels.get(stop.unitId)?.replace(/^(野生 |文明 \d+ 的 )/, '') ?? '单位');
+    const text = stopText(stop, unit ? unitDefinition(unit, CONTENT).name : presentation.knownUnitLabels.get(stop.unitId)?.replace(/^(野生 |.+? 的 )/, '') ?? '单位');
     rail.push({ id: ++goToToastSerial, tone: stop.reason === 'arrived' ? 'info' : 'war', icon: stop.reason === 'arrived' ? '⚑' : '!', title: stop.reason === 'arrived' ? '到达路标' : '路标中断',
       detail: text, target: unit ? { kind: 'unit', unitId: stop.unitId } : null, persistent: false, key: `goto:${stop.unitId}` });
     return text;
@@ -399,9 +399,9 @@ function controls() {
         : '';
   }
   document.querySelector('#hud-research')!.innerHTML = `${yields.research} <span class="delta">/ 轮</span>`;
-  document.querySelector('#hud-upkeep')!.innerHTML = `−${upkeep} <span class="delta negative">金币</span>`;
+  document.querySelector('#hud-upkeep')!.innerHTML = `${upkeep ? `−${upkeep}` : 0} <span class="delta negative">金币</span>`;
   const essences = view.expansion?.essences;
-  document.querySelector('#hud-essences')!.innerHTML = essences ? ESSENCE_IDS.map(id => `<span class="essence-chip" title="${ESSENCES[id].name}精华：${ESSENCES[id].types.map(type => TYPE_NAMES[type]).join('、')}系 · 来自${BIOME_DISPLAY[ESSENCES[id].biome].label} · 每轮 +${essences.perRound[id]}" style="--essence:${ESSENCES[id].color}"><b>${ESSENCES[id].mark}</b>${essences.stock[id]}<small>+${essences.perRound[id]}</small></span>`).join('') : '';
+  document.querySelector('#hud-essences')!.innerHTML = essences ? ESSENCE_IDS.map(id => `<span class="essence-chip" title="${ESSENCES[id].name}精华：${ESSENCES[id].types.map(type => TYPE_NAMES[type]).join('、')}系 · 来自${BIOME_DISPLAY[ESSENCES[id].biome].label} · 每轮产出 +${essences.perRound[id]}。${essenceHelp}" style="--essence:${ESSENCES[id].color}"><b>${ESSENCES[id].mark}</b>${essences.stock[id]}/${ESSENCE_RULES.cap}<small>+${essences.perRound[id]}</small></span>`).join('') : '';
   const unit = view.units.find(item => item.id === ui.selected);
   const targets = ui.selected === null ? [] : actionTargets(view, ui.selected, ui.actionMode, ui.selectedBall);
   const placementSite = ui.districtPlacement && ui.districtPlacement.tileIndex !== null
@@ -410,7 +410,7 @@ function controls() {
   cityArtName.textContent = selectedTown
     ? `${cityName(view, selectedTown.id)} · ${['', '村落', '商镇', '都城'][citadelTier(selectedTown.population)]}` : '';
   selection.textContent = unit && ui.inspectedTile !== null ? `${unitDefinition(unit, CONTENT).name} → ${tileSummary(describeTile(view, ui.inspectedTile))} · 右侧可直接攻击或捕捉`
-    : unit ? `${unitDefinition(unit, CONTENT).name} · 行动点 ${unit.actionLeft} · ${goToOrders.has(unit.id) ? `路标${goToEta(view, unit.id)}` : unit.actionLeft ? '点击高亮格直接移动，右键远处的格子设路标' : '本回合已行动'}`
+    : unit ? `${unitDefinition(unit, CONTENT).name} · ${movementLabel(view, unit, CONTENT)} · ${goToOrders.has(unit.id) ? `路标${goToEta(view, unit.id)}` : unit.actionLeft ? '点击高亮格直接移动，右键远处的格子设路标' : '本回合已行动'}`
     : selectedTown && theme === 'painted' && document.documentElement.classList.contains('layout-phone')
       ? `${cityArtName.textContent} · 人口 ${selectedTown.population}`
     : ui.selectedCity !== null ? `已选 ${cityName(view, ui.selectedCity)} · 在城市面板建造、训练或采购`
@@ -490,8 +490,8 @@ function controls() {
   if (disabled) for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#economy button, #economy input, #economy select')) element.disabled = true;
   for (const element of document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('#controls button, #controls input, #controls select, #dev-drawer button, #dev-drawer input, #skip')) {
     const newGameSetting = element.matches('#leader-setup input, #starter, #map-size, #round-limit, #ai-count, #ai-personality, #era-progression, #vision-occlusion');
-    const transition = pendingPeace && !ended && (newGameSetting || ['new-game', 'load-game', 'import-save', 'replay', 'resume'].includes(element.id));
-    const storage = ['load-game', 'export-save', 'import-save'].includes(element.id);
+    const transition = pendingPeace && !ended && (newGameSetting || ['new-game', 'load-game', 'choose-save', 'import-save', 'replay', 'resume'].includes(element.id));
+    const storage = ['load-game', 'export-save', 'choose-save', 'import-save'].includes(element.id);
     element.disabled = element.id === 'skip' ? !busy()
       : element.id === 'new-game' || newGameSetting || storage ? busy() || transition : busy() || ended || transition;
   }
@@ -544,7 +544,7 @@ function renderTurnButton(view: PlayerView, reminders: ReturnType<typeof turnRem
   endTurn.disabled = busy() || ended || pendingPeace;
   endTurn.textContent = turnState?.label ?? `第 ${view.round} 轮 · 对局已结束`;
   endTurn.dataset.state = turnState?.kind ?? 'ended';
-  endTurn.title = turnState && turnState.kind !== 'ready' ? '还有待办：点击前往。Shift+点击或 Ctrl/⌘+Enter 直接结束回合。' : '结束本回合（Ctrl/⌘+Enter）';
+  endTurn.title = turnState && turnState.kind !== 'ready' ? '还有待办：点击前往。Shift+点击或 Ctrl/⌘+Enter 直接结束回合。' : '结束本回合（Enter）';
   turnHint.hidden = !turnState || turnState.kind === 'ready' || endTurn.disabled;
   const idle = idleWithoutOrders(view).length;
   for (const button of unitCycle) button.disabled = busy() || ended || pendingPeace || idle === 0;
@@ -722,7 +722,7 @@ function evolveSelected(intoSpeciesId?: SpeciesId, stoneId?: StoneId) {
 }
 
 // ---------- Frame loop ----------
-/** The lens to draw: only on the 绘卷 map, and only one this game has (a v27 game has no 灾害 lens). */
+/** The lens to draw: only on the 绘卷 map, and only one this game has. */
 function activeLens(view: PlayerView) {
   return theme === 'painted' && ui.lens && lensAvailable(view, ui.lens) ? ui.lens : null;
 }
@@ -917,7 +917,6 @@ function newGame() {
     fitKnown();
     selectCity(ui.selectedCity);
     ui.keyboardIndex = null;
-    document.querySelector('#current-gameplay')!.textContent = `本局 v${freshView.gameplayVersion}`;
     info.hidden = !devMode;
     closeScreen();
     if (replacingGame) clientGameStarted();
@@ -1026,7 +1025,22 @@ installMapPointerControls({
   onDragStart: () => { ui.deferredFocus = null; },
   onPan: () => { ui.deferredFocus = null; requestFrame(); },
   onZoom: () => { ui.deferredFocus = null; requestFrame(); },
-  onClick: index => { tooltip.resetKey(); activateIndex(index); },
+  onClick: (index, point) => {
+    tooltip.resetKey();
+    const view = currentView();
+    const hit = renderer.mode === 'painted' && !ui.districtPlacement && !ui.goToMode && ui.actionMode !== 'move'
+      ? portraitAt(point, view, camera) : null;
+    if (hit?.own && !ui.actionMode) {
+      const base = tileToScreen(indexToHex(hit.index, view.map), camera, view.map, point.x * 2);
+      // At the exact foot keep the normal city/stack cycle and escort move.
+      if (Math.hypot(point.x - base.x, point.y - base.y) > HEX_RADIUS * camera.zoom * .15) {
+        ui.keyboardIndex = hit.index;
+        selectUnit(hit.id, false);
+        return;
+      }
+    }
+    activateIndex(hit?.index ?? index);
+  },
   onLeave: () => { tooltip.hide(); setHover(null); },
   onHover: (event, point, index, dragging) => {
     tooltip.update(event, point, index, dragging);
@@ -1050,6 +1064,8 @@ installMapKeyboardControls({
   isBusy: busy,
   getSelected: () => ui.selected,
   getCursor: () => ui.keyboardIndex,
+  targeting: () => Boolean(ui.actionMode || ui.districtPlacement || ui.goToMode),
+  isBlocked: () => mapBlocked(),
   onCursorChange: next => {
     ui.keyboardIndex = next;
     if (ui.districtPlacement) ui.districtPlacement.tileIndex = next;
@@ -1070,6 +1086,7 @@ installGlobalHotkeys({
   hasIdleUnits: view => idleWithoutOrders(view).length > 0,
   onEscape: escapeAction,
   onEndTurn,
+  turnBlocked: () => mapBlocked() || endTurn.disabled || Boolean(ui.actionMode || ui.districtPlacement || ui.goToMode),
   onCycleUnit: step => cycleIdle('unit', step),
   onSelectCity: id => selectCity(id),
   onOpenResearch: () => openScreen('research', '#research-topic'),
@@ -1153,7 +1170,9 @@ function load(text: string, manual = false) {
   const staged = new ChronicleLog();
   try { driver.load(text, staged.createReplayObserver()); }
   catch (error) {
-    throw new Error(`读档失败，原档已保留，请用原版本打开。${error instanceof Error ? error.message : ''}`, { cause: error });
+    const reason = error instanceof Error && error.message.startsWith('存档版本不匹配')
+      ? '存档版本不匹配，旧版存档无法导入，请重新开局。' : '无法读取存档，请检查文件是否完整。';
+    throw new Error(`读档失败，当前对局与原档已保留。${reason}`, { cause: error });
   }
   closeScreen();
   if (manual) verifiedManualSave = text;
@@ -1164,7 +1183,6 @@ function load(text: string, manual = false) {
   rail.clear(); countdownRound = -1; announcedCallToArms.clear(); reviewedUnits.clear();
   presentation.reset(true); resetGoTo();
   const loadedView = currentView();
-  document.querySelector('#current-gameplay')!.textContent = `本局 v${loadedView.gameplayVersion}`;
   rememberCityNames(loadedView);
   chronicle.adopt(staged);
   fitKnown();
@@ -1207,7 +1225,9 @@ document.querySelector('#export-save')!.addEventListener('click', () => {
   const url = URL.createObjectURL(new Blob([driver.save()], { type: 'application/json' }));
   const link = document.createElement('a'); link.href = url; link.download = 'pokemon-save.json'; link.click(); URL.revokeObjectURL(url);
 });
-document.querySelector<HTMLInputElement>('#import-save')!.addEventListener('change', async event => {
+const importSave = document.querySelector<HTMLInputElement>('#import-save')!;
+document.querySelector('#choose-save')!.addEventListener('click', () => importSave.click());
+importSave.addEventListener('change', async event => {
   const input = event.target as HTMLInputElement, file = input.files?.[0];
   if (!file) return;
   try { const text = await file.text(); if (!busy()) storageAction(() => load(text)); }

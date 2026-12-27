@@ -296,14 +296,12 @@ function diagnoseSchemaFailure(rawAction: unknown): string {
  * collapses to generic `invalid-command` so rejection codes can never act as a fog oracle.
  */
 const SAFE_EXPANSION_REJECTION_CODES = new Set<string>([
-  // Own unit status / AP / embarked / training / promotion / stance
+  // Own unit status / AP / embarked / training / promotion
   'embarked-blocked',
   'no-action',
   'not-recovering',
   'no-training-ground',
-  'no-stance',
   'not-a-pokemon',
-  'same-stance',
   'no-promotion',
   'trait-owned',
   'invalid-trait',
@@ -325,8 +323,6 @@ const SAFE_EXPANSION_REJECTION_CODES = new Set<string>([
   'stone-insufficient',
   'xp-insufficient',
   'era-locked',
-  'no-governor-points',
-  'insufficient-great-person-points',
   'world-payment-unavailable',
   // Own tech / cooldowns / per-round or per-season caps / own city state
   'hall-tech-locked',
@@ -367,15 +363,6 @@ const SAFE_EXPANSION_REJECTION_CODES = new Set<string>([
   'route-exists',
   'route-limit',
   'same-city',
-  'city-has-governor',
-  'empty-city-name',
-  'city-name-too-long',
-  'invalid-city-name',
-  'great-person-exhausted',
-  'great-person-passed',
-  'great-person-already-passed',
-  'great-person-last',
-  'great-person-not-owned',
   'city-required',
   'faith-founded',
   'faith-missing',

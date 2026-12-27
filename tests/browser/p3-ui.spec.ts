@@ -63,7 +63,7 @@ async function importCombat(page: Page, scenario: CombatScenario) {
   await fitMap(page);
   await showDetails(page);
   await page.locator('#unit-select').selectOption(String(unitId));
-  await expect(page.locator('#selection')).toContainText('行动点 1');
+  await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
   return { ...fixture, unitId };
 }
 

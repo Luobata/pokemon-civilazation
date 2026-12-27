@@ -251,7 +251,7 @@ test('V4: a hit shakes the whole frame without moving the camera, and the layer 
   expect(events.filter(event => event.type === 'BattleResolved').at(-1)!.animated).toBe(true);
 });
 
-test('V7: AI battles outside the viewport take no playing time; on screen they still animate', async ({ page }) => {
+test('V7: spectator AI battles outside the viewport take no playing time; on screen they still animate', async ({ page }) => {
   test.setTimeout(120_000);
   const fixture = aiBattleFixture();
   const endTurn = async () => {
@@ -719,4 +719,30 @@ test('A2: attacks sound by type family on launch, hits and knockdowns on impact,
   const ids = await page.evaluate(async () => { const path = '/src/browser/audio/index.ts'; return (await import(path)).SOUND_IDS as string[]; });
   for (const name of new Set(Object.values(ATTACK_FAMILIES))) expect(ids).toContain(`attack:${name}`);
   expect(ids).toContain('superEffective');
+});
+
+test('PT-13: an off-screen enemy siege frames the defending city and reports its pre-capture name', async ({ page }) => {
+  test.setTimeout(120_000);
+  const fixture = aiCaptureFixture();
+  await importSave(page, fixture.save);
+  const name = await page.evaluate(async cityId => {
+    const { session, camera } = await import('/src/browser/main.ts' as string);
+    const { cityName } = await import('/src/browser/city-names.ts' as string);
+    camera.y -= 3000;
+    document.querySelector('#map')!.dispatchEvent(new WheelEvent('wheel', { deltaY: 0 }));
+    return cityName(session.getView(), cityId);
+  }, fixture.cityId);
+  expect((await screenOf(page, fixture.city)).y).toBeLessThan(0);
+  await page.locator('#end-turn').click({ modifiers: ['Shift'] });
+  await page.waitForFunction(async city => {
+    const { developerAdapter, camera, session } = await import('/src/browser/main.ts' as string);
+    const { tileToScreen } = await import('/src/browser/camera.ts' as string);
+    const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
+    const p = tileToScreen(city, camera, session.getView().map, canvas.clientWidth);
+    return Math.abs(p.x - canvas.clientWidth / 2) < 1 && Math.abs(p.y - canvas.clientHeight / 2) < 1
+      && developerAdapter.getPresentation().frame.effects.some((e: { label?: string }) => e.label === '受击');
+  }, fixture.city, { timeout: 40_000 });
+  await page.screenshot({ path: `${shots}/incoming-siege.png` });
+  await expect(page.locator('#activity-list')).toContainText(`攻击了 ${name}`, { timeout: 30_000 });
+  await expect(page.locator('#activity-list')).not.toContainText(/未知城市|文明\s*\d+/);
 });

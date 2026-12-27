@@ -5,7 +5,6 @@ export type ChronicleKind =
   | 'firstContact'
   | 'firstBattle'
   | 'wonder'
-  | 'disaster'
   | 'eraAdvance'
   | 'cityLost'
   | 'cityRecaptured'
@@ -17,7 +16,7 @@ const W = 288, H = 180;
 function fallbackSvg(kind: ChronicleKind, accent: string): string {
   const symbol: Record<ChronicleKind, string> = {
     cityFounded: '⚑', firstContact: '◈', firstBattle: '⚔', wonder: '♛',
-    disaster: '⚠', eraAdvance: '☀', cityLost: '✕', cityRecaptured: '★', deficit: '⚠',
+    eraAdvance: '☀', cityLost: '✕', cityRecaptured: '★', deficit: '⚠',
   };
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 90"><rect width="144" height="90" rx="6" fill="#efe3c6" stroke="#b99e70" stroke-width="2"/><circle cx="72" cy="45" r="26" fill="${accent}" fill-opacity="0.22"/><text x="72" y="53" text-anchor="middle" font-size="24" fill="#3d2f22">${symbol[kind]}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -120,7 +119,7 @@ function drawSmokePlume(ctx: CanvasRenderingContext2D, x: number, y: number, col
   }
 }
 
-function paintVignette(ctx: CanvasRenderingContext2D, kind: ChronicleKind, variant: string, accent: string): void {
+function paintVignette(ctx: CanvasRenderingContext2D, kind: ChronicleKind, accent: string): void {
   switch (kind) {
     case 'cityFounded': {
       drawParchmentBase(ctx, '#f6e4b8', '#f3ead0', '#8fa870');
@@ -204,41 +203,6 @@ function paintVignette(ctx: CanvasRenderingContext2D, kind: ChronicleKind, varia
       ctx.moveTo(118, 108); ctx.lineTo(144, 46); ctx.lineTo(170, 108); ctx.closePath();
       ctx.fill(); ctx.stroke();
       drawScrollFrame(ctx, '奇', '#a87a24');
-      break;
-    }
-    case 'disaster': {
-      const eruption = variant === 'eruption', flood = variant === 'flood', snow = variant === 'blizzard';
-      drawParchmentBase(ctx, eruption ? '#5c433a' : flood ? '#6c808a' : snow ? '#9db0bd' : '#c69e66',
-        eruption ? '#b46a46' : flood ? '#a9bcc2' : snow ? '#dce6ec' : '#e4c890',
-        eruption ? '#5a4940' : flood ? '#4f7380' : snow ? '#c4d2da' : '#b8945e');
-      if (eruption) {
-        ctx.fillStyle = '#4d3b33';
-        ctx.beginPath(); ctx.moveTo(74, 148); ctx.lineTo(132, 68); ctx.lineTo(158, 68); ctx.lineTo(216, 148); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = '#ea5c28'; ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.moveTo(144, 68); ctx.quadraticCurveTo(132, 106, 118, 142); ctx.stroke();
-        drawSmokePlume(ctx, 146, 60, 'rgba(62, 52, 48, 0.72)', 1.25);
-      } else if (flood) {
-        ctx.fillStyle = 'rgba(72, 114, 132, 0.78)';
-        ctx.fillRect(0, 108, W, H - 108);
-        ctx.strokeStyle = 'rgba(242, 246, 246, 0.65)';
-        ctx.lineWidth = 2.4;
-        for (let r = 0; r < 3; r++) {
-          ctx.beginPath();
-          ctx.moveTo(20, 122 + r * 18);
-          ctx.bezierCurveTo(90, 114 + r * 18, 190, 130 + r * 18, 268, 120 + r * 18);
-          ctx.stroke();
-        }
-      } else {
-        ctx.strokeStyle = snow ? 'rgba(248, 252, 255, 0.8)' : 'rgba(186, 128, 56, 0.72)';
-        ctx.lineWidth = 3;
-        for (let i = 0; i < 7; i++) {
-          ctx.beginPath();
-          ctx.moveTo(24 + i * 34, 42 + (i % 3) * 26);
-          ctx.lineTo(68 + i * 34, 72 + (i % 3) * 26);
-          ctx.stroke();
-        }
-      }
-      drawScrollFrame(ctx, '灾', '#9b3c2d');
       break;
     }
     case 'eraAdvance': {
@@ -329,7 +293,7 @@ export function chronicleArtUrl(kind: ChronicleKind, variant = '', accent = '#3a
     cache.set(key, url);
     return url;
   }
-  paintVignette(ctx, kind, variant, accent);
+  paintVignette(ctx, kind, accent);
   const url = canvas.toDataURL('image/png');
   cache.set(key, url);
   return url;

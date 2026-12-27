@@ -1,3 +1,4 @@
+import { civName } from '../civ-names.ts';
 // Event presentation, animation timeline, battle/activity formatting, audio/music cues, and evolution/wonder reveals.
 import type { PlayerSession } from '../../app/session.ts';
 import { discoveryText } from '../../content/discoveries.ts';
@@ -43,7 +44,7 @@ import { legendTitle } from '../legend-panel.ts';
 import { WarIntensity, musicMood } from '../music-director.ts';
 import type { NotificationRail } from '../notification-rail.ts';
 import { overlordTierReached, toastFor } from '../notifications.ts';
-import { battleTrack, captureTrack, evolutionTrack, evolveTrack, moveTrack, tapTrack, wonderRevealTrack } from '../render/animation.ts';
+import { battleTiming, battleTrack, incomingHitTrack, captureTrack, evolutionTrack, evolveTrack, moveTrack, tapTrack, wonderRevealTrack } from '../render/animation.ts';
 import type { AnimationFrame, BattleSpec } from '../render/animation.ts';
 import { Timeline } from '../render/index.ts';
 import type { MapRenderer, RenderStats, Track } from '../render/index.ts';
@@ -80,28 +81,26 @@ function preEvolution(content: Content, to: SpeciesId): SpeciesId | null {
   return (Object.keys(content.species) as SpeciesId[]).find(id => isEvolutionEdge(content, id, to)) ?? null;
 }
 
-/** The attacker and target of a battle as the log names them ("文明 1 的 小火龙", "野生 绿毛虫", "文明 2 的 城市 4"). */
-export function battleSides(payload: BattlePayload, view: PlayerView, known: ReadonlyMap<number, string>): { attacker: string; target: string } {
+/** The attacker and target of a battle as the log names them using only visible or previously observed identities. */
+export function battleSides(payload: BattlePayload, view: PlayerView, known: ReadonlyMap<number, string>, cities?: ReadonlyMap<number, string>): { attacker: string; target: string } {
   const CONTENT = contentForView(view);
   const unitLabel = (id: number) => {
     const unit = view.units.find(candidate => candidate.id === id) ?? view.recoveringUnits.find(candidate => candidate.id === id && candidate.ownerId === view.playerId);
     if (!unit) return known.get(id) ?? '未知单位';
     const name = unitDefinition(unit, CONTENT).name;
-    return unit.ownerId === null ? `野生 ${name}` : `文明 ${unit.ownerId + 1} 的 ${name}`;
+    return unit.ownerId === null ? `野生 ${name}` : `${civName(view, unit.ownerId)} 的 ${name}`;
   };
-  const targetLabel = payload.target.kind === 'unit' ? unitLabel(payload.target.id) : (() => {
-    const city = view.cities.find(candidate => candidate.id === payload.target.id);
-    if (!city) return '未知城市';
-    return city.ownerId === null ? `中立营地 ${cityName(view, city.id, null)}` : `文明 ${city.ownerId + 1} 的 ${cityName(view, city.id, city.ownerId)}`;
-  })();
+  // The city may have changed hands or left sight by the time the event plays.
+  const targetLabel = payload.target.kind === 'unit' ? unitLabel(payload.target.id)
+    : cities?.get(payload.target.id) ?? cityName(view, payload.target.id);
   return { attacker: unitLabel(payload.attackerId), target: targetLabel };
 }
 
-export function battleActivityText(payload: BattlePayload, view: PlayerView, known: ReadonlyMap<number, string>): string {
-  const { attacker, target: targetLabel } = battleSides(payload, view, known);
+export function battleActivityText(payload: BattlePayload, view: PlayerView, known: ReadonlyMap<number, string>, cities?: ReadonlyMap<number, string>): string {
+  const { attacker, target: targetLabel } = battleSides(payload, view, known, cities);
   const ownDown = payload.knockedDownUnitIds.some(id => view.recoveringUnits.some(unit => unit.id === id && unit.ownerId === view.playerId));
   const ownLost = payload.target.kind === 'unit' && !view.units.some(unit => unit.id === payload.target.id) && !view.recoveringUnits.some(unit => unit.id === payload.target.id)
-    && known.get(payload.target.id)?.startsWith(`文明 ${view.playerId + 1} 的`);
+    && known.get(payload.target.id)?.startsWith(`${civName(view, view.playerId)} 的`);
   return `${attacker} 攻击了 ${targetLabel}：${payload.damage} 伤害${payload.counterDamage ? `，反击 ${payload.counterDamage}` : ''}${ownDown ? '（己方单位被击倒，回城休养）' : ownLost ? '（己方单位被击败）' : ''}`;
 }
 
@@ -122,6 +121,7 @@ export class PresentationController {
   readonly knownUnits = new Map<number, UnitMarkIdentity>();
   readonly knownUnitLabels = new Map<number, string>();
   readonly knownCityOwners = new Map<number, number | null>();
+  private readonly knownCityNames = new Map<number, string>();
   readonly knownOwnCityIds = new Set<number>();
   readonly knownBattleTera = new Map<number, TypeId>();
   readonly knownBattleTypeResearch = new Map<number, boolean>();
@@ -129,12 +129,12 @@ export class PresentationController {
   private readonly presentationLog: PresentedEvent[] = [];
   private readonly speciesChanges = new Map<number, { from: SpeciesId; to: SpeciesId }>();
   private readonly foreignEvolutions: { unitId: number; from: SpeciesId; to: SpeciesId }[] = [];
-  /** Phase 2 (A3): flood / eruption strikes that fired on the current round so they remain painted during the player's turn. */
   private readonly ambient = new AmbientTransitions();
   private readonly warIntensity = new WarIntensity();
   private lastVisibleUnitIds = new Set<number>();
   private trackSerial = 0;
   private presentationIndex = 0;
+  private hitHome: Camera | null = null;
   private revealHome: Camera | null = null;
   private pendingReveal: { legendId: LegendWonderId; horn: boolean } | null = null;
   private endingPresented = false;
@@ -270,10 +270,13 @@ export class PresentationController {
     const city = view.cities.find(item => item.id === cityId);
     if (!city) return null;
     const motion = !this.reducedMotion(), visible = this.onScreen([city.position], view);
+    // A defence can pull the camera away before a wonder in the same turn.
+    // Return to the player's original view when the reveal card closes.
+    if (this.hitHome) this.revealHome ??= this.hitHome;
     if (!motion && !visible) return null;
     const { canvas, renderer, ui } = this.host;
     let move: { from: Camera; to: Camera } | undefined;
-    if (motion && !visible) {
+    if (motion && (!visible || this.hitHome)) {
       const width = canvas.clientWidth, height = canvas.clientHeight, p = renderer.anchor(city.position, ui.camera, view.map, width), zoom = Math.max(ui.camera.zoom, 1.2);
       const world = { x: (p.x - ui.camera.x) / ui.camera.zoom, y: (p.y - ui.camera.y) / ui.camera.zoom };
       move = { from: { ...ui.camera }, to: { x: width / 2 - world.x * zoom, y: height / 2 - world.y * zoom, zoom } };
@@ -290,8 +293,8 @@ export class PresentationController {
   private summary(payload: VisibleEvent['payload']): string {
     switch (payload.type) {
       case 'BattleResolved': {
-        const view = this.host.currentView(), sides = battleSides(payload, view, this.knownUnitLabels);
-        const own = (label: string) => label.replace(`文明 ${view.playerId + 1} 的 `, '你的');
+        const view = this.host.currentView(), sides = battleSides(payload, view, this.knownUnitLabels, this.knownCityNames);
+        const own = (label: string) => label.replace(`${civName(view, view.playerId)} 的 `, '你的');
         return `${own(sides.attacker)} 攻击 ${own(sides.target)}：造成 ${payload.damage} 伤害${payload.counterDamage ? `，反击 ${payload.counterDamage}` : ''}${payload.knockedDownUnitIds.length ? '，有单位被击倒/回城休养' : ''}。`;
       }
       case 'Captured': return payload.success ? `捕捉成功（${payload.probability}%）。` : `捕捉失败（${payload.probability}%），目标激怒。`;
@@ -306,53 +309,53 @@ export class PresentationController {
   private activityText(payload: VisibleEvent['payload']): string {
     const view = this.host.currentView();
     switch (payload.type) {
-      case 'TurnChanged': return `文明 ${payload.activePlayerId + 1} 开始行动`;
-      case 'Moved': return `${payload.unit.ownerId === null ? '野生' : `文明 ${payload.unit.ownerId + 1}`}单位移动`;
-      case 'BattleResolved': return battleActivityText(payload, view, this.knownUnitLabels);
-      case 'Captured': return `文明 ${payload.playerId + 1} 捕捉${payload.success ? '成功' : '失败'}`;
-      case 'Evolved': return `文明 ${payload.playerId + 1} 进化为${speciesDisplay(payload.speciesId).name}`;
-      case 'DiplomacyChanged': return `文明 ${payload.relation.a + 1}/${payload.relation.b + 1}：${payload.relation.status === 'war' ? '战争' : '和平'}${payload.relation.proposal ? (payload.relation.proposal.reparations ? `，赔款停战（${payload.relation.proposal.reparations.gold} 金）待回应` : '，停战待回应') : ''}`;
-      case 'ReparationsPaid': return `文明 ${payload.payerId + 1} 向文明 ${payload.payeeId + 1} 支付停战赔款 ${payload.gold} 金`;
-      case 'ReparationsRefunded': return `退还文明 ${payload.playerId + 1} 停战托管金 ${payload.gold} 金`;
-      case 'CallToArmsIssued': return `文明 ${payload.defenderId + 1} 向文明 ${payload.playerId + 1} 发出协防请求（对抗文明 ${payload.aggressorId + 1}）`;
-      case 'CallToArmsResponded': return `文明 ${payload.playerId + 1} ${payload.join ? `响应文明 ${payload.defenderId + 1} 协防，向文明 ${payload.aggressorId + 1} 宣战` : `拒绝了文明 ${payload.defenderId + 1} 的协防请求`}`;
+      case 'TurnChanged': return `${civName(view, payload.activePlayerId)} 开始行动`;
+      case 'Moved': return `${payload.unit.ownerId === null ? '野生' : civName(view, payload.unit.ownerId)}单位移动`;
+      case 'BattleResolved': return battleActivityText(payload, view, this.knownUnitLabels, this.knownCityNames);
+      case 'Captured': return `${civName(view, payload.playerId)} 捕捉${payload.success ? '成功' : '失败'}`;
+      case 'Evolved': return `${civName(view, payload.playerId)} 进化为${speciesDisplay(payload.speciesId).name}`;
+      case 'DiplomacyChanged': return `${civName(view, payload.relation.a)}与${civName(view, payload.relation.b)}：${payload.relation.status === 'war' ? '战争' : '和平'}${payload.relation.proposal ? (payload.relation.proposal.reparations ? `，赔款停战（${payload.relation.proposal.reparations.gold} 金）待回应` : '，停战待回应') : ''}`;
+      case 'ReparationsPaid': return `${civName(view, payload.payerId)} 向${civName(view, payload.payeeId)} 支付停战赔款 ${payload.gold} 金`;
+      case 'ReparationsRefunded': return `退还${civName(view, payload.playerId)} 停战托管金 ${payload.gold} 金`;
+      case 'CallToArmsIssued': return `${civName(view, payload.defenderId)} 向${civName(view, payload.playerId)} 发出协防请求（对抗${civName(view, payload.aggressorId)}）`;
+      case 'CallToArmsResponded': return `${civName(view, payload.playerId)} ${payload.join ? `响应${civName(view, payload.defenderId)} 协防，向${civName(view, payload.aggressorId)} 宣战` : `拒绝了${civName(view, payload.defenderId)} 的协防请求`}`;
       case 'AllianceChanged': return payload.status === 'rejected'
-        ? `文明 ${payload.playerIds[0] + 1}/${payload.playerIds[1] + 1} 结盟提议被拒绝`
+        ? `${civName(view, payload.playerIds[0])}与${civName(view, payload.playerIds[1])} 结盟提议被拒绝`
         : payload.status === 'expired'
-          ? `文明 ${payload.playerIds[0] + 1}/${payload.playerIds[1] + 1} 结盟提议已过期`
+          ? `${civName(view, payload.playerIds[0])}与${civName(view, payload.playerIds[1])} 结盟提议已过期`
           : '';
-      case 'CityFounded': return `文明 ${payload.playerId + 1} 建立城市「${cityName(view, payload.cityId, payload.playerId)}」`;
-      case 'UnitTrained': return `文明 ${payload.playerId + 1} 训练单位`;
-      case 'CivilizationEliminated': return `文明 ${payload.eliminatedPlayerId + 1} 出局`;
+      case 'CityFounded': return `${civName(view, payload.playerId)} 建立城市「${cityName(view, payload.cityId, payload.playerId)}」`;
+      case 'UnitTrained': return `${civName(view, payload.playerId)} 训练单位`;
+      case 'CivilizationEliminated': return `${civName(view, payload.eliminatedPlayerId)} 出局`;
       case 'GameEnded': return '对局结束';
       case 'WorldOverlordOffered': {
         const tier = overlordTierReached(payload.bondBefore, payload.bondAfter);
-        return `文明 ${payload.playerId + 1} 向霸主供奉${payload.currency === 'food' ? '食物' : '金币'}（羁绊 ${payload.bondBefore} → ${payload.bondAfter}${tier ? `，解锁第 ${tier} 档` : ''}）`;
+        return `${civName(view, payload.playerId)} 向霸主供奉${payload.currency === 'food' ? '食物' : '金币'}（羁绊 ${payload.bondBefore} → ${payload.bondAfter}${tier ? `，解锁第 ${tier} 档` : ''}）`;
       }
-      case 'GoldDeficit': return `文明 ${payload.playerId + 1} 国库赤字（${payload.gold} 金，第 ${payload.deficitRounds} 轮）`;
+      case 'GoldDeficit': return `${civName(view, payload.playerId)} 国库赤字（${payload.gold} 金，第 ${payload.deficitRounds} 轮）`;
       case 'UnitRemoved': return payload.reason === 'deficitDisbanded'
-        ? `${this.knownUnitLabels.get(payload.unitId) ?? `文明 ${payload.playerId + 1} 的单位 #${payload.unitId}`} 因国库赤字被遣散`
+        ? `${this.knownUnitLabels.get(payload.unitId) ?? `${civName(view, payload.playerId)} 的单位 #${payload.unitId}`} 因国库赤字被遣散`
         : '';
-      case 'ImprovementPillaged': return `文明 ${payload.playerId + 1} 掠夺了文明 ${payload.ownerId + 1} 的${IMPROVEMENTS[payload.kind].name}`;
-      case 'ImprovementRepaired': return `文明 ${payload.playerId + 1} 修复了${IMPROVEMENTS[payload.kind].name}`;
+      case 'ImprovementPillaged': return `${civName(view, payload.playerId)} 掠夺了${civName(view, payload.ownerId)} 的${IMPROVEMENTS[payload.kind].name}`;
+      case 'ImprovementRepaired': return `${civName(view, payload.playerId)} 修复了${IMPROVEMENTS[payload.kind].name}`;
       case 'TileWorked': return payload.completed ? `建成${IMPROVEMENTS[payload.kind].name}` : `施工${IMPROVEMENTS[payload.kind].name} ${payload.progress}/${payload.required}`;
-      case 'WeatherSummoned': return `文明 ${payload.playerId + 1} 召唤了${WEATHERS[payload.weather].name}`;
-      case 'EraAbilityUsed': return `文明 ${payload.playerId + 1} 发动${ERA_ABILITIES[payload.ability].name}${payload.typeId ? `（${TYPE_NAMES[payload.typeId]}）` : ''}`;
-      case 'FaithFounded': return `文明 ${payload.playerId + 1} 创立${LEGENDS[payload.legend].name}信仰`;
+      case 'WeatherSummoned': return `${civName(view, payload.playerId)} 召唤了${WEATHERS[payload.weather].name}`;
+      case 'EraAbilityUsed': return `${civName(view, payload.playerId)} 发动${ERA_ABILITIES[payload.ability].name}${payload.typeId ? `（${TYPE_NAMES[payload.typeId]}）` : ''}`;
+      case 'FaithFounded': return `${civName(view, payload.playerId)} 创立${LEGENDS[payload.legend].name}信仰`;
       case 'CityConverted': return `${cityName(view, payload.cityId)}改宗${LEGENDS[payload.legend].name}信仰`;
       case 'CityPurified': return `${cityName(view, payload.cityId)}净化外来信仰${payload.detached && payload.previousLegend ? `，脱离${LEGENDS[payload.previousLegend].name}信仰` : ''}`;
       case 'ContestHallBuilt': return `${cityName(view, payload.cityId)}建成华丽大赛馆`;
-      case 'ContestHeld': return `文明 ${payload.playerId + 1} 举办华丽大赛，人气 +${payload.appeal}`;
-      case 'BerryGifted': return `文明 ${payload.playerId + 1} 赠送${RARE_BERRIES[payload.berry].name}给文明 ${payload.targetPlayerId + 1}`;
-      case 'CityDefected': return `${cityName(view, payload.cityId, payload.playerId)}羁绊耗尽，脱离文明 ${payload.playerId + 1} 成为中立营地`;
+      case 'ContestHeld': return `${civName(view, payload.playerId)} 举办华丽大赛，人气 +${payload.appeal}`;
+      case 'BerryGifted': return `${civName(view, payload.playerId)} 赠送${RARE_BERRIES[payload.berry].name}给${civName(view, payload.targetPlayerId)}`;
+      case 'CityDefected': return `${cityName(view, payload.cityId, payload.playerId)}羁绊耗尽，脱离${civName(view, payload.playerId)} 成为中立营地`;
       case 'GymBuilt': return `${cityName(view, payload.cityId)}建成${ESSENCES[payload.essence].name}道馆`;
-      case 'CharterAdopted': return `文明 ${payload.playerId + 1} 确立规章「${CHARTERS[payload.charterId].name}」`;
+      case 'CharterAdopted': return `${civName(view, payload.playerId)} 确立规章「${CHARTERS[payload.charterId].name}」`;
       case 'UnitPromoted': {
         const unit = view.units.find(item => item.id === payload.unitId);
         return `${unit && unit.kind === 'pokemon' ? (contentForView(view).species[unit.speciesId]?.name ?? '宝可梦') : '宝可梦'}晋升：获得特性「${PROMOTION_TRAITS[payload.trait].name}」（第 ${payload.rank} 次）`;
       }
       case 'LegendClueFound': return payload.playerId === view.playerId ? `发现传说线索：${legendTitle(payload.legendId)}（剧情第一章，打开「传说」查看）` : '';
-      case 'LegendWonderCompleted': return payload.playerId === view.playerId ? `★ 建成传说奇观：${legendTitle(payload.legendId)}` : `文明 ${payload.playerId + 1} 建成了传说奇观：${legendTitle(payload.legendId)}`;
+      case 'LegendWonderCompleted': return payload.playerId === view.playerId ? `★ 建成传说奇观：${legendTitle(payload.legendId)}` : `${civName(view, payload.playerId)} 建成了传说奇观：${legendTitle(payload.legendId)}`;
       case 'LegendWonderLost': return payload.playerId === view.playerId ? `${legendTitle(payload.legendId)} 已被他人建成，${cityName(view, payload.cityId)}的工程作废，退还 ${payload.refund} 金${payload.trail ? `，传说踪迹 ${payload.trail} 生产留给下一座传说` : ''}` : '';
       case 'CityProjectCompleted': return payload.playerId === view.playerId ? `${cityName(view, payload.cityId)}完成计划「${CITY_PROJECT_INFO[payload.projectId].name}」（第 ${payload.nth} 次）：${cityProjectResultText(payload, contentForView(view))}` : '';
       case 'EraAgeBegan': return payload.playerId === view.playerId ? `进入${payload.heroic ? '英雄时代' : ERA_AGES[payload.age].name}（上个世代 ${payload.previousScore} 分 / ${payload.previousRounds} 轮）${payload.dedicationPicks ? `，选择 ${payload.dedicationPicks} 张时代献礼` : ''}` : '';
@@ -417,9 +420,20 @@ export class PresentationController {
     audio.setIntensity(this.warIntensity.level(view));
   }
 
+  private focusHit(track: Track, target: Hex, impact: number): Track {
+    const { canvas, renderer, ui } = this.host;
+    this.hitHome ??= { ...ui.camera };
+    const p = renderer.anchor(target, ui.camera, this.host.currentView().map, canvas.clientWidth);
+    const to = { ...ui.camera, x: ui.camera.x + canvas.clientWidth / 2 - p.x, y: ui.camera.y + canvas.clientHeight / 2 - p.y };
+    ui.deferredFocus = null;
+    return incomingHitTrack(track, target, { ...ui.camera }, to, impact, !this.reducedMotion());
+  }
+
   private presentationTrack(payload: VisibleEvent['payload']): Track | null {
     const view = this.host.currentView();
-    if (!this.ownAction(payload, view) && this.eventTiles(payload, view).length && !this.onScreen(this.eventTiles(payload, view), view)) {
+    const incoming = payload.type === 'BattleResolved' && !this.ownAction(payload, view) && this.battleInvolvesViewer(payload, view)
+      ? payload.positions[1] : payload.type === 'WorldRampageStruckCity' && this.knownOwnCityIds.has(payload.cityId) ? payload.position : null;
+    if (!incoming && !this.ownAction(payload, view) && this.eventTiles(payload, view).length && !this.onScreen(this.eventTiles(payload, view), view)) {
       this.host.ui.notice = this.summary(payload) || this.host.ui.notice;
       return null;
     }
@@ -427,11 +441,16 @@ export class PresentationController {
     let track: Track | null = null;
     const finish = () => { this.host.ui.notice = this.summary(payload) || this.host.ui.notice; this.presenting.delete(track!.key); };
     if (payload.type === 'Moved') track = moveTrack(payload.unit, payload.path, finish, view.map);
-    else if (payload.type === 'BattleResolved') track = battleTrack(this.battleSpec(payload, view, key, finish));
+    else if (payload.type === 'BattleResolved') {
+      const spec = this.battleSpec(payload, view, key, finish);
+      track = battleTrack(spec);
+      if (incoming) track = this.focusHit(track, incoming, battleTiming(spec).impact);
+    }
     else if (payload.type === 'Captured') track = captureTrack(key, payload.targetUnitId, payload.success, finish);
     else if (payload.type === 'Evolved' || payload.type === 'WorldStoneEvolution') track = this.evolutionMoment(payload, view, key, finish);
     else if (payload.type === 'LegendWonderCompleted') track = this.wonderTrack(payload, view, key, finish);
     else track = bigEventTrack(payload, view, key, { motion: !this.reducedMotion(), onFinish: finish });
+    if (incoming && payload.type === 'WorldRampageStruckCity' && track) track = this.focusHit({ ...track, onFinish: finish }, incoming, 0);
     if (track && track.blocking !== false) this.presenting.set(track.key, payload);
     return track;
   }
@@ -454,7 +473,7 @@ export class PresentationController {
         text: payload.type === 'GuardianChallenged' ? payload.victory ? '击败了守卫！' : '挑战失败' : payload.victory ? '战胜了四天王与冠军！' : `止步第 ${payload.reached + 1} 场`,
       });
     }
-    this.host.rail.push(toastFor(payload, view, { ownCityIds: this.knownOwnCityIds, unitName: id => this.knownUnitLabels.get(id)?.replace(/^(野生 |文明 \d+ 的 )/, '') }));
+    this.host.rail.push(toastFor(payload, view, { ownCityIds: this.knownOwnCityIds, unitName: id => this.knownUnitLabels.get(id)?.replace(/^(野生 |.+? 的 )/, '') }));
     const text = this.activityText(payload);
     if (!text || this.host.ui.activityLog[0]?.text === text) return;
     this.host.ui.activityLog.unshift({ text, round: view.round, routine: payload.type === 'TurnChanged' || payload.type === 'Moved' });
@@ -471,7 +490,7 @@ export class PresentationController {
           this.foreignEvolutions.push({ unitId: unit.id, from: known.speciesId, to: unit.speciesId });
         }
       }
-      this.knownUnitLabels.set(unit.id, `${unit.ownerId === null ? '野生 ' : `文明 ${unit.ownerId + 1} 的 `}${unitDefinition(unit, content).name}`);
+      this.knownUnitLabels.set(unit.id, `${unit.ownerId === null ? '野生 ' : `${civName(view, unit.ownerId)} 的 `}${unitDefinition(unit, content).name}`);
       this.knownUnits.set(unit.id, unit);
     }
     this.lastVisibleUnitIds = new Set(view.units.map(unit => unit.id));
@@ -480,7 +499,10 @@ export class PresentationController {
   syncIdleCityMemory(view: PlayerView): void {
     this.knownOwnCityIds.clear();
     for (const city of view.economy.cities) this.knownOwnCityIds.add(city.id);
-    for (const city of view.cities) this.knownCityOwners.set(city.id, city.ownerId);
+    for (const city of view.cities) {
+      this.knownCityOwners.set(city.id, city.ownerId);
+      this.knownCityNames.set(city.id, cityName(view, city.id));
+    }
     this.knownBattleTera.clear();
     for (const [id, status] of Object.entries(view.expansion?.eraAbilities?.units ?? {})) {
       if (status.tera) this.knownBattleTera.set(Number(id), status.tera);
@@ -522,6 +544,7 @@ export class PresentationController {
     this.timeline.advance(now);
     const session = this.host.getSession()!;
     const queue = session.presentationQueue;
+    if (this.presentationIndex === 0) this.hitHome = null;
     while (!this.timeline.busy && this.presentationIndex < queue.length) {
       const event = queue[this.presentationIndex++]!;
       const track = this.presentationTrack(event.payload);
@@ -605,6 +628,7 @@ export class PresentationController {
       this.knownUnitLabels.clear();
       this.knownUnits.clear();
       this.knownCityOwners.clear();
+      this.knownCityNames.clear();
       this.knownOwnCityIds.clear();
       this.knownBattleTera.clear();
       this.knownBattleTypeResearch.clear();
@@ -615,6 +639,7 @@ export class PresentationController {
     this.knownUnitLabels.clear();
     this.knownUnits.clear();
     this.knownCityOwners.clear();
+    this.knownCityNames.clear();
     this.knownBattleTera.clear();
     this.knownBattleTypeResearch.clear();
   }

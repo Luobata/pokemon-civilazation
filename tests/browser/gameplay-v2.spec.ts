@@ -12,7 +12,7 @@ test('charters, policy cards and end-turn reminders work in the page', async ({ 
   await expect(page.locator('#turn-reminders')).toContainText('选择规章');
   await page.locator('#orders').click();
   await page.locator('[data-reminder="unit"]').click();
-  await expect(page.locator('#selection')).toContainText('行动点 1');
+  await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
   await openScreen(page, 'policy');
   await page.locator('[data-charter="gymCode"]').click();
   await expect(page.locator('#policy-panel')).toContainText('正在制定「道馆守则」');

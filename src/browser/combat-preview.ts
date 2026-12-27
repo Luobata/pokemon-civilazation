@@ -1,3 +1,4 @@
+import { civName } from './civ-names.ts';
 // P0-4 CombatPreviewCard (docs/design/review-2026-11/5-ui.md §4): a floating card on the map, next to the chosen
 // attack target, that answers "what happens if I attack?" at a glance — both sides' combat strength with every
 // labelled bonus, the strength gap, and each side's HP after the hit (and the counter-attack). Clicking the same
@@ -17,11 +18,11 @@ type Side = { name: string; owner: string; sprite: string; hp: number; maxHp: nu
 export type CombatCard = { attacker: Side; defender: Side; city: boolean; preview: AttackPreview };
 
 const REASONS: Record<string, string> = { 'at-peace': '和平中：先在外交页面宣战才能攻击。', 'out-of-range': '不在射程内。', 'attack-unavailable': '现在不能攻击。' };
-const ownerLabel = (ownerId: number | null) => ownerId === null ? '野生' : `文明 ${ownerId + 1}`;
+const ownerLabel = (view: PlayerView, ownerId: number | null) => ownerId === null ? '野生' : civName(view, ownerId);
 function unitSide(unit: MapUnit, view: PlayerView): Side {
   const content = contentForView(view);
-  if (unit.kind === 'pokemon') return { name: unitDefinition(unit, content).name, owner: ownerLabel(unit.ownerId), sprite: pokemonSpritePath(unit.speciesId), hp: unit.hp, maxHp: content.species[unit.speciesId].maxHp };
-  return { name: ROLE_POKEMON[unit.role].unitName, owner: ownerLabel(unit.ownerId), sprite: ROLE_POKEMON[unit.role].sprite, hp: unit.hp, maxHp: Math.max(1, unit.hp) };
+  if (unit.kind === 'pokemon') return { name: unitDefinition(unit, content).name, owner: ownerLabel(view, unit.ownerId), sprite: pokemonSpritePath(unit.speciesId), hp: unit.hp, maxHp: content.species[unit.speciesId].maxHp };
+  return { name: ROLE_POKEMON[unit.role].unitName, owner: ownerLabel(view, unit.ownerId), sprite: ROLE_POKEMON[unit.role].sprite, hp: unit.hp, maxHp: Math.max(1, unit.hp) };
 }
 
 /** What the card shows for the selected unit against one target, or null when there is nothing to compare. */
@@ -38,7 +39,7 @@ export function combatCard(view: PlayerView, unitId: number, target: CombatTarge
   // Enemy buildings are hidden, so a city's full HP is unknown: use the base HP (or the current HP if higher).
   const hp = view.combat.cities[city.id]?.hp ?? 0;
   return { attacker: unitSide(unit, view), city: true, preview,
-    defender: { name: cityName(view, city.id, city.ownerId), owner: ownerLabel(city.ownerId), sprite: '/buildings/headquarters.svg', hp, maxHp: Math.max(hp, contentForView(view).balance.city.baseHp) } };
+    defender: { name: cityName(view, city.id, city.ownerId), owner: ownerLabel(view, city.ownerId), sprite: '/buildings/headquarters.svg', hp, maxHp: Math.max(hp, contentForView(view).balance.city.baseHp) } };
 }
 
 const pct = (value: number, total: number) => `${Math.max(0, Math.min(100, value * 100 / Math.max(1, total)))}%`;

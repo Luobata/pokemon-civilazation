@@ -40,6 +40,12 @@ test.each(['envelope', 'state', 'log', 'all'] as const)('D46 rejects old rules i
   expect(session.save()).toBe(before);
 });
 
+test('malformed replay setup is rejected before deriving content or reading commands', () => {
+  for (const log of [null, {}, { setup: null, commands: [] }, { setup: null }]) {
+    expect(() => replay(log as unknown as CommandLog)).toThrow('仅支持 v30 回放');
+  }
+});
+
 test('D46 rejects standalone old-rule logs and replays current logs', () => {
   const session = new GameSession(combatFixture().setup), log = session.exportLog();
   expect(replay(log)).toEqual(session.getState());

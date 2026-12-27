@@ -88,7 +88,10 @@ function search(seed: number, found: Found, need: keyof Found) {
       const battles = driver.presentationQueue.flatMap(event => event.payload.type === 'BattleResolved' && state.units[event.payload.attackerId]?.ownerId !== 0 ? [event.payload] : []);
       let beforeSave: string | null = null;
       const getBeforeSave = () => beforeSave ?? (beforeSave = serializeSave(state, beforeLog));
-      if (battles.length && !found.ai) found.ai = { save: getBeforeSave(), seed, round: view.round, battles: battles.map(battle => battle.positions) };
+      // Offscreen spectator battles stay skippable. Attacks against the viewer now pan to the defender.
+      const spectatorOnly = battles.every(({ target }) =>
+        (target.kind === 'unit' ? state.units[target.id] : state.cities[target.id])?.ownerId !== view.playerId);
+      if (battles.length && spectatorOnly && !found.ai) found.ai = { save: getBeforeSave(), seed, round: view.round, battles: battles.map(battle => battle.positions) };
       const capture = battles.find(battle => battle.capturedCity && battle.target.kind === 'city');
       if (capture && !found.capture) {
         const cityId = capture.target.id;

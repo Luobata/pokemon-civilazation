@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-// docs/design/art-gameplay-next.md phase 2: every improvement & district painted on the ground, textured roads, painted disasters,
+// docs/design/art-gameplay-next.md phase 2: every improvement & district painted on the ground,
 // towns evolving with population / era / capital / damage, and the animated 绘卷 ambient layer (never rebuilding terrain/fog caches).
 
 test('painted phase 2: all 10 improvements & 5 districts paint live and ink-memory sprites; towns vary by pop, era, capital and HP', async ({ page }) => {

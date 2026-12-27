@@ -57,7 +57,7 @@ export type WeatherFade = { key: string; alpha: number; field?: SceneWeather };
  * What the renderer applies on top of the scene for one frame. `shake` offsets the whole frame in CSS pixels
  * (cached layers included), so the camera and the layer caches are untouched.
  * `night` (0..1) overrides the scene's night overlay strength while day and night cross-fade; `weather` fades fields.
- * `camera` is the V10 wonder-reveal camera: the game loop applies it (the only track that moves the camera).
+ * `camera` is a presentation camera pose for a wonder reveal or an incoming hit.
  */
 /**
  * Tiles whose look just changed with the player's sight (docs/design/fullscreen-map.md phase 3): `explored` were unexplored,
@@ -405,6 +405,40 @@ export function evolveTrack(key: string, unitId: number, onFinish?: () => void):
 // ---------- Batch 3 (review 3-audio-visual V8–V11) ----------
 export const PULSE_MS = 900;
 export const FORM_MS = 900;
+/**
+ * Frame a hit on the viewer before the impact. Delay sound cues by the same amount
+ * as the battle, and keep both on the same skippable clock. No zoom or tilt change.
+ */
+export function incomingHitTrack(track: Track, target: Hex, from: CameraPose, to: CameraPose, impact: number, motion: boolean): Track {
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  const pan = motion && distance > 2 ? Math.min(360, 120 + distance * .25) : 0;
+  return {
+    ...track, duration: pan + track.duration, blocking: true, paced: true,
+    ...(track.cues ? { cues: track.cues.map(cue => ({ ...cue, at: cue.at + pan })) } : {}),
+    sample(elapsed, context, frame) {
+      const t = pan ? easeInOutQuad(clamp01(elapsed / pan)) : 1;
+      frame.camera = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, zoom: from.zoom };
+      if (elapsed < pan) return;
+      const local = elapsed - pan;
+      const start = frame.effects.length;
+      track.sample(local, context, frame);
+      if (!motion) {
+        // No white impact flash or growing rings. Keep the damage legible at a fixed location.
+        for (let i = frame.effects.length - 1; i >= start; i--) {
+          const effect = frame.effects[i];
+          if (effect.kind === 'impact' || effect.kind === 'pulse') frame.effects.splice(i, 1);
+          else if (effect.kind === 'number') effect.progress = .4;
+        }
+      }
+      const since = local - impact;
+      if (!motion || (since >= 0 && since < 500)) frame.effects.push({
+        kind: 'pulse', position: target, color: motion ? '#FF745F' : '#E8BE86',
+        progress: motion ? since / 500 : .5, label: '受击',
+      });
+    },
+  };
+}
+
 /** V10: the camera glides to the city, then the pillar rises (the horn sounds with it). */
 export const WONDER_PAN_MS = 400;
 export const WONDER_PILLAR_MS = 800;

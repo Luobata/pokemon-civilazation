@@ -37,7 +37,7 @@ async function importFixture(page: Page, scenario: CombatScenario = 'attack') {
   if (!isMapUnit(unit)) throw new Error('Expected a deployed fixture actor');
   await page.locator('#fit').click();
   await page.locator('#unit-select').selectOption(String(unitId));
-  await expect(page.locator('#selection')).toContainText('行动点 1');
+  await expect(page.locator('#selection')).toContainText(/移动 [1-9]\d*\/\d+/);
   return { ...fixture, unitId };
 }
 
@@ -118,7 +118,7 @@ test('unit card floats beside the map centre and recovering units appear in the 
   const current = await state(page);
   const upkeep = Object.values(current.units).filter(unit => unit.ownerId === 0)
     .reduce((sum, unit) => sum + unitDefinition(unit, GAME_CONTENT).upkeep, 0);
-  await expect(page.locator('#hud-upkeep')).toContainText(`−${upkeep}`);
+  await expect(page.locator('#hud-upkeep')).toContainText(upkeep ? `−${upkeep}` : '0');
   await page.screenshot({ path: `${reports}/m3ui-map.png`, fullPage: true });
 });
 
@@ -140,13 +140,13 @@ test('battle activity uses civilization and species labels without revealing unk
       visible: battleActivityText(base, view),
       unknownAttacker: battleActivityText({ ...base, attackerId: 999 }, view, new Map()),
       unknownTarget: battleActivityText({ ...base, target: { kind: 'unit', id: 999 } }, view, new Map()),
-      lostSettler: battleActivityText({ ...base, attackerId: target.id, target: { kind: 'unit', id: 999 } }, view, new Map([[999, '文明 1 的 开拓队']])),
+      lostSettler: battleActivityText({ ...base, attackerId: target.id, target: { kind: 'unit', id: 999 } }, view, new Map([[999, '青绿联盟 的 开拓队']])),
     };
   }, { actor, target });
-  expect(labels.visible).toBe(`文明 1 的 ${actorName} 攻击了 野生 ${targetName}：7 伤害，反击 3`);
+  expect(labels.visible).toBe(`青绿联盟 的 ${actorName} 攻击了 野生 ${targetName}：7 伤害，反击 3`);
   expect(labels.unknownAttacker).toBe(`未知单位 攻击了 野生 ${targetName}：7 伤害，反击 3`);
-  expect(labels.unknownTarget).toBe(`文明 1 的 ${actorName} 攻击了 未知单位：7 伤害，反击 3`);
-  expect(labels.lostSettler).toBe(`野生 ${targetName} 攻击了 文明 1 的 开拓队：7 伤害，反击 3（己方单位被击败）`);
+  expect(labels.unknownTarget).toBe(`青绿联盟 的 ${actorName} 攻击了 未知单位：7 伤害，反击 3`);
+  expect(labels.lostSettler).toBe(`野生 ${targetName} 攻击了 青绿联盟 的 开拓队：7 伤害，反击 3（己方单位被击败）`);
   expect(labels.unknownAttacker).not.toContain(actorName);
   expect(labels.unknownTarget).not.toContain(targetName);
 });
