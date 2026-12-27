@@ -1,5 +1,5 @@
 {
-  "version": "8a216b12",
+  "version": "355ba7de",
   "assets": [
     {
       "path": "buildings/README.md",
@@ -22,6 +22,42 @@
       "sha256": "09a98fa04c5d735a2dfc6336fe69d95f7dea9ded6dd3408181134ec4c78c7902",
       "width": 96,
       "height": 80
+    },
+    {
+      "path": "buildings/painted/headquarters.webp",
+      "sha256": "12802f101e59129c1cf402c3841f7f418104be4bf3bd27ed710deef722e72d51",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "path": "buildings/painted/meetingHall.webp",
+      "sha256": "c1d585746739137bdda472a036c9fec5ecc20f5906b8f710b2dab6ab3d348a57",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "path": "buildings/painted/observatory.webp",
+      "sha256": "5ac0947c4bd6b9fd2de5060de59cfbdea2b37b63f29049c70910f79d43ec1e82",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "path": "buildings/painted/pasture.webp",
+      "sha256": "39310824832dd87e47c625c64d49cea9d682b78e0fa1f842ffe5a6ed637e1194",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "path": "buildings/painted/trainingGround.webp",
+      "sha256": "83c75e140ab2c864804b770b381561321e73e80da1ca932535f16ca14d3be320",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "path": "buildings/painted/workshop.webp",
+      "sha256": "198e3ffe70d21d2e40cbb322744312fbf46d9ca7eaffb9d28923bfe8e1c89c38",
+      "width": 128,
+      "height": 128
     },
     {
       "path": "buildings/pasture.svg",
@@ -99,7 +135,7 @@
     },
     {
       "path": "map-art/blender/atlas-manifest.json",
-      "sha256": "1e7e2d6d2254b71edc2f2037261d4b01a5e0077511bbe1fbc5b085f2ac439879"
+      "sha256": "ff4ed2b84c8a081aa644253341b7f0066b687971e2e4d090cf49dc1eef7d2f5e"
     },
     {
       "path": "map-art/blender/citadel-skirts.webp",
@@ -150,6 +186,12 @@
       "height": 512
     },
     {
+      "path": "map-art/blender/landmarks-atlas.webp",
+      "sha256": "ec2db7213d1997745b91e47eb88ae0afb388f914695753202c9c62b3b92d7b13",
+      "width": 2048,
+      "height": 1024
+    },
+    {
       "path": "map-art/blender/paper-tile.webp",
       "sha256": "90db0c8a6fd012e5b309a07a51372711d04cb2ef7b940b87f4af0a6c60348a6e",
       "width": 512,
@@ -165,6 +207,12 @@
       "path": "map-art/blender/shore-ground-atlas.webp",
       "sha256": "3c6cd406f0a7fa511f5619d90f6b53ee8a1482593d632b009f65fae51349afb3",
       "width": 1024,
+      "height": 1024
+    },
+    {
+      "path": "map-art/blender/works-districts-atlas.webp",
+      "sha256": "c708fce302e6552557612f6bb5ff52dbcd0f87070ce18f784cf1f7425e91a857",
+      "width": 1536,
       "height": 1024
     },
     {
@@ -475,19 +523,19 @@
     },
     {
       "path": "citadels/new1.webp",
-      "sha256": "13161c77e5f11748d4bb0f01f49d2697d3119a9c532539af12480f0ab81f37ba",
+      "sha256": "8e9338ff59fd367adb0fc572ac5e062ddb0ed9ad901fa2ab7fe39ea5ca194ef4",
       "width": 1728,
       "height": 1344
     },
     {
       "path": "citadels/new2.webp",
-      "sha256": "0f222a654d63b3f74ed6c3206a7de6ea114b03ec909acdd35e1dd73d6f25e47b",
+      "sha256": "41717bcd214941c450ac1a121d5012b7f59c105304bf5940f483858f69d88a38",
       "width": 1728,
       "height": 1344
     },
     {
       "path": "citadels/new3.webp",
-      "sha256": "baa56e5f3a8f428339eb1368f1b5cc9ae978d3235df75695a5cbc2d5e69779d2",
+      "sha256": "6707f49dc5ab24ecd2ef53e62251dddc63746a215bdcdfccd85ad6aa82d944b7",
       "width": 1728,
       "height": 1344
     }

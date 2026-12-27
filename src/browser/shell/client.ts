@@ -203,6 +203,9 @@ export function installClient(hooks: ClientHooks): void {
   let lastAction = hooks.actionKey();
 
   const drawerEl = document.querySelector<HTMLElement>('#context-drawer');
+  const compactPortrait = () => mode.phone && root.classList.contains('theme-painted') && matchMedia('(orientation: portrait)').matches;
+  let gesture = 0;
+  document.querySelector('#map')?.addEventListener('pointerdown', () => { gesture++; });
   const drawer = {
     isOpen: () => root.classList.contains('drawer-open'),
     open: () => { if (!mode.phone || !drawerEl) return; root.classList.add('drawer-open'); syncDrawerTab(); },
@@ -254,11 +257,21 @@ export function installClient(hooks: ClientHooks): void {
       tab.type = 'button';
       tab.id = 'drawer-tab';
       tab.className = 'drawer-tab';
-      tab.addEventListener('click', () => (drawer.isOpen() ? drawer.close() : drawer.open()));
+      tab.addEventListener('click', () => {
+        if (drawer.isOpen()) { drawer.close(); return; }
+        drawer.open();
+        if (compactPortrait()) {
+          const before = gesture;
+          // The sheet's final height is already known. Wait for styles, cancel on a new map gesture.
+          requestAnimationFrame(() => {
+            if (before === gesture && drawer.isOpen() && compactPortrait()) hooks.revealSelection(0);
+          });
+        }
+      });
       drawerEl.before(tab);
       let restored = false;
       try { restored = sessionStorage.getItem(DRAWER_KEY) === '1'; } catch { /* private mode */ }
-      if (restored) root.classList.add('drawer-open');
+      if (restored && !compactPortrait()) root.classList.add('drawer-open');
       syncDrawerTab();
     }
 
@@ -453,6 +466,11 @@ export function installClient(hooks: ClientHooks): void {
     else if (action && document.querySelector('#district-preview') && !drawer.isOpen()) drawer.open();
     else if (selectionChanged) {
       if (!key) { drawer.close(); return; }
+      if (compactPortrait()) {
+        if (!drawer.isOpen()) return;
+        drawer.close();
+        return;
+      }
       drawer.open();
       requestAnimationFrame(() => hooks.revealSelection(drawerEl?.getBoundingClientRect().width ?? 0));
     }

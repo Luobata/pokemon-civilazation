@@ -528,7 +528,11 @@ test.describe('portrait field', () => {
     await expect(page.locator('.rotate-hint')).toHaveCount(0);
     await page.locator('#orders').tap();
     await page.locator('[data-reminder^="unit:"]').first().tap();
+    expect((await shellState(page)).drawer).toBe(false);
+    await expect(page.locator('#unit-action-bar')).toBeInViewport();
+    await page.locator('#drawer-tab').tap();
     await expect(page.locator('#unit-panel')).toBeInViewport();
+    await page.locator('#drawer-tab').tap();
     await page.locator('#field-book').tap();
     await page.locator('[data-open-screen="research"]').tap();
     const original = await shellState(page);
@@ -557,9 +561,110 @@ test.describe('portrait field', () => {
     await page.locator('[data-charter="gymCode"]').tap();
     await page.locator('#screen-policy .screen-close').tap();
     await page.locator('#end-turn').tap();
+    expect((await shellState(page)).drawer).toBe(false);
+    await page.locator('#drawer-tab').tap();
     await page.locator('[data-production-option]:enabled').first().tap();
     for (let i = 0; i < 6 && (await shellState(page)).round === 1; i++) await page.locator('#end-turn').tap();
     await expect.poll(async () => (await shellState(page)).round).toBe(2);
     expect(errors).toEqual([]);
+  });
+});
+
+for (const [width, height] of [[360, 800], [390, 844]]) test.describe('painted portrait ' + width, () => {
+  test.use({ viewport: { width, height }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  test('first research visit on turn one shows folded touch instructions', async ({ page }) => {
+    await page.goto('/?theme=painted&seed=31&size=24x16');
+    await page.locator('#field-book').tap();
+    await page.locator('[data-open-screen="research"]').tap();
+    await expect(page.locator('#screen-research')).toBeVisible();
+    expect((await shellState(page)).round).toBe(1);
+    const panel = page.locator('#research-panel');
+    await expect(panel.locator('.tech-tree-help')).toHaveCount(0);
+    const summary = panel.locator('details:not([open]) > summary');
+    await expect(summary).toHaveText('研究说明');
+    await expect(summary).toBeVisible();
+    expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(panel).not.toContainText(/Shift\+点击|滚轮/);
+  });
+
+  test('painted lobby controls stay tap-sized through the expanded console and page bottom', async ({ page }) => {
+    await page.goto('/multiplayer.html?theme=painted');
+    await expect(page.locator('html')).toHaveClass(/layout-phone/);
+    const turn = page.locator('#end-turn');
+    await turn.scrollIntoViewIfNeeded();
+    await expect(turn).toBeInViewport();
+    const controls = page.locator(':is(button, input, select, textarea, summary, a[href], [role="button"]):visible');
+    // Include every rendered control, even those above or below the viewport after scrolling.
+    const undersized = () => controls.evaluateAll(items => items.flatMap(el => {
+      const { width, height } = el.getBoundingClientRect();
+      return width < 44 || height < 44 ? [{ control: el.id || el.tagName, width, height }] : [];
+    }));
+    expect.soft(await undersized()).toEqual([]);
+    await page.locator('.multiplayer-developer > summary').tap();
+    await expect(page.locator('#action-json')).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
+    expect.soft(await undersized()).toEqual([]);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    expect(await page.evaluate(() => scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 1)).toBe(true);
+    expect(await undersized()).toEqual([]);
+  });
+
+  test('keeps orders and tools reachable, reveals the portrait once and respects subsequent panning', async ({ page }) => {
+    await page.goto('/?theme=painted&seed=12345');
+    const measure = () => page.evaluate(() => {
+      const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const low = Math.max(rect('.hud-notices').bottom, rect('.expedition').bottom);
+      const stop = Math.min(rect('#drawer-tab').top, rect('#unit-action-bar').top || innerHeight);
+      return { net: stop - low, left: rect('.phone-map-tools').left, right: rect('.turn-row').right,
+        bar: rect('#unit-action-bar').width, vertical: rect('[data-phone-map=in]').bottom <= rect('[data-phone-map=out]').top };
+    });
+    await expect(page.locator('#drawer-tab')).toBeVisible();
+    expect((await measure()).net).toBeGreaterThanOrEqual(Math.max(507, height * .6));
+    await page.locator('[data-cycle-unit=next]').tap();
+    await expect(page.locator('#unit-action-bar')).toBeVisible();
+    expect((await shellState(page)).drawer).toBe(false);
+    const m = await measure();
+    expect(m.net).toBeGreaterThanOrEqual(Math.max(507, height * .6));
+    expect(m.bar).toBeLessThanOrEqual(width - 12);
+    expect(m.left).toBeGreaterThanOrEqual(6);
+    expect(m.right).toBeLessThanOrEqual(width - 6);
+    expect(m.vertical).toBe(true);
+    const centers = await page.evaluate(() => {
+      const hint = document.querySelector<HTMLElement>('#turn-hint')!, original = hint.hidden;
+      return [true, false, original].map(hidden => {
+        hint.hidden = hidden;
+        const box = document.querySelector('#end-turn')!.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+    });
+    expect(new Set(centers).size).toBe(1);
+    await page.locator('#drawer-tab').tap();
+    await expect(page.locator('#unit-panel')).toBeInViewport();
+    await expect.poll(() => page.evaluate(() => {
+      const shell = window.PokemonCivShell!, probe = shell.probe!;
+      const unit = probe.units().find(u => u.id === Number(String(shell.state().selection).split('|')[0]))!;
+      const point = probe.tilePoint(unit.index);
+      return [-28, 0, 18].every(dy => document.elementFromPoint(point.x, point.y + dy)?.id === 'map');
+    })).toBe(true);
+    const before = (await shellState(page)).camera;
+    await page.mouse.move(140, 207); await page.mouse.down(); await page.mouse.move(202, 274, { steps: 6 }); await page.mouse.up();
+    const after = (await shellState(page)).camera;
+    expect(Math.abs(after.x - before.x)).toBeGreaterThan(35);
+    await page.waitForTimeout(280);
+    expect((await shellState(page)).camera).toEqual(after);
+    await page.locator('#drawer-tab').tap();
+    await page.locator('[data-cycle-unit=next]').tap();
+    await page.locator('.bar-more').tap();
+    const buttons = page.locator('#unit-action-bar .unit-action');
+    expect(await buttons.count()).toBeGreaterThan(4);
+    for (const button of await buttons.all()) await expect(button).toBeInViewport({ ratio: 1 });
+    await page.locator('.bar-more').tap();
+    await page.locator('#phone-lens-toggle').tap();
+    const lenses = await page.locator('.lens-picker button:visible').evaluateAll(items => items.map(el => {
+      const r = el.getBoundingClientRect();
+      return r.width >= 44 && r.height >= 44 && r.top > innerHeight / 2 && r.bottom <= document.querySelector('#unit-action-bar')!.getBoundingClientRect().top;
+    }));
+    expect(lenses.length).toBeGreaterThan(1);
+    expect(lenses.every(Boolean)).toBe(true);
   });
 });

@@ -10,7 +10,7 @@
   <a href="http://127.0.0.1:5173/multiplayer.html" style="color:#175f51">打开本地运行页面 ↗</a>
   <details><summary>启动方式</summary><p>在项目目录运行 <code>npm run dev -- --host 127.0.0.1 --port 5173 --strictPort</code>；联机时另开终端运行 <code>npm run server</code>。如果服务已启动，请使用终端显示的地址。服务正常但页面仍未启动时，请刷新页面并检查浏览器控制台。</p></details>
 </aside>
-<main class="multiplayer-shell">
+<main class="multiplayer-shell" aria-label="联机大厅与对局">
   <aside class="multiplayer-aside">
     <div><h1>本地多人客户端</h1><p>连接多人房间；每位玩家只能查看自己视野内的地图和单位。</p></div>
     <section class="status-card"><h2>连接</h2><p id="connection-status" role="status">未连接</p><p id="hud">—</p><div class="multiplayer-actions"><button id="refresh" type="button">刷新</button><button id="fit-map" type="button">地图居中</button></div></section>
@@ -19,7 +19,7 @@
     <section><h2>回合</h2><div class="multiplayer-actions"><button id="end-turn" type="button" class="primary">结束回合</button></div><details class="multiplayer-developer"><summary>开发命令控制台</summary><div class="multiplayer-grid"><label>命令<select id="action-type"></select></label><label>地图对象<select id="target-list"></select></label></div><label style="margin-top:8px">命令 JSON<textarea id="action-json" spellcheck="false"></textarea></label><div class="multiplayer-actions" style="margin-top:8px"><button id="send-action" type="button">提交</button><button id="move-mode" type="button">移动模式</button></div></details></section>
     <p id="network-notice" role="status">创建房间后复制邀请链接；令牌只保存在本页链接。</p>
   </aside>
-  <section class="multiplayer-main"><h2>战争迷雾地图</h2><canvas id="map" aria-label="多人模式六边格地图"></canvas><p id="map-notice">未连接。</p><p id="selection-info"></p><ul id="faction-legend"></ul>
+  <section class="multiplayer-main"><h2>战争迷雾地图</h2><canvas id="map" aria-label="多人模式六边格地图"></canvas><p id="map-notice" role="status">未连接。</p><p id="selection-info"></p><ul id="faction-legend"></ul>
     <section id="era-panel" class="subpanel" aria-label="世代与领袖战术"></section><div class="multiplayer-panels"><section id="unit-panel" aria-label="单位行动"></section><section id="economy" aria-label="城市与经济"></section><section id="research-panel" class="subpanel" aria-label="文明研究"></section><section id="diplomacy" class="subpanel" aria-label="外交关系"></section><section id="expansion-panel" aria-label="扩展系统"></section></div></section>
 </main>
 <dialog id="war-confirm"><h2>确认宣战</h2><p>将对 <strong id="war-target"></strong> 宣战。战争允许攻击其单位与城市。</p><div class="dialog-actions"><button id="cancel-war">取消</button><button id="confirm-war" class="danger">确认宣战</button></div></dialog>

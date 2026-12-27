@@ -1,19 +1,18 @@
 /*
- * ui-painted (docs/design/ui-painted.md §3): the 绘卷 theme's HUD — walnut-and-brass explorer's kit around the painted map.
+ * ui-painted (docs/design/ui-painted.md §3): the 绘卷 theme’s lacquer and brass controls.
  * Original motifs only: a double brass rule, small "capture-ball" corner roundels (a brass ring, an enamel upper half, a cream lower
  * half and a centre boss), round enamel medallions for resources and launchers, serif headings (the `--font-display` role:
- * Noto Serif CJK / Source Han Serif / Songti from the system; nothing is bundled). Everything is scoped under html.theme-painted and
- * changes colours, frames, shadows and type only — no panel moves, so the action bar, notification rail, objective card and
- * combat card keep their places. No `filter`, no animated shadows.
+ * Noto Serif CJK / Source Han Serif / Songti from the system; nothing is bundled). Painted overrides are scoped under html.theme-painted.
+ * Field positioning and drawer breakpoints live in field.css.
  */
 html.theme-painted {
-  --app-bg: #1B130D;
-  --surface: #2A1E15;
-  --surface-raised: #36271B;
-  --surface-muted: #3B2C1F;
-  --ink: #F4E8CC;
-  --ink-secondary: #D2C09A;
-  --ink-muted: #A8946F;
+  --app-bg: #101e1b;
+  --surface: #192b27;
+  --surface-raised: #23352e;
+  --surface-muted: #21352f;
+  --ink: #fff1ce;
+  --ink-secondary: #e0d5b7;
+  --ink-muted: #c8bc9e;
   --border: #6B4E28;
   --border-strong: #9A7438;
   --accent: #3FA796;
@@ -24,13 +23,13 @@ html.theme-painted {
   --gold-soft: #4A3719;
   --focus: #F6D676;
   --fog-unexplored: #241A13;
-  --disabled-bg: #2E241B;
-  --disabled-ink: #8F7F64;
+  --disabled-bg: #23352e;
+  --disabled-ink: #c0b598;
   --brass: #D7AE58;
   --brass-hi: #F6DE98;
   --brass-lo: #7A5626;
-  --walnut-top: #33251A;
-  --walnut-bottom: #231910;
+  --walnut-top: #2b4037;
+  --walnut-bottom: #142822;
   --leather: #3E2B1C;
   /* Both UI and display roles → rounded system stack (SF Pro Rounded + Yuanti SC on macOS; base.css --font-rounded, nothing bundled). */
   --font-ui: var(--font-rounded);
@@ -38,11 +37,14 @@ html.theme-painted {
   /* Corner roundel (original): brass ring, teal enamel top, cream bottom, dark band and boss. */
   --roundel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.2' fill='%237A5626'/%3E%3Ccircle cx='8' cy='8' r='6.2' fill='%23E2BE6E'/%3E%3Cpath d='M3 8a5 5 0 0 1 10 0Z' fill='%233FA796'/%3E%3Cpath d='M3 8a5 5 0 0 0 10 0Z' fill='%23F4E8CC'/%3E%3Crect x='2.6' y='7.3' width='10.8' height='1.4' fill='%232A1B0E'/%3E%3Ccircle cx='8' cy='8' r='1.9' fill='%232A1B0E'/%3E%3Ccircle cx='8' cy='8' r='1.1' fill='%23F6DE98'/%3E%3C/svg%3E");
   --frame: 0 0 0 1px var(--brass-lo), 0 0 0 2px #120C07, inset 0 0 0 1px rgb(246 222 152 / 26%), inset 0 0 0 3px rgb(18 12 7 / 55%), inset 0 0 0 4px rgb(215 174 88 / 18%);
+  --lacquer: linear-gradient(155deg, #2b4037, #192b27 65%, #122620);
+  --gilt: linear-gradient(#ffe4a3, #d4a055);
+  --bezel: inset 0 0 0 2px #15221d, inset 0 0 0 3px #b58b4c, 0 0 0 1px #372412, 0 4px 10px #24180e55;
   --drop: 0 10px 26px rgb(0 0 0 / 46%);
   color: var(--ink);
   background: var(--app-bg);
 }
-html.theme-painted body { background: radial-gradient(ellipse at 50% 0%, #2E2117, #160F0A 70%); }
+html.theme-painted body { background: radial-gradient(ellipse at 50% 0%, #213b32, #101e1b 70%); }
 
 /* ---------- Map surround ---------- */
 html.theme-painted .map-frame, html.theme-painted #map { background: #231912; }
@@ -98,10 +100,10 @@ html.theme-painted .opening-goals { border-left: 3px solid var(--brass); }
 html.theme-painted .stage .map-toolbar strong { font-family: var(--font-display); font-weight: 700; color: var(--brass-hi); letter-spacing: .05em; }
 html.theme-painted .stage .map-toolbar strong::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; background: var(--roundel) center / contain no-repeat; }
 
-/* Title rows: dark leather with a double brass rule; headings in rounded display font. */
+/* Title rows share the lacquer and double brass rule. */
 html.theme-painted :is(.subpanel-head, .economy-head, .screen-head) {
   border-bottom: 1px solid #120C07;
-  background: linear-gradient(180deg, #4A3420, #33241A);
+  background: var(--lacquer);
   box-shadow: inset 0 1px 0 rgb(246 222 152 / 22%), inset 0 -2px 0 var(--brass-lo), inset 0 -3px 0 rgb(246 222 152 / 30%);
 }
 html.theme-painted :is(.subpanel-head > strong, .economy-title, .screen-head h2, .unit-head strong, .tech-column-head, .research-current strong) { font-family: var(--font-display); letter-spacing: .03em; }
@@ -208,6 +210,8 @@ html.theme-painted :is(.screen, dialog) {
   background: linear-gradient(180deg, #2E2117, #20160F 240px);
   box-shadow: var(--frame), 0 26px 60px rgb(0 0 0 / 55%);
 }
+/* The field book is non-modal. Controls outside it remain readable and interactive. */
+html.theme-painted #launcher::backdrop { background: transparent; }
 html.theme-painted .screen-host .screen-backdrop { background: rgb(12 8 5 / 62%); }
 html.theme-painted .screen-close { border-radius: 50%; }
 
@@ -274,4 +278,120 @@ html.theme-painted .outcome-chronicle { border-top-color: var(--brass-lo); }
 }
 @media (prefers-contrast: more) {
   html.theme-painted { --ink-secondary: #F0E2C0; --ink-muted: #D2C09A; }
+}
+
+html.theme-painted body :is(.play-shell,.multiplayer-shell) { --leather: var(--lacquer); --rim: var(--bezel); }
+html.theme-painted body :is(.multiplayer-aside,.multiplayer-main,.screen,.screen-header,.subpanel,.context-drawer,
+  .opening-goals,.hud-stats,.toast-card,.unit-action-bar,.combat-card,.map-legend,.lens-picker,.multiplayer-developer,
+  .unit-head,.economy-head,.status-card,.battle-viewer,.trainer-card,.unit-action-menu,dialog,#selection,#action-notice,#rail-log) {
+  color: var(--ink); background: var(--lacquer); border-color: #e5bd75; box-shadow: var(--bezel);
+}
+/* Flush panel text starts at the content edge. Keep both brass rules outside its glyphs. */
+html.theme-painted body .screen-body > :is(#research-panel,#policy-panel,#legend-panel) {
+  box-shadow: 0 0 0 1px #b58b4c, 0 0 0 3px #15221d, 0 0 0 4px #b58b4c, 0 4px 10px #24180e55;
+}
+html.theme-painted #legend-panel .legend-screen { padding: 6px; }
+html.theme-painted body :is(.screen-body,.city-content,#unit-panel,#economy,.tech-detail,.unit-body,.multiplayer-shell) {
+  color: var(--ink); background: var(--surface);
+}
+html.theme-painted :is(#economy #purify-city, #expansion-panel button, #expansion-panel summary,
+  #peace-reparations-dialog .dialog-actions button, .faith-tenet-card),
+html.theme-painted body :is(button:not(.toast-icon),select,summary) { min-width: 44px; min-height: 44px; }
+html.theme-painted body :is(button:not(.toast-icon),select,input:not([type=checkbox],[type=radio]),textarea) {
+  color: var(--ink); background: linear-gradient(#2b4037,#192b27); border-color: #a98953;
+}
+html.theme-painted body :is(button,select):focus-visible { outline: 3px solid #ffe3a1; outline-offset: 2px; }
+html.theme-painted body :is(button.primary,#end-turn,.multiplayer-actions .primary) {
+  color: #fff8e6; background: linear-gradient(#21725e,#154e40); border-color: #f1d085;
+}
+html.theme-painted body button:is([aria-pressed=true],.selected,[aria-selected=true]):enabled {
+  color: #2d1d0a; background: var(--gilt); border-color: #ffe4a3;
+}
+html.theme-painted body button:is([aria-pressed=true],.selected,[aria-selected=true]):enabled :is(span,small,b) { color: inherit; }
+html.theme-painted body :is(button,select,input):disabled {
+  opacity: 1 !important; color: var(--disabled-ink) !important; background: var(--disabled-bg) !important;
+  border-color: #687264; filter: none;
+}
+html.theme-painted body button:disabled :is(span,small,b,strong) { color: var(--disabled-ink); }
+html.theme-painted :is(.building-art,.production-icon.is-building) { image-rendering: auto; aspect-ratio: 1; height: auto; }
+html.theme-painted .multiplayer-shell :is(#end-turn,input,textarea) { min-height: 44px; }
+html.theme-painted .multiplayer-aside > section { padding: 12px; background: #142822; border: 1px solid #846b44; border-radius: 10px; }
+html.theme-painted .multiplayer-shell :is(h1,h2,legend) { color: #ffdf9e; }
+html.theme-painted .multiplayer-shell :is(p,label,summary) { color: #e0d5b7; }
+html.theme-painted .multiplayer-shell input::placeholder { color: #c8bc9e; }
+html.theme-painted body :is(.production-option-cost,.queue-heading span:last-child,.project-cost) { color: #f2ae63; }
+html.theme-painted .yield-item.production img, html.theme-painted .production-option-cost img { filter: brightness(1.4); }
+html.theme-painted .play-shell .stage .toast-host { gap: 6px; }
+html.theme-painted .toast-host .toast { width: 44px; height: 44px; padding: 2px; }
+html.theme-painted .toast-host .toast .toast-icon { min-width: 40px; min-height: 40px; width: 40px; height: 40px; }
+html.theme-painted .toast-icon::before { content: ''; position: absolute; inset: -4px; }
+html.theme-painted .rail-more { pointer-events: auto; border-radius: 20px; padding: 3px; }
+html.theme-painted #rail-log { width: min(388px,94vw); max-height: 62dvh; overflow: auto; padding: 12px; border-radius: 16px; pointer-events: auto; }
+html.theme-painted #rail-log .toast { display: flex; height: auto; width: 100%; align-items: center; }
+html.theme-painted #rail-log .toast-card { display: grid; position: static; width: auto; flex: 1; transform: none; }
+html.theme-painted .toast-card .toast-close { color: #fff1ce; }
+html.theme-painted body .stage .toast-host > .toast:first-child .toast-card { top: 0; transform: none; }
+html.theme-painted .play-shell .stage #end-turn[data-state]:enabled,
+html.theme-painted .play-shell .stage #end-turn[data-state]:enabled:hover {
+  color: #fff8e6; background: linear-gradient(#21725e,#154e40);
+}
+html.theme-painted body :is(.charter-card.locked,.government-card.locked,.tech-node.locked strong,.tech-node.locked .node-meta) { opacity: 1; }
+html.theme-painted body .tech-tree-v22 button.tech-node.selected .node-main strong { color: #2d1d0a; }
+html.theme-painted body .line-chip { color: var(--ink); background: #13241e; border-left: 4px solid var(--line); }
+html.theme-painted body .legend-dex { color: #e0d5b7; background: #192b27; }
+html.theme-painted .hud-balls.is-empty .icon-stat b { color: #ffa394; }
+html.theme-painted body :is(#choose-leader,.screen a[href],.client-page-back) {
+  display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; color: #ffe1a0;
+}
+html.theme-painted .screen details > summary { line-height: 44px; }
+html.theme-painted:not(.layout-phone) .play-shell .expedition button { height: 48px; padding: 2px 6px; }
+html.theme-painted:not(.layout-phone) .play-shell .expedition svg { height: 25px; }
+
+html.theme-painted .screen :is(.screen-header,header,.screen-head) { background: var(--lacquer); }
+html.theme-painted .screen label:has(> input:is([type=checkbox],[type=radio])):not(.leader-choice) {
+  display: inline-flex; align-items: center; min-width: 44px; min-height: 44px;
+}
+html.theme-painted body #city-art button[aria-pressed=true] { color: #2d1d0a; background: var(--gilt); }
+/* Strategic announcements retain the larger ring and stay above routine notices. */
+html.theme-painted:not(.layout-phone) .toast-host > .toast.is-strategic,
+html.theme-painted:not(.layout-phone) .toast-host > .toast.is-strategic .toast-icon {
+  width: 48px; height: 48px; padding: 0;
+}
+html.theme-painted .toast-host > .toast.is-strategic + .toast:not(.is-strategic) { margin-top: 0; }
+
+/* Keep small text on an opaque backing. Preserve the faith colour as the outline. */
+html.theme-painted body :is(.faith-pressure-label,.faith-list,.faith-own) b {
+  background: #192b27; color: #fff8e6; box-shadow: 0 0 0 2px var(--legend);
+}
+html.theme-painted .play-shell .unit-action .unit-action-count {
+  background: #192b27; color: #fff8e6; border: 1px solid #efc278;
+}
+html.theme-painted .play-shell .unit-action .unit-action-count.empty { background: #632b26; color: #fff8e6; }
+html.theme-painted .play-shell .unit-action:disabled .unit-action-icon { opacity: 1; }
+html.theme-painted.layout-phone .play-shell .stage .map-corner .lens-picker button { min-width: 44px; min-height: 44px; }
+html.theme-painted .screen .policy-card input:disabled + span,
+html.theme-painted .screen .faith-target-row.is-disabled { opacity: 1; }
+
+/* Keep the colour coding around the numeral, even on dotted and hatched swatches. */
+html.theme-painted .faction-swatch { position: relative; isolation: isolate; }
+html.theme-painted .faction-swatch::before {
+  content: ""; position: absolute; inset: 0 calc(50% - 6px); z-index: -1; background: #142822; border-radius: 2px;
+}
+html.theme-painted :is(.policy-card.locked,.legend-card.theirs,.project-card.blocked,.tech-card.locked) {
+  opacity: 1; border-style: dashed;
+}
+html.theme-painted .dedication-line.inactive,
+html.theme-painted #controls .leader-choice:has(input:disabled) { opacity: 1; color: var(--ink-muted); }
+html.theme-painted .screen .policy-card.locked small { color: var(--ink-muted); }
+html.theme-painted .screen .era-summary dt { color: var(--ink-secondary); }
+html.theme-painted.layout-phone #client-version { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+@media (max-width: 600px) {
+  html.theme-painted .diplomacy-list > li { display: grid; grid-template-columns: minmax(0, 1fr); }
+  html.theme-painted .diplomacy-actions { flex-wrap: wrap; margin-left: 0; justify-content: flex-end; }
+}
+
+/* A scale-in would shrink 44px controls while the screen opens. */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-painted .play-shell .screen:not([hidden]) { animation-name: painted-page-in; }
+  @keyframes painted-page-in { from { translate: 0 4px; } }
 }

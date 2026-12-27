@@ -95,3 +95,50 @@ test('v22: with every building still locked, the city opens on a production tab 
   await page.locator('[data-production-kind="building"]').click();
   await expect(page.locator('#economy')).toContainText('研究新科技可解锁更多建筑');
 });
+
+test('painted desktop: all six production categories retain their own visible list under simultaneous city notices', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?theme=painted&seed=12345', { waitUntil: 'networkidle' });
+  await page.evaluate(async () => {
+    const { renderEconomyPanel } = await import('/src/browser/economy-panel.ts' as string);
+    const { session } = await import('/src/browser/main.ts' as string);
+    const { contentForView } = await import('/src/content/units.ts' as string);
+    const { LEGENDS } = await import('/src/content/faith-legends.ts' as string);
+    const { LEGEND_WONDER_IDS } = await import('/src/content/legend-wonders.ts' as string);
+    const view = structuredClone(session.getView()), city = view.economy.cities[0], player = view.economy.player;
+    const content = contentForView(view);
+    city.population = 5; city.queue = [];
+    player.registeredSpeciesIds = Object.keys(content.species).slice(0, 17);
+    player.research.unlockedIds.push(...Object.values<{ requiredTech?: string }>(content.buildings).map(b => b.requiredTech).filter(Boolean));
+    view.recoveringUnits.push({ cityId: city.id, kind: 'pokemon', speciesId: 'bulbasaur', roundsLeft: 2, hp: 20 });
+    view.expansion.faith.ownCityForeignPressure = { [city.id]: [{ pressure: 100, founderId: 1, legend: Object.keys(LEGENDS)[0] }] };
+    view.expansion.legends.clues = LEGEND_WONDER_IDS.slice(0, 6);
+    renderEconomyPanel(view, city.id, () => {});
+  });
+  await expect(page.locator('.city-alerts')).toContainText('休养');
+  await expect(page.locator('#city-faith')).toContainText('100');
+  await expect(page.locator('.quick-fill')).toBeVisible();
+  for (const kind of ['building', 'pokemon', 'logistics', 'district', 'project', 'legend']) {
+    await page.locator('[data-production-kind=' + kind + ']').click();
+    const result = await page.locator('.production-viewport').evaluate(host => {
+      function visible(el: Element) {
+        const rect = el.getBoundingClientRect();
+        let top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          if (getComputedStyle(p).overflowY === 'visible') continue;
+          const b = p.getBoundingClientRect();
+          top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom);
+        }
+        return Math.max(0, bottom - top);
+      }
+      const rows = [...host.querySelectorAll('[data-production-option], .district-type-card, .legend-production li')];
+      return { height: visible(host), rows: rows.length, full: rows.filter(el => visible(el) >= el.getBoundingClientRect().height - .5).length,
+        overflow: host.scrollWidth - host.clientWidth, bottom: document.querySelector('#context-drawer')!.getBoundingClientRect().bottom };
+    });
+    expect(result.rows, kind).toBeGreaterThan(0);
+    expect(result.height, kind).toBeGreaterThanOrEqual(240);
+    expect(result.full, kind).toBeGreaterThanOrEqual(Math.min(4, result.rows));
+    expect(result.overflow, kind).toBe(0);
+    expect(result.bottom).toBeLessThanOrEqual(752);
+  }
+});

@@ -8,7 +8,7 @@ import { TYPE_COLORS } from '../../../content/type-colors.ts';
 import type { Point } from '../../camera.ts';
 import { TYPE_SYMBOLS } from '../../ui-icons.ts';
 import { SERIF, alpha, bucket, dab, darken, lighten, makeCanvas, mix, spriteCache } from './kit.ts';
-import { usesAtlas, mapArt, mapArtKey } from './map-art.ts';
+import { mapArt, mapArtKey } from './map-art.ts';
 import type { TownEra } from './map-art.ts';
 import { inkWashCanvas } from './works.ts';
 
@@ -30,55 +30,58 @@ function pattern(g: CanvasRenderingContext2D, ownerId: number | null, x: number,
   }
 }
 
-export type MedallionLook = { ownerId: number | null; color: string; hostile: boolean; spent: boolean };
-/** Medallion geometry in units of its radius m: centre (1.5m, 1.3m) of a 3m × 3.1m canvas, ground (pole foot) 1.55m below the centre. */
-export const MEDALLION = { width: 3, height: 3.1, cx: 1.5, cy: 1.3, ground: 1.55 };
+export type Relation = 'self' | 'hostile' | 'peace' | 'wild';
+export type MedallionLook = { ownerId: number | null; relation: Relation; spent: boolean };
+export const MEDALLION = { width: 3.2, height: 3.2, cx: 1.6, cy: 1.55, ground: 1.55 };
 const frames = spriteCache<HTMLCanvasElement>(96);
-/** The baked frame (shadow, pole, pennant tails, ring, inner disc, civ number) for a radius of `m` device px. */
+const enamel = { self: '#13866E', hostile: '#D83230', peace: '#775395', wild: '#87522D' };
+
+/** Geometry is in units of the same nominal portrait radius, including the opposing swallowtails. */
 export function medallionFrame(look: MedallionLook, m: number): HTMLCanvasElement {
-  return frames.get(`${mapArtKey()}|${look.ownerId}|${look.color}|${look.hostile ? 1 : 0}${look.spent ? 1 : 0}|${m}`, () => {
-    const { canvas, context: g } = makeCanvas(m * MEDALLION.width, m * MEDALLION.height), cx = m * MEDALLION.cx, cy = m * MEDALLION.cy, gy = cy + m * MEDALLION.ground;
-    const base = look.spent ? mix(look.color, '#9A958A', .55) : look.color, line = Math.max(1, m * .07);
-    dab(g, cx + m * .15, gy, m * .75, m * .26, '#140E08', .55);
-    g.fillStyle = '#3A2A18'; g.fillRect(cx - m * .05, cy + m * .6, m * .1, gy - cy - m * .6);
-    // Pennant tails behind the medallion.
-    for (const side of [-1, 1]) {
+  const { relation, ownerId, spent } = look;
+  return frames.get(`${mapArtKey()}|${relation}|${ownerId}|${+spent}|${m}`, () => {
+    const { canvas, context: g } = makeCanvas(m * MEDALLION.width, m * MEDALLION.height);
+    const base = spent ? mix(enamel[relation], '#807769', .35) : enamel[relation];
+    const hostile = relation === 'hostile';
+    const rim = hostile ? '#FF5449' : BRASS;
+    g.translate(m * MEDALLION.cx, m * MEDALLION.cy); g.scale(m, m);
+    function facet(points: number[][], fill: string, edge: string, line: number) {
       g.beginPath();
-      g.moveTo(cx + side * m * .62, cy + m * .45); g.lineTo(cx + side * m * .2, cy + m * .72); g.lineTo(cx + side * m * .26, cy + m * 1.42);
-      g.lineTo(cx + side * m * .42, cy + m * 1.22); g.lineTo(cx + side * m * .62, cy + m * 1.36); g.closePath();
-      const fill = g.createLinearGradient(cx, cy + m * .5, cx, cy + m * 1.4);
-      fill.addColorStop(0, darken(base, .1)); fill.addColorStop(1, darken(base, .45));
-      g.fillStyle = fill; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = line * .8; g.stroke();
+      for (const [x, y] of points) g.lineTo(x, y);
+      g.closePath(); g.lineJoin = 'round'; g.fillStyle = fill; g.fill(); g.strokeStyle = edge; g.lineWidth = line; g.stroke();
     }
-    if (look.hostile) {
-      g.beginPath();
-      if (usesAtlas()) {
-        for (const [x,y] of [[0,-1.14],[1.12,-.68],[1.12,.66],[0,1.42],[-1.12,.66],[-1.12,-.68]]) g.lineTo(cx+x*m, cy+y*m);
-        g.closePath(); g.fillStyle = '#491c1b'; g.fill();
-      } else g.arc(cx, cy, m * 1.13, 0, Math.PI * 2);
-      g.strokeStyle = OUTLINE; g.lineWidth = m * .2; g.stroke();
-      g.strokeStyle = '#E5554A'; g.lineWidth = m * .11; g.stroke();
+    if (hostile) {
+      const shield = [[0,-1.44],[1.26,-1.13],[1.21,.57],[0,1.49],[-1.21,.57],[-1.26,-1.13]];
+      facet(shield, '#28191B', OUTLINE, .13);
+      facet(shield, '#28191B', rim, .075);
+      facet(shield.map(([x,y]) => [x*.83,y*.83]), '#631D20', base, .09);
+      for (const d of [-1,1]) facet([[d*.76,-.17],[d*1.26,-1.13],[d*1.53,-.16],[d*1.25,.83]], base, '#301416', .065);
+    } else if (relation === 'self') {
+      for (const d of [-1,1]) facet([[d*.19,.6],[d*.66,.48],[d*.53,1.23],[d*.37,1.03],[d*.21,1.19]], base, BRASS, .044);
+    } else if (relation === 'peace') {
+      facet(Array.from({ length: 8 }, (_, i) => {
+        const angle = (i + .5) * Math.PI / 4;
+        return [Math.cos(angle)*1.17,Math.sin(angle)*1.17];
+      }), '#543557', '#E5AE58', .08);
+      g.save(); g.scale(1/m,1/m); g.clip(); pattern(g, ownerId || 1, 0, 0, m*1.15); g.restore();
+    } else {
+      for (const x of [-.84,-.31,.31,.84]) {
+        g.beginPath(); g.ellipse(x, Math.abs(x)*.54-1.24, .205, .29, x*.43, 0, Math.PI*2);
+        g.fillStyle = base; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = .065; g.stroke();
+      }
     }
-    // The metal ring in the civ colour, lit from the upper left, with the colour-blind pattern.
-    g.beginPath(); g.arc(cx, cy, m, 0, Math.PI * 2);
-    const ring = g.createLinearGradient(cx - m, cy - m, cx + m, cy + m);
-    ring.addColorStop(0, lighten(base, .5)); ring.addColorStop(.45, base); ring.addColorStop(1, darken(base, .45));
-    g.fillStyle = ring; g.fill();
-    g.save(); g.beginPath(); g.arc(cx, cy, m, 0, Math.PI * 2); g.arc(cx, cy, m * .78, 0, Math.PI * 2, true); g.clip(); pattern(g, look.ownerId, cx, cy, m); g.restore();
-    g.beginPath(); g.arc(cx, cy, m * .93, Math.PI * 1.05, Math.PI * 1.7); g.strokeStyle = 'rgba(255,252,240,.6)'; g.lineWidth = m * .06; g.lineCap = 'round'; g.stroke();
-    g.beginPath(); g.arc(cx, cy, m, 0, Math.PI * 2); g.strokeStyle = OUTLINE; g.lineWidth = line; g.stroke();
-    // Inner disc: warm cream, a brass bevel line.
-    g.beginPath(); g.arc(cx, cy, m * .78, 0, Math.PI * 2);
-    const disc = g.createRadialGradient(cx - m * .2, cy - m * .25, m * .1, cx, cy, m * .8);
-    disc.addColorStop(0, look.spent ? '#E9E4D8' : CREAM); disc.addColorStop(1, look.spent ? '#BDB6A6' : mix('#E2CFA2', base, .18));
-    g.fillStyle = disc; g.fill();
-    g.strokeStyle = look.spent ? '#8C8576' : BRASS_DARK; g.lineWidth = line * .9; g.stroke();
-    g.beginPath(); g.arc(cx, cy, m * .78 + line, Math.PI * .1, Math.PI * .9); g.strokeStyle = alpha(BRASS, .7); g.lineWidth = line * .6; g.stroke();
-    // Civ number (or 爪 for wild Pokémon) on a small boss at the upper right.
-    const bx = cx + m * .74, by = cy - m * .74, br = m * .32;
-    g.beginPath(); g.arc(bx, by, br, 0, Math.PI * 2); g.fillStyle = darken(base, .3); g.fill(); g.strokeStyle = BRASS; g.lineWidth = line * .8; g.stroke();
-    g.fillStyle = '#FFF8E6'; g.font = `800 ${Math.round(br * 1.25)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(look.ownerId === null ? '爪' : String(look.ownerId + 1), bx, by + br * .08);
+    const ring = g.createLinearGradient(-.6,-.8,.65,.84);
+    ring.addColorStop(0, lighten(base,.38)); ring.addColorStop(.5,base); ring.addColorStop(1,darken(base,.44));
+    g.beginPath(); g.arc(0,0,.92,0,Math.PI*2); g.fillStyle = ring; g.fill();
+    g.strokeStyle = OUTLINE; g.lineWidth = .115; g.stroke();
+    g.strokeStyle = rim; g.lineWidth = .055; g.stroke();
+    g.beginPath(); g.arc(0,0,.745,0,Math.PI*2); g.fillStyle = spent ? '#D6CEBA' : CREAM; g.fill();
+    g.strokeStyle = hostile ? '#371D1E' : BRASS_DARK; g.lineWidth = .055; g.stroke();
+    g.beginPath(); g.arc(.695,-.69,.29,0,Math.PI*2);
+    g.fillStyle = darken(base,.47); g.fill(); g.strokeStyle = rim; g.lineWidth = .056; g.stroke();
+    g.scale(1/m,1/m);
+    g.fillStyle = '#FFF8E6'; g.font = `800 ${Math.round(m*.39)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(ownerId === null ? '爪' : String(ownerId + 1), .695*m, -.666*m);
     return canvas;
   });
 }
@@ -90,7 +93,7 @@ export function typeBadge(type: TypeId, r: number): HTMLCanvasElement {
     const size = Math.ceil(r * 2 + 4), { canvas, context: g } = makeCanvas(size, size), c = size / 2, color = TYPE_COLORS[type];
     g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2);
     const fill = g.createRadialGradient(c - r * .3, c - r * .35, r * .1, c, c, r);
-    fill.addColorStop(0, lighten(color, .35)); fill.addColorStop(1, darken(color, .35));
+    fill.addColorStop(0, darken(color, .6)); fill.addColorStop(1, darken(color, .67));
     g.fillStyle = fill; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = Math.max(1, r * .2); g.stroke();
     g.beginPath(); g.arc(c, c, r * .86, 0, Math.PI * 2); g.strokeStyle = alpha(BRASS, .9); g.lineWidth = Math.max(.6, r * .08); g.stroke();
     const rows = TYPE_SYMBOLS[type], cell = r * 1.1 / rows.length, left = c - cell * rows.length / 2;
@@ -228,16 +231,18 @@ const YIELD_LOOK = {
 type YieldKey = keyof typeof YIELD_LOOK;
 const YIELD_ORDER: readonly YieldKey[] = ['food', 'production', 'gold', 'research'];
 const yieldRows = spriteCache<HTMLCanvasElement | null>(240);
-function coin(g: CanvasRenderingContext2D, x: number, y: number, r: number, key: YieldKey) {
-  const { color, glyph } = YIELD_LOOK[key];
+function coin(g: CanvasRenderingContext2D, x: number, y: number, r: number, key: YieldKey, workable: boolean) {
+  const { color: enamel, glyph } = YIELD_LOOK[key];
+  const color = workable ? enamel : '#958772';
   g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
   const fill = g.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r);
-  fill.addColorStop(0, lighten(color, .45)); fill.addColorStop(1, darken(color, .3));
+  // A light, coloured enamel face and dark glyph retain contrast through the night wash.
+  fill.addColorStop(0, lighten(color, .74)); fill.addColorStop(1, lighten(color, .46));
   g.fillStyle = fill; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = Math.max(1, r * .16); g.stroke();
-  g.fillStyle = '#FFF8E6'; g.strokeStyle = '#FFF8E6'; g.lineWidth = Math.max(1, r * .16); g.lineCap = 'round';
+  g.fillStyle = '#1E1912'; g.strokeStyle = '#1E1912'; g.lineWidth = Math.max(1, r * .16); g.lineCap = 'round';
   if (glyph === 'leaf') {
     g.beginPath(); g.moveTo(x - r * .45, y + r * .4); g.quadraticCurveTo(x - r * .5, y - r * .45, x + r * .45, y - r * .45); g.quadraticCurveTo(x + r * .4, y + r * .4, x - r * .45, y + r * .4); g.fill();
-    g.beginPath(); g.moveTo(x - r * .45, y + r * .4); g.lineTo(x + r * .1, y - r * .1); g.strokeStyle = darken(color, .2); g.lineWidth = Math.max(.7, r * .1); g.stroke();
+    g.beginPath(); g.moveTo(x - r * .45, y + r * .4); g.lineTo(x + r * .1, y - r * .1); g.strokeStyle = '#FFF8E6'; g.lineWidth = Math.max(.7, r * .1); g.stroke();
   } else if (glyph === 'hammer') {
     g.save(); g.translate(x, y); g.rotate(-.7);
     g.fillRect(-r * .1, -r * .2, r * .2, r * .78); g.fillRect(-r * .45, -r * .5, r * .9, r * .32); g.restore();
@@ -250,20 +255,20 @@ function coin(g: CanvasRenderingContext2D, x: number, y: number, r: number, key:
   }
 }
 /** Baked yield row (round coins, a number beside a coin worth more than 1) for coin radius `r` device px; centre = canvas centre. */
-export function yieldRow(yields: Yield, r: number): HTMLCanvasElement | null {
+export function yieldRow(yields: Yield, r: number, workable = true): HTMLCanvasElement | null {
   const values = YIELD_ORDER.map(key => Math.max(0, Math.round((yields as Record<string, number>)[key] ?? 0)));
-  return yieldRows.get(`${values.join(',')}|${r}`, () => {
+  return yieldRows.get(`${values.join(',')}|${r}|${+workable}`, () => {
     const shown = YIELD_ORDER.map((key, k) => ({ key, value: values[k] })).filter(item => item.value > 0);
     if (!shown.length) return null;
     const digit = r * .95, gap = r * .25, widths = shown.map(item => r * 2 + (item.value > 1 ? digit * String(item.value).length * .62 + r * .1 : 0));
     const total = widths.reduce((a, b) => a + b, 0) + gap * (shown.length - 1);
     const { canvas, context: g } = makeCanvas(total + 4, r * 2 + 4), cy = canvas.height / 2;
     // A soft dark backing so the coins read on bright snow and sand.
-    g.beginPath(); g.roundRect(1, cy - r - 1, total + 2, r * 2 + 2, r + 1); g.fillStyle = 'rgba(28,20,10,.42)'; g.fill();
+    g.beginPath(); g.roundRect(1, cy - r - 1, total + 2, r * 2 + 2, r + 1); g.fillStyle = '#1E1912'; g.fill();
     let x = 2;
     g.font = `800 ${Math.round(digit * 1.15)}px ${SERIF}`; g.textBaseline = 'middle'; g.textAlign = 'left';
     for (const [k, item] of shown.entries()) {
-      coin(g, x + r, cy, r, item.key);
+      coin(g, x + r, cy, r, item.key, workable);
       if (item.value > 1) {
         const tx = x + r * 2 + r * .05;
         g.lineWidth = Math.max(2, r * .35); g.strokeStyle = OUTLINE; g.lineJoin = 'round'; g.strokeText(String(item.value), tx, cy + r * .08);

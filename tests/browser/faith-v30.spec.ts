@@ -208,7 +208,8 @@ async function checkLayout(page: Page, selector: string, label: string) {
   console.log(label, measurements);
   expect(measurements.clipped).toEqual([]);
   expect(measurements.minFont).toBeGreaterThanOrEqual(12);
-  expect(measurements.minButton).toBeGreaterThanOrEqual(40);
+  const painted = await page.locator('html').evaluate(el => el.classList.contains('theme-painted'));
+  expect(measurements.minButton).toBeGreaterThanOrEqual(painted ? 44 : 40);
   expect(Number.isFinite(measurements.minButton)).toBe(true);
 }
 

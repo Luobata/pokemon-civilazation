@@ -154,9 +154,9 @@ test('the final painted menu keeps both fallback styles and all 60 terrain model
         }
       }
     } finally { proto.drawImage = original; }
-    const models = cells.filter((cell: { unit: number }) => cell.unit === 8);
+    const models = cells.filter((cell: { w: number }) => cell.w === 340);
     const missing = models.filter((c: Record<string, number | string>) => !slots.has([c.atlas,c.x,c.y,c.w,c.h].join('/')));
     return { name: art.id, cells: new Set(cells.map((c: { id: string }) => c.id)).size, count: slots.size, missing };
   });
-  expect(result).toEqual({ name: 'blender', cells: 77, count: 60, missing: [] });
+  expect(result).toEqual({ name: 'blender', cells: 100, count: 60, missing: [] });
 });

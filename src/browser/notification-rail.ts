@@ -58,7 +58,14 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
   let peekId: number | null = null, peekTimer = 0, fadeTimer = 0, markup = '', lastFocus: RailFocus = { unitId: null, cityId: null }, lastView: PlayerView | null = null;
 
   function render() {
-    const next = railMarkup(entries.map(entry => entry.toast), peekId);
+    const ordered = railOrder(entries.map(entry => entry.toast));
+    const compact = document.documentElement.classList.contains('theme-painted');
+    const limit = compact ? 4 : MAX_ITEMS;
+    const overflow = ordered.slice(limit);
+    const next = railMarkup(ordered.slice(0, limit), peekId) + (overflow.length ?
+      `<button type="button" class="rail-more" popovertarget="rail-log" aria-label="另有 ${overflow.length} 条通知">+${overflow.length}</button>
+       <section popover id="rail-log" aria-label="更多通知"><button type="button" data-ignore-routine>忽略普通消息</button>
+       <button type="button" popovertarget="rail-log" popovertargetaction="hide">关闭</button>${railMarkup(overflow, null)}</section>` : '');
     if (next === markup) return;
     markup = next; host.innerHTML = next;
     host.hidden = entries.length === 0;
@@ -101,7 +108,9 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
   host.addEventListener('click', event => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
     if (!button) return;
-    if (button.dataset.toastClose) dismiss(Number(button.dataset.toastClose));
+    if (button.hasAttribute('data-ignore-routine')) {
+      remove(entry => !entry.toast.strategic && !entry.toast.persistent);
+    } else if (button.dataset.toastClose) dismiss(Number(button.dataset.toastClose));
     else if (button.dataset.toastAction) open(Number(button.dataset.toastAction));
     else if (button.dataset.toastOpen) open(Number(button.dataset.toastOpen));
   });

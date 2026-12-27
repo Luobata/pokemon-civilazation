@@ -6,8 +6,9 @@
 
 - `public/citadels/` 的三阶微缩城邦为项目原创，用 Blender 4.3.2 的 Cycles 渲染，由初叶镇 Demo 生成。
 - `public/map-art/blender/` 为项目原创。36 格植被和 24 格地貌复用该 Demo 的光照、机位和材质，制作脚本见 `tools/painted/model.py`、`finish.py` 和 `register.py`。水彩地表、纸纹、岸缘和城邦裙边采用程序绘制。
+- 两张新增图集含八处自然奇观、十种改良和五种区域。徽章、图集和去外圈灌木的三阶城邦均由项目原创模型在 Blender 4.3.2 中本地渲染，采用 CC0 1.0。
 - `public/map-art/`：绘卷地图素材（树木、地形、海岸、城镇、地标）
-- `public/buildings/`：建筑像素图
+- `public/buildings/`：建筑像素图和六枚绘卷微缩建筑徽章。
 - `public/trainers/`：联盟训练家原创头像
 - 代码中以调色板网格或 SVG 路径形式编写的原创图标与图案：`src/browser/ui-icons.ts`（含绘卷矢量图标）、`src/browser/map-icons.ts` 等的图形数据，以及胜利路线横幅、对战台背景等程序绘制的原创美术
 
@@ -26,5 +27,10 @@
 work=$(mktemp -d)
 blender --background --factory-startup --threads 4 --python-exit-code 1 --python tools/painted/model.py -- "$work"
 python3 tools/painted/finish.py "$work/raw/models.png"
+# source 指向已增强的初叶镇原版 model.py，只读使用。
+for step in pilot rest 1 2 3; do
+  blender -b -t 4 --python-exit-code 1 -P tools/painted/miniatures.py -- "$work" "$source" "$step"
+done
+python3 tools/painted/pack-miniatures.py "$work" all
 python3 tools/painted/register.py
 ```

@@ -61,14 +61,19 @@ export function citadelSprite(scene: MapScene, city: SceneCity, R: number, memor
   if (!image) { requestTier(tier); return; }
   const bridge = !memory && eastBridge(scene, city.index);
   const coast = DIRECTION_ANGLES.reduce((mask, _, d) => scene.tiles[neighbourIndexOf(scene, city.index, d)]?.biome === 'ocean' ? mask | 1 << d : mask, 0);
+  const water = !memory && (scene.terrain?.rivers.find(r => r.index === city.index)?.links[0]
+    ?? DIRECTION_ANGLES.findIndex((_, d) => (coast & 1 << d) !== 0 || scene.terrain?.rivers.some(r => r.index === neighbourIndexOf(scene, city.index, d) && scene.tiles[r.index].visible)));
   const damage = memory ? 0 : (city.damage ?? 0) >= .45 ? 2 : city.damage ? 1 : 0;
-  return sprites.get(`${tier}|${R}|${!!bridge}|${damage}|${tile.biome}|${coast}|${city.ownerId}|${memory}|${mapArtKey()}`, () => {
+  return sprites.get(`${tier}|${R}|${!!bridge}|${damage}|${tile.biome}|${coast}|${water}|${city.ownerId}|${memory}|${mapArtKey()}`, () => {
     const { canvas: town, context: g } = makeCanvas(R * (bridge ? 3.4 : TOWN.width), R * TOWN.height);
     const x = R * TOWN.ox, y = R * TOWN.oy, u = R / HEX;
     g.translate(x, y);
     if (usesAtlas()) {
       g.save(); g.scale(1, .8);
       stamp(g, tile.biome!, 0, 0, 2.14 * R);
+      if (tile.biome === 'forest' || tile.biome === 'grassland') {
+        for (const a of [2.6, 3.4, 4, 5.3, .48, .91]) stamp(g, 'bush', Math.cos(a)*R*.79, Math.sin(a)*R*.79, R*.52);
+      }
       DIRECTION_ANGLES.forEach((angle, d) => {
         if (!(coast & 1 << d)) return;
         g.save(); g.rotate(angle - Math.PI / 2);
@@ -85,6 +90,20 @@ export function citadelSprite(scene: MapScene, city: SceneCity, R: number, memor
     if (damage) dab(g, -.22 * R, -.08 * R, .46 * R, .38 * R, '#261509', damage === 2 ? .65 : .38);
     const { canvas: lights, context: l } = makeCanvas(town.width, town.height);
     if (memory) return { town: inkWashCanvas(town), lights };
+    if (city.ownerId !== null) {
+      const flag = ['#16705b', '#ad342d', '#57438e', '#a36116'][city.ownerId % 4];
+      g.save(); g.translate(-.54*R, -.24*R); g.scale(R, R);
+      g.fillStyle = '#372412'; g.fillRect(-.021, -.58, .042, .66);
+      g.beginPath(); g.moveTo(0, -.58); g.lineTo(.38, -.54); g.lineTo(.29, -.44); g.lineTo(.38, -.32); g.lineTo(0, -.35); g.closePath();
+      g.fillStyle = flag; g.fill(); g.lineWidth = .026; g.strokeStyle = '#ffda83'; g.stroke();
+      g.fillStyle = '#fff3c4';
+      for (let i = 0; i <= city.ownerId % 4; i++) g.fillRect(.045 + i*.055, -.49, .03, .09);
+      g.restore();
+    }
+    if (water !== false && water >= 0) {
+      const a = DIRECTION_ANGLES[water], cx = x + Math.cos(a)*R*.87, cy = y + Math.sin(a)*R*.69;
+      for (let i = 0; i < 4; i++) dab(l, cx + R*.027*(i%2), cy + i*R*.043, R*(.17-.03*i), .025*R, '#FFCF76', .73-.12*i);
+    }
     dab(l, x, y, .82 * R, .55 * R, '#FFA040', .18);
     for (const dx of [-.43, 0, .43]) dab(l, x + R * dx, y + R * (dx ? .2 : .44), R * .13, R * .1, '#FFBD50', .68);
     return { town, lights };

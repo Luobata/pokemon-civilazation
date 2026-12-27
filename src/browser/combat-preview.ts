@@ -129,7 +129,7 @@ function ensureHost(): HTMLElement | null {
 const RESERVED_CORNER = { width: 340, height: 170 };
 function obstacles(frame: DOMRect, area: { width: number; height: number }): Rect[] {
   const rects: Rect[] = area.width >= 720 ? [{ left: area.width - RESERVED_CORNER.width, top: area.height - RESERVED_CORNER.height, ...RESERVED_CORNER }] : [];
-  for (const element of document.querySelectorAll<HTMLElement>('.topbar, .map-toolbar, .hud-notices, .turn-block, #unit-action-bar, #opening-goals, .map-legend, #toast-host')) {
+  for (const element of document.querySelectorAll<HTMLElement>('.topbar, .map-toolbar, .hud-notices, .turn-block, #unit-action-bar, #opening-goals, .map-legend, #toast-host, html.theme-painted #context-drawer')) {
     const box = element.getBoundingClientRect();
     if (box.width && box.height) rects.push({ left: box.left - frame.left, top: box.top - frame.top, width: box.width, height: box.height });
   }

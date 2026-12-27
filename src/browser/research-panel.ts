@@ -19,7 +19,9 @@ export function renderResearchPanel(view: PlayerView, issue: (action: Command['a
   const found = view.expansion?.discoveries;
   const perRound = view.economy.cities.reduce((sum, city) => sum + city.yields.research, 0);
   researchQueue.prune(view);
-  const signature = JSON.stringify([research, disabled, found, perRound, researchQueue.list()]);
+  const { documentElement } = document;
+  const signature = JSON.stringify([research, disabled, found, perRound, researchQueue.list(),
+    documentElement.dataset.theme, documentElement.matches('.theme-painted.layout-phone')]);
   if (signature === rendered) return;
   rendered = signature;
   const root = document.querySelector<HTMLElement>('#research-panel')!;

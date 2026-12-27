@@ -1,5 +1,5 @@
 import { cells } from './registry.ts';
-import { makeCanvas } from './kit.ts';
+import { makeCanvas, spriteCache } from './kit.ts';
 import { inkWashCanvas } from './works.ts';
 import type { ArtProp, ArtTile, MapArt } from './map-art.ts';
 
@@ -22,16 +22,18 @@ export function stamp(g: CanvasRenderingContext2D, id: string, x: number, y: num
 function prop(tile: ArtTile, R: number): ArtProp | undefined {
   const { biome, variant: v, alt, coast } = tile;
   const pick = v + 4 * alt;
-  if (tile.landmark) return undefined;
-  if (biome === 'ocean' && !tile.lake && !(coast && pick === 2)) return null;
-  if (biome === 'grassland' && !tile.hill && !tile.peak && !pick) return null;
+
+  if (!tile.landmark && biome === 'ocean' && !tile.lake && !(coast && pick === 2)) return null;
+  if (!tile.landmark && biome === 'grassland' && !tile.hill && !tile.peak && !pick) return null;
   const { canvas, context: g } = makeCanvas(2.6 * R, 2.9 * R);
   const ox = canvas.width / 2, oy = 1.83 * R;
   let ok = true;
   function mark(name: string, x: number, y: number, size: number) {
     if (!stamp(g, name, ox + x * R, oy + y * R, R * size)) ok = false;
   }
-  if (biome === 'volcano') {
+  if (tile.landmark) {
+    mark(tile.landmark, 0, .07, 2.46);
+  } else if (biome === 'volcano') {
     mark(['fireMountain', 'caldera', 'lavaCone', 'cinder'][v], 0, .08, 2.96);
     mark(['charred', 'charredFork', 'ember', 'basalt'][v], alt ? .48 : -.48, .32, 1.02);
   } else if (tile.peak || biome === 'mountain') {
@@ -70,9 +72,40 @@ function prop(tile: ArtTile, R: number): ArtProp | undefined {
   return ok ? { canvas, ox, oy } : undefined;
 }
 
-export function releaseAtlas() { images.clear(); }
+const optional = new Set(['landmarks-atlas', 'works-districts-atlas']);
+const pending = new Set<string>();
+const works = spriteCache<NonNullable<ArtProp>>(96);
+export function releaseAtlas() { images.clear(); pending.clear(); works.clear(); }
+
+/** Called only for public, projected sites. Keep the procedural fallback until decode succeeds. */
+export function requestAtlas(name: 'landmarks-atlas' | 'works-districts-atlas', ready: () => void) {
+  if (pending.has(name) || images.has(name)) return;
+  pending.add(name);
+  const image = new Image();
+  image.src = artUrl(base + name + '.webp');
+  void image.decode().then(() => {
+    if (pending.has(name) && tickets.get(name) === image) { images.set(name, image); ready(); }
+  }, () => console.warn('Missing map texture', name)).finally(() => {
+    if (tickets.get(name) === image) tickets.delete(name);
+  });
+  tickets.set(name, image);
+}
+const tickets = new Map<string, HTMLImageElement>();
+
+export function workSprite(id: string, R: number, memory: boolean) {
+  const cell = atlasCells.get(id);
+  if (!cell || !texture(cell.atlas)) return;
+  return works.get([id, R, memory].join('|'), () => {
+    const size = Math.ceil(R * (cell.w === 384 ? 2.28 : 2.06));
+    const { canvas, context } = makeCanvas(size, size);
+    const ox = size / 2, oy = size * cell.ay / cell.h;
+    stamp(context, id, ox, oy, size);
+    return { canvas: memory ? inkWashCanvas(canvas, true) : canvas, ox, oy };
+  });
+}
 export async function blenderArt(active: () => boolean): Promise<MapArt> {
-  const names = [...new Set(cells.map(c => c.atlas)), 'paper-tile', ...['grass', 'forest', 'desert', 'snow', 'water', 'rock'].map(k => 'ground/' + k)];
+  pending.clear();
+  const names = [...new Set(cells.map(c => c.atlas).filter(name => !optional.has(name))), 'paper-tile', ...['grass', 'forest', 'desert', 'snow', 'water', 'rock'].map(k => 'ground/' + k)];
   await Promise.all(names.map(async name => {
     if (images.has(name)) return;
     const image = new Image();
@@ -82,11 +115,12 @@ export async function blenderArt(active: () => boolean): Promise<MapArt> {
   }));
   return {
     id: 'blender',
+    get landmarks() { return images.has('landmarks-atlas'); },
     propKey: t => [t.biome, t.variant, t.alt, +t.peak, +t.hill, +t.lake, +!!t.woods, +!!t.coast, t.landmark].join('/'),
     prop,
     inked(t, R) {
       const sprite = prop(t, R);
-      return sprite && { ...sprite, canvas: inkWashCanvas(sprite.canvas) };
+      return sprite && { ...sprite, canvas: inkWashCanvas(sprite.canvas, !!t.landmark) };
     },
     coastEdge(g, r, R, shore, ends) {
       const edge = (i: number, y: number) => (i ? 1 : -1) * (ends[i] === 'open' ? .67 : .5 + .8 / R + (ends[i] === 'bay' ? -1 : 1) * y / Math.sqrt(3));

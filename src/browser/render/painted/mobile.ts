@@ -68,10 +68,10 @@ export function mobileCache() {
     };
     // Include the HUD and species images, all sprite caches, and 10 MiB transient headroom.
     // Multiple city tiers can remain decoded at once after a load.
-    const overhead = cityBytes() + textureBytes() + Math.max(spriteBytes(), 17*MiB) + 27*MiB;
+    const overhead = cityBytes() + textureBytes() + Math.max(spriteBytes(), 17*MiB) + 27*MiB + 6*128*128*4;
     const screen = width*height*4;
     const needsSnapshot = gesture?.active || transitioning || filling;
-    const budget = Math.min(maxChunkBytes, 120*MiB - overhead - (needsSnapshot ? 4 : 3)*screen);
+    const budget = Math.min(maxChunkBytes, 145*MiB - overhead - (needsSnapshot ? 4 : 3)*screen);
     const trim = (limit: number) => {
       while (lru.size && lru.size*chunkBytes > limit) {
         const oldest = lru.keys().next().value!;
@@ -81,7 +81,7 @@ export function mobileCache() {
     };
     trim(budget);
     if (budget < chunkBytes || (filling && budget < 2*chunkBytes)) { clear(); counters.trips++; return 'direct' as const; }
-    const fits = 4*screen + counters.bytes + overhead < 120*MiB;
+    const fits = 4*screen + counters.bytes + overhead < 145*MiB;
     // The exposed ring when zooming out can reach beyond every resident chunk.
     // Underpaint only that ring, from this observer's public tile colours.
     function backing(target: CanvasRenderingContext2D, factor: number) {

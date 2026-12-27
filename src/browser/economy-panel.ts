@@ -246,7 +246,9 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   const CONTENT = contentForView(view);
   if (selectedCity !== previousCity) { productionKind = 'building'; kindChosen = false; citySection = 'production'; selectedBuilding = null; previousCity = selectedCity; }
   const currentCityName = selectedCity !== null ? cityName(view, selectedCity) : '';
-  const signature = JSON.stringify([view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, disabled, productionKind, selectedBuilding, citySection, view.expansion?.faith, view.expansion?.contests?.own.building]);
+  const appearance = document.documentElement.dataset.theme;
+  const compact = document.documentElement.matches('.theme-painted:not(.layout-phone)') && !!document.querySelector('.play-shell') && citySection === 'production';
+  const signature = JSON.stringify([appearance, compact, view.recoveringUnits, view.economy, view.map.tiles, view.commandSeq, selectedCity, currentCityName, disabled, productionKind, selectedBuilding, citySection, view.expansion?.faith, view.expansion?.contests?.own.building]);
   if (signature === rendered) return;
   rendered = signature;
   const root = document.querySelector<HTMLElement>('#economy')!;
@@ -335,6 +337,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   const productionHelp = productionKind === 'project' ? PROJECT_HELP : productionKind === 'legend' ? '传说奇观全世界只有一座：先建成的文明得到它，别人在建的同名奇观作废并按一半退还金币。奇观跟着城市走。' : productionKind === 'district' ? '选择设施区类型，再在地图上选格预览；确认后才会加入队列。' : productionKind === 'logistics' ? (view.expansion?.cityNetwork ? `工匠（${ROLE_POKEMON.builder.species}）修建地块改良，每个能建 ${BUILDER_RULES.charges} 处。开拓队（${ROLE_POKEMON.settler.species}）建新城；随行宝可梦的属性决定新城的开局特长（只对开拓队有效）。商队需要本城有友好商店，走到另一座己方城市旁边即可开通商路（目的城 食物 +2、生产 +1，出发城 金币 +3）。${city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? '' : '本城还没有友好商店，不能训练商队。'}` : '训练完成后，开拓队出现在城市周围。选中它，前往新的土地建城。') : productionKind === 'pokemon' ? '训练已经登记的宝可梦。完成后在城市周围出场。' : '建筑留在这座城市内，建成后自动提供产出或训练效果。';
   const yieldCell = (key: keyof typeof YIELD_LABEL) => `<div class="yield-item ${key}">${uiIcon(key, { size: 18, label: YIELD_LABEL[key] })}<small aria-hidden="true">${YIELD_LABEL[key]}</small><strong>${city.yields[key]}</strong></div>`;
   const titleMarkup = `<h2 class="economy-title"><span id="city-display-name">${cityNameHtml(view, city.id)}</span><span class="civ-badge">${civLeaderName(view, view.playerId)}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>`;
+  const tabs = compact ? { building: '建筑', pokemon: '训练', logistics: '后勤', district: '设施区', legend: '奇观', project: '计划' } : productionLabels;
   root.innerHTML = `<div class="economy-head"><div id="city-summary" class="city-summary">${titleMarkup}
     <p class="city-meta">人口 <b>${city.population}</b> · HP ${city.hp}/${maxCityHp(city, CONTENT)} · 观测者 ${city.population - city.workedTileIds.length} · <span id="city-growth-turns" class="${net > 0 ? '' : 'stalled'}">${growthText}</span>${bondAlert}${faithSection.headerAlert}</p></div>
     <div class="yield-grid" aria-label="城市产出">${yieldCell('food')}${yieldCell('production')}${yieldCell('gold')}${yieldCell('research')}</div>
@@ -342,7 +345,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     <div id="city-panel"><div class="city-content">
     <div class="city-navigation" role="group" aria-label="城市管理">${CITY_SECTIONS.map(([section, label]) => `<button data-city-section="${section}" aria-pressed="${citySection === section}">${label}</button>`).join('')}</div>
     ${faithSection.banner}
-    ${selectedBuilding ? `<div class="building-context"><div class="building-detail-head"><img class="building-art" src="${buildingArtPath(selectedBuilding)}" width="48" height="40" alt="${CONTENT.buildings[selectedBuilding].name}像素插画"><strong>${CONTENT.buildings[selectedBuilding].name}</strong><button id="building-action">${buildingActions[selectedBuilding].label}</button></div><p id="building-detail">${buildingEffect(selectedBuilding)}</p></div>` : ''}
+    ${selectedBuilding ? `<div class="building-context"><div class="building-detail-head"><img class="building-art" src="${buildingArtPath(selectedBuilding)}" width="48" height="40" alt="${CONTENT.buildings[selectedBuilding].name}插画"><strong>${CONTENT.buildings[selectedBuilding].name}</strong><button id="building-action">${buildingActions[selectedBuilding].label}</button></div><p id="building-detail">${buildingEffect(selectedBuilding)}</p></div>` : ''}
     ${citySection === 'research' ? '<p class="production-help">这座城市的科研汇入文明研究。在「研究」页面选择课题，所有城市共同推进。</p>' : ''}
     <div class="city-columns"><section class="work-management" ${citySection !== 'citizens' ? 'hidden' : ''}><p class="section-label">工作地块 ${city.workedTileIds.length}/${city.population} · 取消工作可改为观测者，提供科研。</p>
       <div class="work-list"><table><thead><tr><th>地块</th><th>食/产/金/研</th><th>工作</th><th>锁定</th></tr></thead><tbody>${tileIds.map(id => {
@@ -358,13 +361,14 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
       <ol id="production-queue">${queueMarkup}</ol>${cityGoldSinkMarkup(view, city.id, disabled)}
       ${city.queue.length ? '' : `<p class="empty-note">队列为空。点击下方项目开始生产${quickFill.length ? '，或一键用建议填上' : ''}。</p>${quickFillMarkup(quickFill, disabled || queueFull)}`}
       ${city.pendingDeployments.length ? `<p id="pending-deployments">待出场 ${city.pendingDeployments.length}：${city.pendingDeployments.map(p => itemName(p.item)).join('、')}</p>` : ''}</div>
-      <div class="production-tabs" role="group" aria-label="生产类别">${(Object.keys(productionLabels) as ProductionItem['kind'][]).filter(kind => (kind !== 'district' || view.expansion?.districts) && (kind !== 'legend' || view.expansion?.legends)).map(kind => `<button data-production-kind="${kind}" aria-pressed="${kind === productionKind}" ${disabled ? 'disabled' : ''}>${productionLabels[kind]}</button>`).join('')}</div>
+      <div class="production-tabs" role="group" aria-label="生产类别">${(Object.keys(productionLabels) as ProductionItem['kind'][]).filter(kind => (kind !== 'district' || view.expansion?.districts) && (kind !== 'legend' || view.expansion?.legends)).map(kind => `<button data-production-kind="${kind}" aria-pressed="${kind === productionKind}" ${disabled ? 'disabled' : ''} title="${productionLabels[kind]}">${tabs[kind]}</button>`).join('')}</div>
+      ${compact ? '<div class="production-viewport">' : ''}
       ${productionKind === 'district' ? districtTypeCards(view, city.id, disabled) : productionKind === 'project' ? projectCardsMarkup(view, city, CONTENT, rate, disabled) : `${productionKind === 'logistics' && view.expansion?.cityNetwork ? escortSelectMarkup(view, CONTENT) : ''}
       ${options.length ? `<ul id="production-list" class="production-list" aria-label="可生产项目 · 点击加入队列">${optionRows}</ul>${queueFull ? '<p class="empty-note">队列已满（5/5）。完成或取消一项后才能继续加入。</p>' : ''}` : productionKind === 'legend' ? '' : '<p class="empty-note">当前没有可建项目。研究新科技可解锁更多建筑。</p>'}
       ${productionKind === 'pokemon' ? lockedSpeciesMarkup(view, CONTENT, city) : ''}`}
       <p class="production-help">${productionHelp}</p>
       ${productionKind === 'legend' ? legendProductionMarkup(view, city) : ''}
-      ${cityDistrictMarkup(view, city.id)}</section></div>
+      ${cityDistrictMarkup(view, city.id)}${compact ? '</div>' : ''}</section></div>
     <section ${citySection !== 'supplies' ? 'hidden' : ''}><div class="ball-shop"><label>球种<select id="ball-kind"><option value="pokeBall">精灵球 ${ballPrice(CONTENT.balls.pokeBall.goldCost, policy.ballDiscount)}金</option><option value="greatBall">超级球 ${ballPrice(CONTENT.balls.greatBall.goldCost, policy.ballDiscount)}金</option></select></label>
     <label>数量<input id="ball-quantity" type="number" min="1" value="1"></label><button id="buy-ball">购买球</button></div><p id="shop-requirement" class="production-help"></p>${citySupplyMarkup(view, city.id, disabled)}</section>
     <section class="city-details" ${citySection !== 'details' ? 'hidden' : ''}>
@@ -378,6 +382,40 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     ${recovering.length ? `<section id="recovering-units" aria-label="休养单位"><p class="section-label">休养单位 ${recovering.length}</p><ul>${recovering.map(unit => `<li>${CONTENT.units[unit.kind === 'pokemon' ? unit.speciesId : unit.role].name} · HP ${unit.hp} · 剩余 ${unit.roundsLeft} 轮</li>`).join('')}</ul></section>` : ''}
     </section></div></div>`;
   const rerender = () => renderEconomyPanel(view, selectedCity, issue, disabled, onDistrictPlacement);
+  if (compact) {
+    const queue = root.querySelector<HTMLElement>('.production-current')!;
+    const alerts = document.createElement('div');
+    alerts.className = 'city-alerts';
+    const heading = queue.querySelector('.queue-heading')!;
+    const head = city.queue[0];
+    const summary = document.createElement('button');
+    summary.className = 'queue-summary';
+    summary.textContent = `生产队列 ${city.queue.length}/5 · ${head ? itemName(head.item) + ' ' + head.progress + '/' + costOf(head.item) : '每轮 ' + rate + ' 生产'} ▾`;
+    summary.setAttribute('aria-expanded', 'false');
+    summary.onclick = () => summary.setAttribute('aria-expanded', String(queue.classList.toggle('expanded')));
+    heading.replaceWith(summary);
+    for (const note of root.querySelectorAll('#city-faith, .contest-hall-note, .quick-fill, #pending-deployments')) alerts.append(note);
+    if (recovering.length) {
+      const info = document.createElement('span');
+      info.textContent = `休养 ${recovering.length} · ${Math.min(...recovering.map(unit => unit.roundsLeft))} 轮后归队`;
+      alerts.prepend(info);
+    }
+    const viewport = root.querySelector('.production-viewport')!;
+    const escort = viewport.querySelector('.escort-select');
+    if (escort) viewport.append(escort);
+    const wonders = viewport.querySelector('.legend-production');
+    if (wonders) {
+      const choices = viewport.querySelector('#production-list');
+      if (choices) choices.after(wonders);
+      else viewport.prepend(wonders);
+    }
+    if (alerts.childElementCount) {
+      const toggle = document.createElement('button');
+      toggle.textContent = '提示'; toggle.className = 'alerts-toggle'; toggle.setAttribute('aria-expanded','true');
+      toggle.onclick = () => toggle.setAttribute('aria-expanded', String(!alerts.classList.toggle('collapsed')));
+      alerts.prepend(toggle); queue.after(alerts);
+    }
+  }
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-production-kind]')) button.addEventListener('click', () => {
     productionKind = button.dataset.productionKind as ProductionItem['kind']; kindChosen = true; selectedBuilding = null; rerender();
   });

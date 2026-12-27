@@ -288,6 +288,12 @@ export function renderUnitActionBar(view: PlayerView, selected: number | null, m
   current.options = options;
   if (menuOpen && (lock || options.length < 2)) menuOpen = false;
   const name = unitDefinition(unit, contentForView(view)).name;
+  const compact = document.documentElement.matches('.theme-painted.layout-phone') && matchMedia('(orientation: portrait)').matches;
+  if (compact) {
+    const priority = (item: BarAction) => item.selected || item.attention ? 0 : item.reason ? 3 : item.action === 'skip' ? 2 : 1;
+    actions.sort((a,b) => priority(a) - priority(b));
+  }
+  const more = compact && actions.length > 4 ? '<button type="button" class="bar-more" aria-expanded="false">更多</button>' : '';
   const markup = `<span class="unit-action-name">${escapeHtml(name)}</span>${actions.map(item => `<span class="unit-action-slot">
     <button type="button" id="${item.id}" class="unit-action${item.selected ? ' selected' : ''}${item.tone ? ` ${item.tone}` : ''}${item.attention ? ' attention' : ''}" data-action="${item.action}" data-hotkey="${escapeHtml(item.key)}"${item.data ? ` data-species="${item.data}"` : ''}${item.stoneId ? ` data-stone="${item.stoneId}"` : ''}
       aria-label="${escapeHtml(item.title)}" aria-keyshortcuts="${item.key === ' ' ? 'Space' : item.key === 'backspace' ? 'Backspace' : item.hotkey}" aria-describedby="${item.id}-tip"${item.selected ? ' aria-pressed="true"' : ''}
@@ -295,9 +301,12 @@ export function renderUnitActionBar(view: PlayerView, selected: number | null, m
       <span class="unit-action-icon">${item.kit ? uiIcon(item.kit, { size: actionIconSize() }) : actionIcon(item.icon!)}</span><span class="unit-action-label">${item.label}</span><kbd>${item.hotkey}</kbd>${item.count !== undefined ? `<span class="unit-action-count${item.count ? '' : ' empty'}" aria-hidden="true">${item.count}</span>` : ''}</button>
     <span class="unit-action-tip${item.reason ? ' unavailable' : ''}" id="${item.id}-tip" role="tooltip"><b>${escapeHtml(item.title)} <kbd>${item.hotkey}</kbd></b>${item.reason ? `<span class="unit-action-reason">${escapeHtml(item.reason)}</span>` : ''}${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ''}</span>
     ${item.action === 'improve' && menuOpen ? `<span class="unit-action-menu" role="menu" aria-label="选择改良">${options.map(option => `<button type="button" role="menuitem" data-action="improve-option" data-tile="${option.tileIndex}" data-kind="${option.kind}">${escapeHtml(option.label)}</button>`).join('')}</span>` : ''}
-  </span>`).join('')}`;
+  </span>`).join('')}${more}`;
   root.hidden = false;
-  if (markup !== rendered) { root.innerHTML = markup; rendered = markup; }
+  if (markup !== rendered) {
+    root.classList.toggle('all-orders', menuOpen && compact);
+    root.innerHTML = markup; rendered = markup;
+  }
 }
 
 function run(button: HTMLButtonElement) {
@@ -339,7 +348,15 @@ export function installUnitActionBar(): void {
   if (!root) return;
   // Keep keyboard focus on the map when a bar button is clicked, so Space / hotkeys keep working.
   root.addEventListener('mousedown', event => { if ((event.target as HTMLElement).closest('button')) event.preventDefault(); });
+  function toggleOrders(show: boolean) {
+    root!.classList.toggle('all-orders', show);
+    const toggle = root!.querySelector('.bar-more');
+    if (toggle) { toggle.textContent = show ? '收起' : '更多'; toggle.setAttribute('aria-expanded', String(show)); }
+  }
+  document.addEventListener('pointerdown', e => { if (root.classList.contains('all-orders') && !root.contains(e.target as Node)) toggleOrders(false); });
   root.addEventListener('click', event => {
+    if ((event.target as HTMLElement).closest('.bar-more')) { toggleOrders(!root.classList.contains('all-orders')); return; }
+    if (root.classList.contains('all-orders')) toggleOrders(false);
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
     if (button && !button.disabled && current.callbacks) run(button);
   });
@@ -348,6 +365,7 @@ export function installUnitActionBar(): void {
     const target = event.target as HTMLElement | null;
     if (target?.matches('input, select, textarea, [contenteditable="true"]')) return;
     if (document.querySelector('dialog[open]') || !document.querySelector<HTMLElement>('#screen-host')?.hidden) return;
+    if (event.key === 'Escape' && root.classList.contains('all-orders') && !menuOpen) { toggleOrders(false); return; }
     if (event.key === 'Escape' && menuOpen) { menuOpen = false; rendered = ''; current.callbacks.explain(''); return; }
     const key = event.key.toLowerCase();
     // Space (and Backspace) keep their native meaning on any focused control (bar buttons and the improvement menu included); skip uses it from the map.

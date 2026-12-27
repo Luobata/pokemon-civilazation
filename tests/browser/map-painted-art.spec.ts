@@ -132,3 +132,86 @@ test('painted phase 2: animated map moves pixels without rebuilding terrain or f
   expect(reduced).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('Blender site atlases preserve all 23 silhouettes in memory at both scales, and viewer shields differ in grayscale', async ({ page }) => {
+  await page.goto('/?theme=painted&mapart=blender&seed=31');
+  await page.evaluate(async () => {
+    const { loadMapArt, requestSiteArt } = await import('/src/browser/render/painted/map-art.ts' as string);
+    await loadMapArt();
+    requestSiteArt('landmarks-atlas');
+    requestSiteArt('works-districts-atlas');
+  });
+  await expect.poll(() => page.evaluate(async () => {
+    const { texture } = await import('/src/browser/render/painted/atlas.ts' as string);
+    return !!texture('landmarks-atlas') && !!texture('works-districts-atlas');
+  })).toBe(true);
+  const { sites, masks } = await page.evaluate(async () => {
+    const { mapArt } = await import('/src/browser/render/painted/map-art.ts' as string);
+    const { workSprite, atlasCells } = await import('/src/browser/render/painted/atlas.ts' as string);
+    const { medallionFrame } = await import('/src/browser/render/painted/tokens.ts' as string);
+    const pixels = (c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    const art = mapArt(), sites = [];
+    for (const { id, atlas } of atlasCells.values()) {
+      if (atlas !== 'landmarks-atlas' && atlas !== 'works-districts-atlas') continue;
+      for (const r of [32, 64]) {
+        const tile = { biome: 'grassland', variant: 0, alt: 0, landmark: id };
+        const live = atlas === 'landmarks-atlas' ? art.prop(tile, r, .8) : workSprite(id, r, false);
+        const ink = atlas === 'landmarks-atlas' ? art.inked(tile, r, .8) : workSprite(id, r, true);
+        if (!live || !ink) throw new Error("Missing " + id + " at " + r + " on " + art.id);
+        const a = pixels(live.canvas), b = pixels(ink.canvas);
+        let solid = 0, changed = 0, shifted = 0;
+        for (let i = 0; i < a.length; i += 4) {
+          if (a[i + 3] > 128) {
+            solid++;
+            if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) changed++;
+          }
+          if (a[i + 3] !== b[i + 3]) shifted++;
+        }
+        sites.push({ id, r, solid, changed, shifted, aligned: live.ox === ink.ox && live.oy === ink.oy && a.length === b.length });
+      }
+    }
+    const masks = [11, 16, 25, 50, 100].map(m => {
+      const [a, b] = ['self', 'hostile'].map((relation, ownerId) => pixels(medallionFrame({ ownerId, relation, spent: false }, m)));
+      let xor = 0, union = 0;
+      for (let i = 3; i < a.length; i += 4) {
+        if (a[i] >= 128 || b[i] >= 128) union++;
+        if ((a[i] >= 128) !== (b[i] >= 128)) xor++;
+      }
+      return xor / union;
+    });
+    return { sites, masks };
+  });
+  expect(sites).toHaveLength(46);
+  for (const site of sites) {
+    expect(site.aligned, site.id).toBe(true);
+    expect(site.shifted, site.id).toBe(0);
+    expect(site.solid, site.id).toBeGreaterThan(80);
+    expect(site.changed, site.id).toBeGreaterThan(site.solid * .6);
+  }
+  expect(Math.min(...masks)).toBeGreaterThanOrEqual(.45);
+});
+
+test('a broken optional atlas keeps the fallback and a subsequent style change recovers', async ({ page }) => {
+  const pattern = '**/works-districts-atlas.webp*';
+  await page.route(pattern, route => route.abort());
+  await page.goto('/?seed=31&theme=painted');
+  const request = () => page.evaluate(async () => {
+    const { loadMapArt, requestSiteArt } = await import('/src/browser/render/painted/map-art.ts' as string);
+    await loadMapArt();
+    requestSiteArt('works-districts-atlas');
+  });
+  await Promise.all([page.waitForEvent('requestfailed', r => r.url().includes('works-districts-atlas')), request()]);
+  const available = () => page.evaluate(async () => {
+    const { workSprite } = await import('/src/browser/render/painted/atlas.ts' as string);
+    return !!workSprite('mine', 32, false);
+  });
+  expect(await available()).toBe(false);
+  await page.unroute(pattern);
+  await page.evaluate(async () => {
+    const { chooseArt } = await import('/src/browser/render/painted/map-art.ts' as string);
+    await chooseArt('proc');
+    await chooseArt('blender');
+  });
+  await request();
+  await expect.poll(available).toBe(true);
+});

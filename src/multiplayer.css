@@ -44,3 +44,7 @@ html.layout-phone body{overscroll-behavior:none;-webkit-tap-highlight-color:tran
 }
 html.layout-phone .multiplayer-shell :is(button,select,input){min-height:42px}
 html.layout-phone .multiplayer-shell h1{font-size:18px}
+html.theme-painted .multiplayer-shell { background: radial-gradient(ellipse at top left,#284339,#101e1b 68%); }
+html.theme-painted .multiplayer-shell .multiplayer-main > h2,
+html.theme-painted .multiplayer-shell .multiplayer-aside h1 { padding-bottom: 9px; border-bottom: 3px double #b88d4f; }
+html.theme-painted .multiplayer-shell .multiplayer-grid > label { min-width: 0; }

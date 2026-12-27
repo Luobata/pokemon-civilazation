@@ -266,6 +266,14 @@ export function renderTechTree(root: HTMLElement, view: PlayerView, content: Con
     scroll.scrollTo({ left: pan === 'first' ? 0 : pan === 'last' ? scroll.scrollWidth : scroll.scrollLeft + (pan === 'left' ? -1 : 1) * Math.max(200, scroll.clientWidth * 0.6) });
   });
   scroll.scrollLeft = previousScroll;
+  if (document.documentElement.matches('.theme-painted.layout-phone')) {
+    const help = root.querySelector<HTMLElement>('.tech-tree-help')!;
+    const notes = document.createElement('details');
+    notes.innerHTML = '<summary>研究说明</summary><p>左右滑动浏览科技树。点选可研究的课题即可开始，已有进度会保留。点选科技可查看前置条件，也可在详情中将它加入研究队列。</p>';
+    help.replaceWith(notes);
+    const empty = root.querySelector('.queue-empty');
+    if (empty) empty.textContent = '空 · 在科技详情中加入研究队列';
+  }
   bindQueue(root.querySelector<HTMLElement>('.research-queue')!, root, context);
   root.querySelector('#research-queue-clear')?.addEventListener('click', () => { researchQueue.clear(); renderTechTree(root, view, content, issue, disabled); });
   const edges = all.flatMap(id => (def(content, id).requires ?? []).map(from => ({ from, to: id, className: research.unlockedIds.includes(from) ? 'done' : '' })));

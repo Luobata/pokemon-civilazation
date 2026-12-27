@@ -27,7 +27,7 @@ import type { SceneLens } from '../lens.ts';
 import { drawAmbientSky, drawWaterShimmer } from './ambient.ts';
 import { drawFogPainted, drawNightShade, fillChart } from './fog.ts';
 import { drawSheetEdge, fillPaper } from './paper.ts';
-import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, darken, hexPath, lighten } from './kit.ts';
+import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, darken, hexPath, lighten, makeCanvas, spriteCache } from './kit.ts';
 import { drawBasePainted } from './terrain.ts';
 import { MEDALLION, TOWN, medallionFrame, plate, rememberedTownSprite, townSprite, typeBadge, yieldRow } from './tokens.ts';
 import type { TownLook } from './tokens.ts';
@@ -35,7 +35,8 @@ import { drawIcon } from '../../map-icons.ts';
 import { citadelSprite, rememberedCitadelSprite } from './citadel.ts';
 import { counters, mobileCache } from './mobile.ts';
 import { roadLinks } from './wash.ts';
-import { loadMapArt, mapArtKey, usesAtlas } from './map-art.ts';
+import { workSprite } from './atlas.ts';
+import { requestSiteArt, loadMapArt, mapArtKey, usesAtlas } from './map-art.ts';
 
 const ROLE_MARK = { settler: '拓', builder: '工', trader: '商' } as const;
 /**
@@ -86,6 +87,21 @@ function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number, fill
   g.fillText(text, x, y + r * .06);
 }
 
+// Repeated text markers are static. Keep them in the same bounded sprite pool as
+// the shields and draw them at device resolution, above the current unit sprite.
+const marks = spriteCache<HTMLCanvasElement>(48);
+function stampMark(d: Ctx, x: number, y: number, r: number, mark: '✓' | '民') {
+  const { dpr } = d, half = Math.ceil(Math.max(r + 2, 8) * dpr);
+  const sprite = marks.get(mark + '|' + r + '|' + dpr, () => {
+    const { canvas, context } = makeCanvas(2 * half, 2 * half);
+    context.setTransform(dpr, 0, 0, dpr, half, half);
+    if (mark === '✓') disc(context, 0, 0, r, '#4A4136', mark, '#E8DFC8');
+    else disc(context, 0, 0, r, '#F5CF62', mark, OUTLINE);
+    return canvas;
+  });
+  d.context.drawImage(sprite, (Math.round(x * dpr) - half) / dpr, (Math.round(y * dpr) - half) / dpr, 2 * half / dpr, 2 * half / dpr);
+}
+
 /** One unit as a medallion flag. `p` is the tile centre (or an animated position). */
 type MedallionMarks = { spent?: boolean; hostile?: boolean; enraged?: boolean; status?: string; rank?: number; promotable?: boolean; hp?: { current: number; max: number };
   /** v27 ⑤: a Max raid boss (halo behind the medallion, shield pips over it, HP arc in the phase colour). */
@@ -119,17 +135,17 @@ function maxPips(g: CanvasRenderingContext2D, c: Point, m: number, max: NonNulla
 function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks = {}, scale = 1) {
   if (!d.onscreen(p)) return;
   const g = d.context, m = medallionRadius(d.radius) * scale, mb = bucket(m * d.dpr), k = m / mb, c = medallionCentre(p, d.radius * scale);
-  const extent = m * (o.max ? 1.65 : 1.12);
-  d.occupied.push({ ...c, halfWidth: extent, halfHeight: Math.max(extent, m * 1.32) });
+  const extent = m * (o.max ? 1.65 : o.hostile ? 1.5 : 1.14);
+  d.occupied.push({ ...c, halfWidth: extent, halfHeight: Math.max(extent, m * 1.16 + (o.hp ? 7 : 0)) });
   if (o.max) maxHalo(g, c, m, o.max.phase);
-  const color = usesAtlas() && o.hostile ? '#db3c34' : usesAtlas() && unit.ownerId === d.viewer ? '#229b79' : ownerColor(unit.ownerId);
-  const frame = medallionFrame({ ownerId: unit.ownerId, color, hostile: Boolean(o.hostile), spent: Boolean(o.spent) }, mb);
+  const relation = unit.ownerId === d.viewer ? 'self' : o.hostile ? 'hostile' : unit.ownerId === null ? 'wild' : 'peace';
+  const frame = medallionFrame({ ownerId: unit.ownerId, relation, spent: Boolean(o.spent) }, mb);
   g.drawImage(frame, c.x - MEDALLION.cx * m, c.y - MEDALLION.cy * m, frame.width * k, frame.height * k);
   const box = Math.round(m * 1.62), smoothing = g.imageSmoothingEnabled;
   g.imageSmoothingEnabled = false;
   if (unit.kind === 'pokemon') {
     if (o.exhausted) { g.save(); g.filter = 'grayscale(1) brightness(.9)'; }
-    if (!drawSpeciesSprite(g, unit.speciesId, Math.round(c.x - box / 2), Math.round(c.y - box * .56), box)) disc(g, c.x, c.y, m * .5, '#B9A57E', '?');
+    if (!drawSpeciesSprite(g, unit.speciesId, Math.round(c.x - box / 2), Math.round(c.y - box * .56), box)) disc(g, c.x, c.y, m * .5, '#B9A57E', '?', OUTLINE);
     if (o.exhausted) { g.restore(); drawIcon(g, 'exhausted', c.x + m * .78, c.y - m * .9, Math.max(11, m * .7)); }
   } else {
     const role = ROLE_POKEMON[unit.role];
@@ -143,9 +159,9 @@ function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks =
     const type = d.typeOf(unit);
     if (type) { const rb = bucket(badge * d.dpr), sprite = typeBadge(type, rb), kb = badge / rb; g.drawImage(sprite, c.x + m * .74 - sprite.width * kb / 2, c.y + m * .72 - sprite.height * kb / 2, sprite.width * kb, sprite.height * kb); }
   } else disc(g, c.x + m * .74, c.y + m * .72, badge, '#F2C14E', ROLE_MARK[unit.role], OUTLINE);
-  if (o.spent) disc(g, c.x - m * .74, c.y + m * .72, badge * .9, '#4A4136', '✓', '#E8DFC8');
-  if (o.status) disc(g, c.x - m * .74, c.y - m * .74, badge, '#9A4FC0', o.status, '#FFF8E6', '#2A1636');
-  if (o.enraged) disc(g, c.x - m * 1.08, c.y - m * .12, badge * .9, '#C0473E', '!');
+  if (o.spent) stampMark(d, c.x - m * .74, c.y + m * .72, badge * .9, '✓');
+  if (o.status) disc(g, c.x - m * .74, c.y - m * .74, badge, '#71378F', o.status, '#FFF8E6', '#2A1636');
+  if (o.enraged) disc(g, c.x - m * 1.08, c.y - m * .12, badge * .9, '#992E29', '!');
   if (o.promotable) {
     const q = { x: c.x + m * 1.1, y: c.y - m * .18 }, r = badge * .95;
     disc(g, q.x, q.y, r, '#F2C14E', '');
@@ -157,14 +173,7 @@ function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks =
     g.strokeStyle = OUTLINE; g.lineWidth = Math.max(3, m * .2); g.lineCap = 'round'; g.stroke();
     g.strokeStyle = '#F2C14E'; g.lineWidth = Math.max(1.5, m * .1); g.stroke();
   }
-  if (o.hp) {
-    // Health as an arc under the ring.
-    const r = m * 1.12, from = Math.PI * 5 / 6, sweep = Math.PI * 2 / 3, share = Math.max(0, Math.min(1, o.hp.current / o.hp.max));
-    g.lineCap = 'round';
-    g.beginPath(); g.arc(c.x, c.y, r, from, from - sweep, true); g.strokeStyle = 'rgba(20,14,8,.9)'; g.lineWidth = Math.max(4, m * .24); g.stroke();
-    g.beginPath(); g.arc(c.x, c.y, r, from, from - sweep * share, true);
-    g.strokeStyle = o.max ? (o.max.phase === 2 ? MAX_COLORS.phaseTwo : MAX_COLORS.pink) : share * 2 < 1 ? '#E0604F' : '#7FD08A'; g.lineWidth = Math.max(2, m * .13); g.stroke();
-  }
+  if (o.hp) drawHealth(g, o.hp, c.x - m, c.y + m * 1.08, 2 * m);
   if (o.max) maxPips(g, c, m, o.max);
 }
 /** The boss medallion is larger (the flat map draws the boss at 1.5×). */
@@ -182,9 +191,18 @@ function flagPoint(d: Ctx, index: number, shared = false): Point {
   return { x: p.x + side * offset, y: p.y };
 }
 
+// The public unit list is immutable for the lifetime of one built scene. Poses
+// stay frame-local, including when the same list crosses the wrap seam.
+const unitLayouts = new WeakMap<SceneUnit[], { ordered: SceneUnit[]; pokemonTiles: Set<number> }>();
 function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
   const { context: g, radius, scene } = d, posed = new Set(frame.poses.map(pose => pose.unit.id));
-  const pokemonTiles = new Set(scene.units.filter(item => item.unit.kind === 'pokemon').map(item => item.index));
+  let layout = unitLayouts.get(scene.units);
+  if (!layout) {
+    const ordered = [...scene.units].sort((a, b) => a.index - b.index);
+    layout = { ordered, pokemonTiles: new Set(ordered.filter(item => item.unit.kind === 'pokemon').map(item => item.index)) };
+    unitLayouts.set(scene.units, layout);
+  }
+  const { ordered, pokemonTiles } = layout;
   const drawItem = (item: SceneUnit) => {
     const shared = item.unit.kind !== 'pokemon' && pokemonTiles.has(item.index);
     const p = flagPoint(d, item.index, shared);
@@ -192,12 +210,16 @@ function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
       max: item.max, exhausted: item.exhausted }, shared ? .6 : item.max ? MAX_MEDALLION_SCALE : 1);
   };
   // Back to front, so a nearer flag overlaps the one behind it.
-  for (const item of [...scene.units].sort((a, b) => a.index - b.index)) if (!posed.has(item.unit.id)) drawItem(item);
+  for (const item of ordered) if (!posed.has(item.unit.id)) drawItem(item);
   for (const pose of frame.poses) {
     const s = toScreen(pose.position, camera), point = { x: s.x + d.shift, y: s.y };
     if (!d.onscreen(point)) continue;
     const posedItem = scene.units.find(item => item.unit.id === pose.unit.id), hp = posedItem?.hp;
-    const marks = posedItem ? { ...posedItem, spent: posedItem.actionLeft === 0, hp } : {};
+    const marks: MedallionMarks = posedItem ? {
+      hostile: posedItem.hostile, spent: posedItem.actionLeft === 0, status: posedItem.status,
+      rank: posedItem.rank, promotable: posedItem.promotable, exhausted: posedItem.exhausted,
+      max: posedItem.max, enraged: posedItem.enraged, hp,
+    } : {};
     if (pose.alpha !== undefined || pose.grey) {
       g.save(); g.globalAlpha = Math.max(0, Math.min(1, pose.alpha ?? 1));
       if (pose.grey) g.filter = 'grayscale(1) brightness(.8)';
@@ -295,15 +317,27 @@ function freeLabel(d: Ctx, box: Bounds) {
 
 function healthBar(g: CanvasRenderingContext2D, city: SceneCity, x: number, y: number, width: number) {
   if (!city.hp || city.hp.current >= city.hp.max) return;
-  g.fillStyle = 'rgba(20,14,8,.9)'; g.beginPath(); g.roundRect(x, y, width, 5, 2.5); g.fill();
-  g.fillStyle = city.hp.current * 2 < city.hp.max ? '#E0604F' : '#7FD08A';
-  g.beginPath(); g.roundRect(x + 1, y + 1, (width - 2) * city.hp.current / city.hp.max, 3, 1.5); g.fill();
+  drawHealth(g, city.hp, x, y, width);
+}
+
+// Units and banners are composited after night and clouds. Align both backing edges to CSS pixels.
+function drawHealth(g: CanvasRenderingContext2D, hp: { current: number; max: number }, x: number, y: number, width: number) {
+  const ratio = Math.max(0, Math.min(1, hp.current / hp.max));
+  x = Math.round(x); y = Math.round(y); width = Math.round(width);
+  g.save();
+  g.fillStyle = '#1E1912'; g.beginPath(); g.roundRect(x, y, width, 7, 3.5); g.fill();
+  if (ratio < .25) { g.strokeStyle = '#FFE066'; g.lineWidth = 1; g.stroke(); }
+  if (ratio > 0) {
+    g.fillStyle = ratio <= .5 ? '#F06454' : '#6AD97E';
+    g.beginPath(); g.roundRect(x + 1, y + 1, Math.max(3, (width - 2) * ratio), 5, 2.5); g.fill();
+  }
+  g.restore();
 }
 
 /** Reserve the gap between northern flags first. At the top edge use the shoulders, never the gate. */
 function compactLabel(d: Ctx, city: SceneCity, p: Point, color: string) {
   const g = d.context, radius = d.radius, r = populationRadius(radius);
-  const bar = city.hp && city.hp.current < city.hp.max ? 6 : 0;
+  const bar = city.hp && city.hp.current < city.hp.max ? 8 : 0;
   const x = Math.max(r + 5, Math.min(d.width - r - 5, p.x));
   const north = p.y - radius * .96 - r - bar - Math.min(2, Math.max(0, radius - 23));
   if (p.x < 0 || p.x > d.width || p.y < 0 || p.y > d.height) return;
@@ -315,7 +349,7 @@ function compactLabel(d: Ctx, city: SceneCity, p: Point, color: string) {
   const anchor = slots.find(point => freeLabel(d, { x: point.x, y: point.y + bar / 2, halfWidth: r + 1, halfHeight: r + 1 + bar / 2 }));
   if (!anchor) return;
   d.occupied.push({ x: anchor.x, y: anchor.y + bar / 2, halfWidth: r + 2, halfHeight: r + 2 + bar / 2 });
-  disc(g, anchor.x, anchor.y, r, darken(color, .28), '', undefined, OUTLINE);
+  disc(g, anchor.x, anchor.y, r, darken(color, .52), '', undefined, OUTLINE);
   g.beginPath(); g.arc(anchor.x, anchor.y, r - 1, 0, Math.PI * 2);
   g.strokeStyle = city.selected ? '#FFF0B0' : BRASS; g.lineWidth = 1.5; g.stroke();
   g.font = `800 ${Math.max(10, Math.round(r * 1.25))}px ${SERIF}`;
@@ -347,7 +381,7 @@ function cityBanner(d: Ctx, city: SceneCity, p: Point) {
   }
   g.beginPath(); g.roundRect(left, top, width, h, h * .28);
   const body = g.createLinearGradient(0, top, 0, top + h);
-  body.addColorStop(0, lighten(color, .12)); body.addColorStop(.55, darken(color, .12)); body.addColorStop(1, darken(color, .42));
+  body.addColorStop(0, darken(color, .46)); body.addColorStop(.55, darken(color, .55)); body.addColorStop(1, darken(color, .64));
   g.fillStyle = body; g.fill();
   g.strokeStyle = OUTLINE; g.lineWidth = 2; g.stroke();
   g.beginPath(); g.roundRect(left + 1.5, top + 1.5, width - 3, h - 3, h * .22); g.strokeStyle = alpha(city.selected ? '#FFF0B0' : BRASS, city.selected ? 1 : .8); g.lineWidth = city.selected ? 1.6 : 1; g.stroke();
@@ -355,7 +389,7 @@ function cityBanner(d: Ctx, city: SceneCity, p: Point) {
   const ex = left + h * .1, ey = top + h / 2, er = h * .62;
   g.beginPath(); g.arc(ex, ey, er, 0, Math.PI * 2);
   const emblem = g.createRadialGradient(ex - er * .3, ey - er * .35, er * .1, ex, ey, er);
-  emblem.addColorStop(0, lighten(color, .35)); emblem.addColorStop(1, darken(color, .3));
+  emblem.addColorStop(0, darken(color, .44)); emblem.addColorStop(1, darken(color, .62));
   g.fillStyle = emblem; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = 2; g.stroke();
   g.beginPath(); g.arc(ex, ey, er - 2, 0, Math.PI * 2); g.strokeStyle = BRASS; g.lineWidth = 1.4; g.stroke();
   g.fillStyle = '#FFF8E6'; g.font = `800 ${Math.round(er * 1.05)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -400,21 +434,19 @@ function drawYields(d: Ctx) {
   for (const row of scene.yields) {
     const p = centers[row.index];
     if (!d.onscreen(p) || (!all && !row.inFocus) || (fog.has(row.index) && !row.inFocus)) continue;
-    const sprite = yieldRow(row.yields, rb);
+    const sprite = yieldRow(row.yields, rb, row.workable);
     if (!sprite) continue;
-    g.save(); if (!row.workable) g.globalAlpha = .45;
     const side = d.northFlags.get(row.index);
     const x = p.x + (side ?? 0) * radius * .15;
     const y = p.y + radius * (side ? .65 : lowRows.has(row.index) ? .87 : .55) * squash;
     const halfWidth = sprite.width * k / 2, halfHeight = sprite.height * k / 2;
     d.occupied.push({ x, y, halfWidth, halfHeight });
     g.drawImage(sprite, x - halfWidth, y - halfHeight, sprite.width * k, sprite.height * k);
-    g.restore();
   }
   for (const index of scene.workedTiles) {
     const p = centers[index];
     if (!d.onscreen(p)) continue;
-    disc(g, p.x - radius * .52, p.y - radius * .38 * squash, Math.max(5, radius * .16), '#F5CF62', '民', OUTLINE);
+    stampMark(d, p.x - radius * .52, p.y - radius * .38 * squash, Math.max(5, radius * .16), '民');
   }
 }
 
@@ -512,6 +544,25 @@ function drawSelection(d: Ctx, frame: AnimationFrame) {
     g.setLineDash([5, 3]); g.strokeStyle = '#C6A4FF'; g.lineWidth = 2.2; g.stroke(); g.setLineDash([]);
   }
 }
+function drawSites(d: Ctx) {
+  const { context: g, centers, radius } = d;
+  g.save();
+  for (const site of d.scene.constructionSites) {
+    const p = centers[site.index];
+    if (!d.onscreen(p)) continue;
+    const x = p.x - radius * .46, y = p.y + radius * .36, r = Math.max(10, radius * .32);
+    g.beginPath();
+    if (site.category === 'district') g.roundRect(x - r, y - r, r * 2, r * 2, 3);
+    else { g.moveTo(x, y - r * 1.25); g.lineTo(x + r * 1.2, y + r); g.lineTo(x - r * 1.2, y + r); g.closePath(); }
+    g.fillStyle = '#192B27'; g.fill();
+    g.strokeStyle = ownerColor(site.ownerId); g.lineWidth = 2; g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#FFF8E6';
+    g.font = `700 ${Math.max(10, Math.round(r))}px ${SERIF}`;
+    g.fillText('施', x, y + (site.category === 'district' ? 0 : .26 * r));
+  }
+  g.restore();
+}
+
 /**
  * Improvements and districts. Since docs/design/art-gameplay-next.md phase 2 (sample) the kinds in works.ts are painted into the
  * ground — rows of berry bushes, a mine with its cart, boats and a net, a cluster of district buildings — with an ink version on the
@@ -527,11 +578,13 @@ function drawPlates(d: Ctx) {
     const p = centers[item.index];
     if (!d.onscreen(p)) continue;
     const color = item.ownerId === null ? '#8C8576' : DISTRICT_COLORS[item.kind];
-    const work = painted ? districtArt(item.kind, color, R, squash, item.memory) : null;
+    const work = painted ? (usesAtlas() ? workSprite(item.kind, R, item.memory) : undefined) ?? districtArt(item.kind, color, R, squash, item.memory) : null;
     g.save();
     if (work) {
       if (item.progress !== undefined) g.globalAlpha = .6;
+      if (item.ownerId === null) g.filter = 'saturate(0.18)';
       art(work, p);
+      g.filter = 'none';
       g.globalAlpha = 1;
       const r = Math.max(9, radius * .46), cy = p.y - radius * .08;
       if (item.progress !== undefined) {
@@ -561,7 +614,7 @@ function drawPlates(d: Ctx) {
   for (const item of scene.improvements) {
     const p = centers[item.index];
     if (!d.onscreen(p)) continue;
-    const work = painted ? improvementArt(item.kind, item.index, R, squash, item.dim) : null;
+    const work = painted ? (usesAtlas() ? workSprite(item.kind, R, item.dim) : undefined) ?? improvementArt(item.kind, item.index, R, squash, item.dim) : null;
     if (work) {
       g.save();
       art(work, p);
@@ -626,7 +679,7 @@ function drawLens(all: readonly Ctx[], lens: SceneLens) {
     const p = item.centers[pin.index];
     if (!item.onscreen(p)) continue;
     const r = Math.max(9, radius * .3);
-    disc(g, p.x + radius * .42, p.y - radius * .46 * squash, r, darken(lensToneColor(lens, pin.tone), .1), pin.text, '#FFF8E6');
+    disc(g, p.x + radius * .42, p.y - radius * .46 * squash, r, darken(lensToneColor(lens, pin.tone), .62), pin.text, '#FFF8E6');
   }
   g.restore();
 }
@@ -744,6 +797,20 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
   // The authored map art (map-art.ts) loads in the background; the procedural props stand in until it is installed.
   void loadMapArt();
   const caching = options.cacheLayers ?? true, chunks = createChunkCache(), mobile = mobileCache();
+  // Scratch coordinates are owned by this renderer. Reproject every point on
+  // every frame, without allocating a new object per tile per wrapped copy.
+  const projected: Point[][] = [];
+  function project(scene: MapScene, camera: Camera, slot: number, shift: number) {
+    const points = projected[slot] ??= [];
+    const { x, y, zoom } = camera;
+    points.length = scene.tiles.length;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i] ??= { x: 0, y: 0 }, world = scene.tiles[i].world;
+      p.x = world.x * zoom + x + shift;
+      p.y = world.y * zoom + y;
+    }
+    return points;
+  }
   let phone = false;
   let fog: LayerCache | null = null, generation = 0, lastGeometry = '', zeros = new Float32Array(0);
   return {
@@ -764,10 +831,15 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       context.imageSmoothingEnabled = true; context.imageSmoothingQuality = 'high';
       const radius = HEX_RADIUS * camera.zoom, squash = mapTilt();
       if (zeros.length !== scene.tiles.length) zeros = new Float32Array(scene.tiles.length);
-      const centers = scene.tiles.map(tile => toScreen(tile.world, camera));
+      const centers = project(scene, camera, 0, 0);
       const onscreen = (p: Point) => p.x >= -radius * 1.5 && p.x <= width + radius * 1.5 && p.y >= -radius * 1.5 && p.y <= height + radius * 2;
       const span = scene.wrap ? mapSpan(scene) * camera.zoom : 0;
-      const copies = copyShifts(scene, camera, width, radius * 4).map(shift => ({ shift, centers: shift === 0 ? centers : centers.map(p => ({ x: p.x + shift, y: p.y })) }));
+      const copies = copyShifts(scene, camera, width, radius * 4).map((shift, i) => ({ shift, centers: shift === 0 ? centers : project(scene, camera, i + 1, shift) }));
+      if (usesAtlas()) {
+        const inView = ({ index }: { index: number }) => scene.tiles[index]?.biome && copies.some(copy => onscreen(copy.centers[index]));
+        if (scene.terrain?.landmarks.some(inView)) requestSiteArt('landmarks-atlas');
+        if (!scene.lens && camera.zoom >= FAR_ZOOM && (scene.improvements.some(inView) || scene.districts.some(inView))) requestSiteArt('works-districts-atlas');
+      }
       const budget = { particles: PARTICLE_CAP }, typeOf = typeReader(view);
       const occupied: Bounds[] = [], miniature = options.citadels?.() ?? false;
       const northFlags = new Map<number, number>();
@@ -828,11 +900,10 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
         drawWaterShimmer({ context, scene, copies: all, radius, squash, width, height, camera, time: ambientTime, night: nightNow });
       }
       // Reused pixel-icon layers keep their crisp (unsmoothed) scaling.
-      context.imageSmoothingEnabled = true;
       context.imageSmoothingEnabled = false;
       const far = camera.zoom < FAR_ZOOM;
       if (!far) {
-        const rest = { ...scene, improvements: [], districts: [] };
+        const rest = { ...scene, improvements: [], districts: [], constructionSites: [] };
         for (const item of all) drawFeatures({ ...item, scene: rest });
         context.imageSmoothingEnabled = true;
         for (const item of all) drawPlates(item);
@@ -871,6 +942,8 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       if (ambientTime !== undefined) {
         drawAmbientSky({ context, scene, copies: all, radius, squash, width, height, camera, time: ambientTime, night });
       }
+      // External sites carry only public category and faction. Paint after the wash for contrast.
+      if (!far && scene.constructionSites.length) for (const item of all) drawSites(item);
       for (const item of all) drawGhosts(item, camera.zoom);
       for (const item of all) drawUnits(item, frame, camera);
       // Use actual projected positions (including animated flags and seam copies) in both art modes.

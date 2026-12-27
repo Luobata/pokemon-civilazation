@@ -127,6 +127,13 @@ export function renderPolicyPanel(view: PlayerView, issue: (action: Command['act
       <button type="button" id="apply-policies" class="primary" ${disabled || !changed || !valid || (ledger.swapCost > 0 && view.economy.player.gold < ledger.swapCost) ? 'disabled' : ''}>应用方针</button></div>
     </details>
   </div>`;
+  if (document.documentElement.matches('.theme-painted.layout-phone')) {
+    for (const paragraph of root.querySelectorAll('.policy-explain')) {
+      const notes = document.createElement('details');
+      notes.innerHTML = '<summary>查看说明</summary>';
+      paragraph.replaceWith(notes); notes.append(paragraph);
+    }
+  }
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-charter]')) button.addEventListener('click', () => issue({ type: 'SetCharter', charterId: button.dataset.charter as never }));
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-government]')) button.addEventListener('click', () => issue({ type: 'SetGovernment', governmentId: button.dataset.government as GovernmentId }));
   for (const box of root.querySelectorAll<HTMLInputElement>('[data-policy]')) box.addEventListener('change', () => {

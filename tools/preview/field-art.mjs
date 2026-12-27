@@ -54,9 +54,25 @@ export function auditArt(manifest, files, read, registry) {
     ['shore-ground-atlas', [4, 4, 256, 9]],
     ['citadel-skirts', [4, 2, 256, 8]],
   ]);
+  // Canonical mixed-size packing. Binding IDs to slots also catches a valid-looking swap.
+  const layouts = new Map();
+  const sites = 'elderCanopy stardustMere singingDunes thunderMesa mistlockGorge tidesongGrotto everfrostHollow emberCaldera'.split(' ');
+  sites.forEach((id,i) => layouts.set(id, ['landmarks-atlas', 2048, (i%4)*512, Math.floor(i/4)*512, 512, 6]));
+  const works = 'gymDistrict researchDistrict harborDistrict powerPlantDistrict gardenDistrict berryFarm mine observatoryCamp ranch stoneQuarry honeyHive plantation berryGrove fishery pearlBed'.split(' ');
+  works.forEach((id,i) => layouts.set(id, ['works-districts-atlas', 1536,
+    i < 5 ? i%4*384 : i < 9 ? 384+(i-5)*256 : (i-9)*256,
+    i < 4 ? 0 : i < 9 ? 384 : 768, i < 5 ? 384 : 256, 4]));
   for (const { atlas, id, x, y, w, h, pad, ax, ay, unit } of cells) {
     const image = reviewed.get('map-art/blender/' + atlas + '.webp');
     const slot = [atlas, x, y].join('/');
+    if (layouts.has(id)) {
+      const [file, width, left, top, side, gutter] = layouts.get(id);
+      if (ids.has(id) || atlas !== file || image?.width !== width || image.height !== 1024 ||
+          x !== left || y !== top || w !== side || h !== side || pad !== gutter ||
+          ax !== side/2 || ay !== Math.round(.6*side) || unit !== 8) throw Error('Invalid atlas slice: ' + id);
+      ids.add(id);
+      continue;
+    }
     const grid = grids.get(atlas);
     if (!grid) throw Error('Unexpected atlas: ' + atlas);
     const [cols, rows, size, count] = grid;
@@ -67,7 +83,10 @@ export function auditArt(manifest, files, read, registry) {
         || pad < 4 || ax < pad || ay < pad || ax >= w-pad || ay >= h-pad || unit < 1) throw Error('Invalid atlas slice: ' + id);
     slots.add(slot); ids.add(id);
   }
-  if (ids.size !== 77) throw Error('Expected 60 models, 9 shore props and 8 skirts');
+  if (ids.size !== 100 || [...layouts.keys()].some(id => !ids.has(id))) throw Error('Incomplete atlas layout');
+  const badges = [...reviewed.values()].filter(it => it.path.startsWith('buildings/painted/'));
+  if (badges.length !== 6 || badges.some(it => it.width !== 128 || it.height !== 128) ||
+      badges.reduce((sum,it) => sum + read(it.path).length,0) > 42*1024) throw Error('Invalid building badges');
   return [...reviewed.keys(), manifestPath];
 }
 

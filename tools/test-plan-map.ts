@@ -94,7 +94,7 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/ui-25d.css', 'src/painted.css'], specs: MAP, why: '2.5D / painted map stylesheets' },
   { files: ['public/sprites/**'], specs: ['selection.spec.ts', 'roster.spec.ts', 'battle-evo.spec.ts', 'regional-dex.spec.ts', 'combat-presentation.spec.ts'],
     why: 'sprites' },
-  { files: ['public/buildings/**'], specs: ['ui-icons.spec.ts', 'map-25d.spec.ts', 'ui-painted.spec.ts'], why: 'building art' },
+  { files: ['public/buildings/**', 'public/buildings/painted/**'], specs: ['selection.spec.ts', 'ui-icons.spec.ts', 'map-25d.spec.ts', 'ui-painted.spec.ts'], why: 'building art' },
   { files: ['public/leaders/**'], specs: ['leaders.spec.ts', 'diplomacy.spec.ts'], why: 'leader portraits' },
   // Rule / AI modules whose numbers the page shows; a spec that imports the module is already selected by the import graph.
   { files: ['src/content/economy.ts', 'src/content/balance.ts', 'src/content/terrain.ts', 'src/core/economy*.ts', 'src/core/city.ts', 'src/core/terrain.ts'],

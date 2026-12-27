@@ -169,3 +169,27 @@ test.describe('narrow desktop (1024×768)', () => {
     })).toBe(true);
   });
 });
+
+test('painted combat previews near the right edge avoid the visible context drawer', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fixture = strengthFixture();
+  await importSave(page, fixture.save);
+  await page.locator('#unit-select').selectOption(String(fixture.unitId));
+  await expect(page.locator('#context-drawer')).toBeVisible();
+  const positions = await page.evaluate(async ({ unitId, targetId }) => {
+    const main = '/src/browser/main.ts', combat = '/src/browser/combat-preview.ts';
+    const { session } = await import(main);
+    const { combatCard, renderCombatCard } = await import(combat);
+    const data = combatCard(session.getView(), unitId, { kind: 'unit', id: targetId });
+    const drawer = document.querySelector('#context-drawer')!.getBoundingClientRect();
+    return [145, 425, 715].map(y => {
+      renderCombatCard(data, { x: drawer.left - 80, y }, 35, false, { cancel() {}, confirm() {} });
+      const card = document.querySelector('#combat-card')!.getBoundingClientRect();
+      return { right: card.right, left: drawer.left, height: card.height };
+    });
+  }, { unitId: fixture.unitId, targetId: fixture.targetId });
+  for (const { right, left, height } of positions) {
+    expect(height).toBeGreaterThan(100);
+    expect(right).toBeLessThanOrEqual(left);
+  }
+});

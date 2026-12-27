@@ -125,3 +125,48 @@ test('debug info (#map-info, developer drawer) shows only with ?dev=1', async ({
   await openScreen(page, 'menu');
   await expect(page.locator('#dev-drawer')).toBeVisible();
 });
+
+test('painted rail groups overflow, preserves warning deduplication and keeps the action centre still', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?theme=painted&seed=12345', { waitUntil: 'networkidle' });
+  const report = await page.evaluate(async () => {
+    const { createNotificationRail } = await import('/src/browser/notification-rail.ts' as string);
+    const { session } = await import('/src/browser/main.ts' as string);
+    const { LEGENDS } = await import('/src/content/faith-legends.ts' as string);
+    const host = document.querySelector<HTMLElement>('#toast-host')!, view = structuredClone(session.getView());
+    const rail = createNotificationRail(host, () => {});
+    const capture = () => ({
+      count: host.querySelectorAll(':scope > .toast').length, more: host.querySelector('.rail-more')?.textContent ?? '',
+      height: host.getBoundingClientRect().height, total: host.querySelectorAll('.toast').length,
+    });
+    const counts = [capture()];
+    for (let i = 1; i <= 13; i++) {
+      rail.push({ id: 1000 + i, title: '消息' + i, icon: '⚗', persistent: i === 1, strategic: i === 2, tone: 'info', target: null });
+      if ([5, 6, 12, 13].includes(i)) counts.push(capture());
+    }
+    view.economy.player.bankrupt = true;
+    const city = view.economy.cities[0];
+    view.expansion.faith.ownCityForeignPressure = { [city.id]: [{ pressure: 100, founderId: 1, legend: Object.keys(LEGENDS)[0] }] };
+    const sync = () => rail.sync(view, false, { unitId: null, cityId: null });
+    sync();
+    const warnings = [...host.querySelectorAll<HTMLElement>('[data-toast]')].filter(el => /预警/.test(el.textContent ?? ""));
+    for (const item of warnings) rail.dismiss(Number(item.dataset.toast));
+    host.querySelector<HTMLButtonElement>('.rail-more')!.click();
+    host.querySelector<HTMLButtonElement>('[data-ignore-routine]')!.click();
+    sync();
+    const remaining = [...host.querySelectorAll<HTMLElement>('[data-toast]')].map(el => el.dataset.toast).sort();
+    const ys = [true, false, true].map(hidden => {
+      document.querySelector<HTMLElement>('#turn-hint')!.hidden = hidden;
+      const box = document.querySelector('#end-turn')!.getBoundingClientRect();
+      return box.top + box.height / 2;
+    });
+    return { counts, warnings: warnings.length, remaining, ys };
+  });
+  expect(report.counts.map(r => r.count)).toEqual([0, 4, 4, 4, 4]);
+  expect(report.counts.map(r => r.more)).toEqual(['', '+1', '+2', '+8', '+8']);
+  expect(report.counts.map(r => r.total)).toEqual([0, 5, 6, 12, 12]);
+  expect(Math.max(...report.counts.map(r => r.height))).toBeLessThanOrEqual(280);
+  expect(report.warnings).toBe(2);
+  expect(report.remaining).toEqual(['1001', '1002']);
+  expect(new Set(report.ys).size).toBe(1);
+});

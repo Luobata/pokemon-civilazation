@@ -1,5 +1,5 @@
 // Painted-only provider. A failed or missing piece falls back to procedural drawing.
-import { blenderArt, releaseAtlas } from './atlas.ts';
+import { blenderArt, releaseAtlas, requestAtlas } from './atlas.ts';
 import type { LandmarkId } from '../../../content/terrain.ts';
 import type { BiomeId } from '../../../content/rules.ts';
 
@@ -51,6 +51,12 @@ export type Style = 'svg' | 'proc' | 'blender';
 const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 export let style: Style = params.get('mapart') === 'svg' ? 'svg' : /^proc(edural)?$/.test(params.get('mapart') ?? '') ? 'proc' : 'blender';
 export const usesAtlas = () => current?.id === 'blender';
+export function requestSiteArt(name: Parameters<typeof requestAtlas>[0]) {
+  const token = epoch;
+  requestAtlas(name, () => {
+    if (token === epoch && usesAtlas()) setMapArt(current);
+  });
+}
 export const miniWanted = () => params.has('city') ? params.get('city') !== 'original' : style !== 'proc';
 let epoch = 0;
 let original: MapArt | undefined, originalRequest: Promise<MapArt> | undefined;
@@ -61,7 +67,7 @@ export async function originalTowns() {
   if (original) return;
   original = result;
   if (usesAtlas()) {
-    current = { ...current!, town: original.town };
+    current!.town = original.town;
     for (const listener of listeners) listener();
   }
 }
@@ -72,7 +78,7 @@ export function chooseArt(next: Style) {
     let art: MapArt | null = null;
     try {
       if (next === 'svg') art = await (await import('./map-art-svg.ts')).loadSvgArt();
-      if (next === 'blender') art = { ...await blenderArt(() => token === epoch), town: original?.town };
+      if (next === 'blender') art = Object.assign(await blenderArt(() => token === epoch), { town: original?.town });
     } catch (error) { console.warn('Map art failed to load', error); }
     if (token !== epoch) return;
     if (next !== 'blender') releaseAtlas();

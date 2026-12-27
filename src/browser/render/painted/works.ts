@@ -17,11 +17,16 @@ export const PAINTED_IMPROVEMENTS: ReadonlySet<ImprovementId> = new Set<Improvem
 export const PAINTED_DISTRICTS: ReadonlySet<DistrictId> = new Set<DistrictId>(DISTRICT_IDS);
 
 /** Washes a painted sprite into the cartographer's parchment-and-sepia ink look (shared by remembered works and cities). */
-export function inkWashCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+export function inkWashCanvas(source: HTMLCanvasElement, preserveAlpha = false): HTMLCanvasElement {
   const { canvas, context: g } = makeCanvas(source.width, source.height);
   g.drawImage(source, 0, 0);
   g.globalCompositeOperation = 'source-atop';
   g.fillStyle = alpha(PARCHMENT, .62); g.fillRect(0, 0, canvas.width, canvas.height);
+  if (preserveAlpha) {
+    // Keep atlas shadows and antialiased edges on exactly the same pixels.
+    g.fillStyle = alpha('#8C6A44', .29); g.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
   g.globalCompositeOperation = 'multiply';
   g.fillStyle = alpha('#8C6A44', .35); g.fillRect(0, 0, canvas.width, canvas.height);
   g.globalCompositeOperation = 'destination-in';

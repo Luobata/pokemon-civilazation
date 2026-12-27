@@ -33,7 +33,7 @@ import { installTrainerCards } from './trainer-card.ts';
 import { movementLabel, renderSelectionPanel } from './selection-panel.ts';
 import { renderResearchPanel } from './research-panel.ts';
 import { renderLeaderPanel, renderLeaderSetup, selectedLeaderId } from './leader-panel.ts';
-import { loadPokemonSprites } from './sprites.ts';
+import { loadPokemonSprites, preloadPixelBuildings } from './sprites.ts';
 import { closeScreen, installScreens, onScreenChange, openScreen, revealPanel } from './screens.ts';
 import { clientGameStarted, clientTurnEnded, initialClientMode, installClient, saveFileViaShell, syncClient } from './shell/client.ts';
 import { renderDiplomacyPanel, hasPendingPeace, pendingCallToArms, reopenCallToArmsDialog } from './diplomacy-panel.ts';
@@ -1270,6 +1270,25 @@ function revealSelection(rightInset: number) {
   if (!position) return;
   const { x, y } = renderer.anchor(position, camera, view.map, canvas.clientWidth);
   if (matchMedia('(orientation: portrait)').matches) {
+    if (theme === 'painted' && document.documentElement.classList.contains('layout-phone')) {
+      const bounds = canvas.getBoundingClientRect();
+      const edges = (selector: string) => [...document.querySelectorAll(selector)].map(el => el.getBoundingClientRect())
+        .filter(r => r.width && r.height && r.top < bounds.bottom && r.bottom > bounds.top);
+      const upper = Math.max(bounds.top, ...edges('.hud-notices, .topbar > *, #toast-host').map(r => r.bottom)) - bounds.top;
+      const drawer = document.querySelector<HTMLElement>('#context-drawer')!;
+      // offsetTop is the final layout position even during the sheet's slide transition.
+      const drawerTop = document.documentElement.classList.contains('drawer-open')
+        ? drawer.offsetTop + drawer.offsetParent!.getBoundingClientRect().top : bounds.bottom;
+      const lower = Math.min(drawerTop, ...edges('.turn-row, #drawer-tab, #unit-action-bar').map(r => r.top)) - bounds.top;
+      const radius = HEX_RADIUS * camera.zoom, m = Math.max(11, Math.min(25, radius * .5));
+      const pad = Math.ceil(1.65 * m + 6);
+      const right = Math.min(bounds.right, ...edges('[data-phone-map=in], [data-phone-map=out]')
+        .filter(r => y + bounds.top + pad >= r.top && y + bounds.top - pad <= r.bottom).map(r => r.left));
+      const dx = Math.max(pad - x, Math.min(0, right - bounds.left - pad - x));
+      const dy = Math.max(upper + pad + .28 * radius - y, Math.min(0, lower - pad - 7 - y));
+      if (dx || dy) { camera.x += dx; camera.y += dy; ui.deferredFocus = null; requestFrame(); }
+      return;
+    }
     const bottom = canvas.clientHeight - document.querySelector<HTMLElement>('#context-drawer')!.offsetHeight
       - document.querySelector<HTMLElement>('#unit-action-bar')!.offsetHeight - 130;
     if (x < 36 || x > canvas.clientWidth - 36) { camera.x += canvas.clientWidth / 2 - x; requestFrame(); }
@@ -1335,6 +1354,7 @@ document.querySelector<HTMLElement>('#audio-settings-root')!.innerHTML = audioSe
   document.querySelector('#theme-settings')!.addEventListener('change', event => {
     theme = (event.target as HTMLInputElement).value === 'painted' ? 'painted' : 'pixel';
     saveTheme(theme); applyTheme(theme);
+    if (theme === 'pixel') preloadPixelBuildings();
     if (storedYields() === null) showYields.checked = defaultYields(theme);
     renderSettings.disabled = theme === 'painted';
     const pixelMode = requestedRenderMode(location.search.replace(/[?&]theme=[^&]*/, ''), (() => { try { return localStorage.getItem(RENDER_MODE_KEY); } catch { return null; } })());

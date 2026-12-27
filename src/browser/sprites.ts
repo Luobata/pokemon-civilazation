@@ -60,9 +60,14 @@ export function loadPokemonSprites(onLoad: () => void): void {
     image.src = pokemonSpritePath(id);
     images.set(id, image);
   }
+  if (document.documentElement.dataset.theme !== 'painted') preloadPixelBuildings();
+}
+
+export function preloadPixelBuildings() {
   for (const id of MAP_BUILDINGS) {
+    if (buildingImages.has(id)) continue;
     const image = new Image();
-    image.onload = onLoad;
+    image.onload = redraw;
     image.src = buildingArtPath(id);
     buildingImages.set(id, image);
   }
