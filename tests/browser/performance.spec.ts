@@ -23,7 +23,10 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const results = [];
-  for (const scenario of scenarios) {
+  // Standalone alternating comparison replays exactly the dense painted workload below.
+  // Repository gates always exercise all four scenarios and every original group.
+  const paired = process.env.PAINTED_COMPARE === '1';
+  for (const scenario of paired ? scenarios.slice(-1) : scenarios) {
     const dense = scenario.name === 'dense-105-units' ? reachableFixture('dense') : null;
     const options: RealGameOptions = { ...scenario, expansionVersion: 1, leaderIds: ['oak', 'lance', 'jenny', 'joy'], personalities: ['expansion', 'expansion', 'expansion', 'expansion'] };
     const game = dense ? null : generateRealGame(options);
@@ -47,7 +50,7 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
     await openDevDrawer(page);
     if (await page.locator('#god').isEnabled()) await page.locator('#god').check();
     await expect(page.locator('#frame-metrics')).toContainText('p95');
-    const measured = await page.evaluate(async combat => {
+    const measured = await page.evaluate(async ({ combat, paired }) => {
       const mainPath = '/src/browser/main.ts', renderPath = '/src/browser/render/index.ts', benchmarkPath = '/src/browser/render/benchmark.ts';
       const { camera, developerAdapter } = await import(mainPath);
       const { createMapRenderer, applyRenderMode } = await import(renderPath);
@@ -62,8 +65,8 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
       };
       type Frames = ReturnType<typeof combatBenchmarkFrames>;
       /** 20 warm-up + 240 measured frames; `pan` moves the camera one pixel per frame (cache miss every frame); `frames`: combat effects per frame. */
-      const measure = (cacheLayers: boolean, pan: boolean, input = view, frames?: Frames, mode: 'flat' | '25d' | 'painted' = 'flat', from = camera) => {
-        const renderer = createMapRenderer(canvas, { cacheLayers, mode }), durations: number[] = [];
+      const measure = (cacheLayers: boolean, pan: boolean, input = view, frames?: Frames, mode: 'flat' | '25d' | 'painted' = 'flat', from = camera, mini = false) => {
+        const renderer = createMapRenderer(canvas, { cacheLayers, mode, ...(mini ? { citadels: () => true } : {}) }), durations: number[] = [];
         for (let frame = 0; frame < 260; frame++) {
           const started = performance.now();
           renderer.render({ view: input, camera: pan ? { ...from, x: from.x + frame } : from, animation: frames?.[frame % frames.length] });
@@ -71,11 +74,11 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
         }
         return stats(durations);
       };
-      const uncached = measure(false, false), cachedStill = measure(true, false), cachedPan = measure(true, true);
+      const uncached = paired ? {} : measure(false, false), cachedStill = paired ? undefined : measure(true, false), cachedPan = paired ? undefined : measure(true, true);
       // Combat effects (handoff-combat-presentation §4): four simultaneous battles between visible units, sampled across
       // their whole length, on the scene as loaded and with the map drawn east-west wrapped (render input only; the game is untouched).
       let combatEffects;
-      if (combat) {
+      if (combat && !paired) {
         const frames = combatBenchmarkFrames(view.units, view.map, 4, 260);
         const wrapped = { ...view, map: { ...view.map, wrap: true as const } };
         combatEffects = { effectsPerFrame: Math.max(...frames.map((frame: { effects: unknown[] }) => frame.effects.length)),
@@ -84,7 +87,7 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
       }
       // Batch 3 (V8–V11): big-event pulses, era forms, a wonder pillar and a night cross-fade, on the wrapped map.
       let eventEffects;
-      if (combat) {
+      if (combat && !paired) {
         const frames = eventBenchmarkFrames(view.units, 260);
         const wrapped = { ...view, map: { ...view.map, wrap: true as const } };
         eventEffects = { effectsPerFrame: Math.max(...frames.map((frame: { effects: unknown[] }) => frame.effects.length)),
@@ -92,7 +95,7 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
       }
       // ui-25d prototype: the same scene drawn in 2.5D (world tilt set for the measurement only, then restored).
       let projection25d;
-      if (combat) {
+      if (combat && !paired) {
         applyRenderMode('25d');
         const fitted = fitCamera(view.map, canvas.clientWidth, canvas.clientHeight);
         projection25d = { direct: measure(false, false, view, undefined, '25d', fitted), cachedStill: measure(true, false, view, undefined, '25d', fitted),
@@ -100,19 +103,26 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
         applyRenderMode('flat');
       }
       // art-gameplay-next.md phase 2: 绘卷 (painted) theme on the same dense scene (direct, cached still, cached pan and animated ambient layer).
-      let painted;
+      let painted, paintedMini;
       if (combat) {
         applyRenderMode('painted');
-        const { loadMapArt } = await import('/src/browser/render/painted/map-art.ts' as string);
+        const { loadMapArt, originalTowns } = await import('/src/browser/render/painted/map-art.ts' as string);
         await loadMapArt();
         const fitted = fitCamera(view.map, canvas.clientWidth, canvas.clientHeight);
         const ambientFrames = Array.from({ length: 260 }, (_, index) => ({ poses: [], effects: [], ambient: index * 34 })) as unknown as Frames;
-        painted = {
-          direct: measure(false, false, view, undefined, 'painted', fitted),
-          cachedStill: measure(true, false, view, undefined, 'painted', fitted),
-          cachedPan: measure(true, true, view, undefined, 'painted', fitted),
-          cachedAmbient: measure(true, false, view, ambientFrames, 'painted', fitted),
-        };
+        const group = (mini: boolean) => ({
+          cachedStill: measure(true, false, view, undefined, 'painted', fitted, mini),
+          cachedPan: measure(true, true, view, undefined, 'painted', fitted, mini),
+          cachedAmbient: measure(true, false, view, ambientFrames, 'painted', fitted, mini),
+        });
+        const { loadCitadels } = await import('/src/browser/render/painted/citadel.ts' as string);
+        const complete = createMapRenderer(canvas, { mode: 'painted', citadels: () => true });
+        complete.render({ view, camera: fitted });
+        await loadCitadels();
+        complete.render({ view, camera: fitted });
+        await originalTowns?.();
+        painted = { ...group(false), ...(!paired ? { direct: measure(false, false, view, undefined, 'painted', fitted) } : {}) };
+        paintedMini = group(true);
         applyRenderMode('flat');
       }
       return {
@@ -121,17 +131,18 @@ test('measure Canvas2D draw time in four reachable late-game scenes including 10
         // Top-level figures stay comparable with earlier reports: every layer drawn directly.
         ...uncached,
         cachedStill, cachedPan, ...(combatEffects ? { combatEffects } : {}), ...(projection25d ? { projection25d } : {}),
-        ...(painted ? { painted } : {}), ...(eventEffects ? { eventEffects } : {}),
+        ...(painted ? { painted, paintedMini } : {}), ...(eventEffects ? { eventEffects } : {}),
         dpr: window.devicePixelRatio,
         viewport: { width: window.innerWidth, height: window.innerHeight },
         userAgent: navigator.userAgent,
       };
-    }, Boolean(dense));
+    }, { combat: Boolean(dense), paired });
     if (dense) expect(measured.visibleUnits).toBeGreaterThanOrEqual(100);
-    if (dense) expect(measured.combatEffects!.effectsPerFrame).toBeGreaterThan(4);
-    if (dense) expect(measured.eventEffects!.effectsPerFrame).toBeGreaterThanOrEqual(6);
+    if (dense && !paired) expect(measured.combatEffects!.effectsPerFrame).toBeGreaterThan(4);
+    if (dense && !paired) expect(measured.eventEffects!.effectsPerFrame).toBeGreaterThanOrEqual(6);
     if (dense) expect(measured.painted!.cachedStill.p95).toBeGreaterThan(0);
     if (dense) expect(measured.painted!.cachedAmbient.p95).toBeGreaterThan(0);
+    if (dense) expect(measured.paintedMini!.cachedPan.samples).toBe(240);
     results.push({ scenario: scenario.name, seed: scenario.seed, round: peakState.round,
       commandSeq: peakState.commandSeq, gameplayVersion: peakState.setup.gameplayVersion,
       invalid: game?.invalid ?? null, rejections: game?.rejections ?? null, expansionVersion: peakState.setup.expansionVersion,

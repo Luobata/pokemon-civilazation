@@ -114,7 +114,7 @@ test('a completed training ground opens unit production in its own city', async 
   const trainingGround = page.locator('[data-production-option="building:trainingGround"]');
   await expect(trainingGround).toContainText('宝可梦中心');
   await expect(trainingGround.locator('.production-option-cost b')).toHaveText('60');
-  await expect(trainingGround.locator('img.production-icon')).toHaveAttribute('src', '/buildings/trainingGround.svg');
+  await expect(trainingGround.locator('img.production-icon')).toHaveAttribute('src', /^\/buildings\/trainingGround\.svg\?v=[a-f0-9]{8}$/);
   await trainingGround.click();
   for (let turn = 0; turn < 35 && !(await state(page)).cities[cityId].buildingIds.includes('trainingGround'); turn++) {
     await page.locator('#end-turn').click({ modifiers: ['Shift'] });
@@ -122,10 +122,10 @@ test('a completed training ground opens unit production in its own city', async 
   // P0-1: the building strip lives in the city's 详情 tab.
   await page.locator('[data-city-section="details"]').click();
   await expect(page.locator('[data-building="trainingGround"]')).toBeVisible();
-  await expect(page.locator('[data-building="trainingGround"] img')).toHaveAttribute('src', '/buildings/trainingGround.svg');
+  await expect(page.locator('[data-building="trainingGround"] img')).toHaveAttribute('src', /^\/buildings\/trainingGround\.svg\?v=[a-f0-9]{8}$/);
   await page.locator('[data-building="trainingGround"]').click();
   await expect(page.locator('[data-production-kind="pokemon"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.building-detail-head img')).toHaveAttribute('src', '/buildings/trainingGround.svg');
+  await expect(page.locator('.building-detail-head img')).toHaveAttribute('src', /^\/buildings\/trainingGround\.svg\?v=[a-f0-9]{8}$/);
   await expect(page.locator('#building-detail')).toContainText('经验 +20');
   await expect(page.locator('[data-production-option="pokemon:bulbasaur"] img.production-icon')).toHaveAttribute('src', pokemonSpritePath('bulbasaur'));
   await page.screenshot({ path: 'test-results/screenshots/context-training-ground.png', fullPage: false });

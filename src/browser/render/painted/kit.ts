@@ -97,20 +97,48 @@ export function bucket(devicePixels: number): number {
   return Math.ceil(2 ** (Math.ceil(Math.log2(Math.max(4, devicePixels)) * 8 - 1e-9) / 8));
 }
 
-/** Bounded sprite cache (cleared wholesale when full: sprites are cheap to rebake and zoom changes are rare). */
+/** Painted sprite caches share a pixel budget on phones. Dropping a reference is safe even
+ * when the current draw still borrows a sprite. Only exclusive terrain chunks are zeroed. */
+type Entry = { bytes: number; evict: () => void };
+const recent = new Set<Entry>();
+let used = 0;
+export const spriteBytes = () => used;
+let touch: boolean | undefined;
+function footprint(value: unknown) {
+  if (!value || typeof value !== 'object') return 0;
+  const pixels = (c: unknown) => c instanceof HTMLCanvasElement ? c.width * c.height * 4 : 0;
+  return pixels(value) || Object.values(value).reduce<number>((sum, c) => sum + pixels(c), 0);
+}
 export function spriteCache<T>(cap: number) {
-  const map = new Map<string, T>();
+  const map = new Map<string, T>(), entries = new Map<string, Entry>();
+  function clear() {
+    for (const e of entries.values()) { recent.delete(e); used -= e.bytes; }
+    entries.clear(); map.clear();
+  }
   return {
     get(key: string, make: () => T): T {
       let value = map.get(key);
       if (value === undefined) {
-        if (map.size >= cap) map.clear();
+        if (map.size >= cap) clear();
         value = make();
         map.set(key, value);
+        touch ??= typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+        if (touch) {
+          const bytes = footprint(value);
+          const entry = { bytes, evict() { entries.delete(key); map.delete(key); } };
+          entries.set(key, entry); recent.add(entry); used += bytes;
+          while (used > 17 * 1024 * 1024) {
+            const first = recent.values().next().value!;
+            recent.delete(first); used -= first.bytes; first.evict();
+          }
+        }
+      } else if (touch) {
+        const e = entries.get(key);
+        if (e) { recent.delete(e); recent.add(e); }
       }
       return value;
     },
-    clear() { map.clear(); },
+    clear,
   };
 }
 

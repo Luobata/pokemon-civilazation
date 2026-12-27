@@ -17,11 +17,6 @@
     <main class="app play-shell">
       <header class="topbar">
         <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path fill="#3D7564" stroke="#E6B85C" stroke-width="2" d="M9 3h14l6 10v8l-6 8H9l-6-8v-8Z"/><path fill="#183137" d="M6 14h20v6H6z"/><path fill="#F1EAD8" d="M12 10h8v14h-8z"/><path fill="#D3655C" d="M12 10h8v6h-8z"/><path fill="#F1EAD8" d="M10 15h12v4H10z"/><path fill="#E6B85C" d="M14 15h4v4h-4z"/></svg></div><div><strong>宝可梦 × 文明</strong><small>原野图鉴 · 探索、建设与征服</small><p id="map-info" role="status">正在生成地图…</p></div></div>
-        <div id="city-art" role="group" aria-label="城邦外观">
-          <span id="city-art-name"></span>
-          <button type="button" data-city-art="original" aria-pressed="false">原版</button>
-          <button type="button" data-city-art="mini" aria-pressed="true" disabled>微缩城邦</button>
-        </div>
         <div class="hud-stats">
           <div class="round-block"><small>当前轮次</small><strong id="round-display">— <span>/ 100</span></strong></div>
           <div class="hud-resources" aria-label="资源总览">
@@ -133,6 +128,18 @@
       <section class="screen screen-menu" id="screen-menu" data-screen="menu" role="dialog" aria-modal="true" aria-labelledby="screen-title-menu" hidden>
         <header class="screen-head"><h2 id="screen-title-menu">游戏菜单</h2><button type="button" class="screen-close" data-close-screen aria-label="关闭游戏菜单">×</button></header>
         <div class="screen-body">
+          <details id="art-options"><summary>画风</summary>
+            <div role="group" aria-label="地图画法">
+              <button type="button" data-mapart="blender">暖润绘卷</button>
+              <button type="button" data-mapart="svg">原版地图</button>
+              <button type="button" data-mapart="proc">经典手绘</button>
+            </div>
+        <div id="city-art" role="group" aria-label="城邦外观">
+          <span id="city-art-name"></span>
+          <button type="button" data-city-art="original" aria-pressed="false">原版</button>
+          <button type="button" data-city-art="mini" aria-pressed="true">微缩城邦</button>
+        </div>
+          </details>
           <div class="menu-links"><a href="/guide.html" target="_blank">训练家手册 ↗</a><a href="/multiplayer.html">联机大厅 ↗</a><a href="/editor.html" target="_blank">内容编辑器 ↗</a></div>
           <div id="audio-settings-root"></div>
           <section id="controls" aria-label="游戏与存档控制">

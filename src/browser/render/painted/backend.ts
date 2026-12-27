@@ -19,21 +19,23 @@ import { DISTRICT_COLORS, MAX_COLORS, PARTICLE_CAP, YIELD_MIN_RADIUS, blit, cach
 import type { Draw, LayerCache, LayerStat, RenderStats, RendererOptions } from '../overlays.ts';
 import { createChunkCache } from '../chunks25d.ts';
 import { neighbourIndexOf } from '../projection.ts';
-import type { MapScene, SceneCity, SceneUnit, UnitMarkIdentity } from '../scene.ts';
+import { buildScene, type MapRenderInput, type MapScene, type SceneCity, type SceneUnit, type UnitMarkIdentity } from '../scene.ts';
 import { lensToneColor } from '../lens.ts';
 import { districtArt, improvementArt } from './works.ts';
 import type { WorkArt } from './works.ts';
 import type { SceneLens } from '../lens.ts';
 import { drawAmbientSky, drawWaterShimmer } from './ambient.ts';
 import { drawFogPainted, drawNightShade, fillChart } from './fog.ts';
-import { fillPaper } from './paper.ts';
+import { drawSheetEdge, fillPaper } from './paper.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, darken, hexPath, lighten } from './kit.ts';
 import { drawBasePainted } from './terrain.ts';
 import { MEDALLION, TOWN, medallionFrame, plate, rememberedTownSprite, townSprite, typeBadge, yieldRow } from './tokens.ts';
 import type { TownLook } from './tokens.ts';
 import { drawIcon } from '../../map-icons.ts';
-import { citadelSprite } from './citadel.ts';
-import { loadMapArt, mapArtKey } from './map-art.ts';
+import { citadelSprite, rememberedCitadelSprite } from './citadel.ts';
+import { counters, mobileCache } from './mobile.ts';
+import { roadLinks } from './wash.ts';
+import { loadMapArt, mapArtKey, usesAtlas } from './map-art.ts';
 
 const ROLE_MARK = { settler: '拓', builder: '工', trader: '商' } as const;
 /**
@@ -46,6 +48,22 @@ export const FAR_ZOOM = .7;
 export const GHOST_LABEL_ZOOM = 1.6;
 const OUTLINE = '#22170D', BRASS = '#E2BE6E';
 
+/** Camera motion, poses and the ambient clock do not change the public map. The view
+ * is replaced on commands. Take a value snapshot of UI inputs (including mutable
+ * arrays) so a changed lens, selection, route or inspector never reuses old marks. */
+export function paintedSceneCache() {
+  let previous: PlayerView | undefined, key = '', scene: MapScene | undefined;
+  return (input: MapRenderInput & { camera?: Camera; animation?: AnimationFrame }) => {
+    const { view, ...ui } = input;
+    delete ui.camera; delete ui.animation;
+    const next = mapTilt() + JSON.stringify(ui);
+    if (!scene || previous !== view || next !== key) {
+      previous = view; key = next; scene = buildScene({ view, ...ui });
+    }
+    return scene;
+  };
+}
+
 export type PaintedBackend = {
   render(scene: MapScene, camera: Camera, frame?: AnimationFrame, view?: PlayerView): RenderStats;
   invalidate(): void;
@@ -54,7 +72,7 @@ export type PaintedBackend = {
 };
 
 type Bounds = Point & { halfWidth: number; halfHeight: number };
-type Ctx = Draw & { dpr: number; miniature: boolean; occupied: Bounds[]; northFlags: Map<number, number>; typeOf(unit: UnitMarkIdentity): TypeId | null };
+type Ctx = Draw & { viewer?: number; dpr: number; miniature: boolean; occupied: Bounds[]; northFlags: Map<number, number>; typeOf(unit: UnitMarkIdentity): TypeId | null };
 /** Medallion radius (CSS px) for a tile radius. */
 const medallionRadius = (radius: number) => Math.max(11, Math.min(25, radius * .5));
 /** The medallion centre sits a little above the tile centre; its pole stands on the front of the tile. */
@@ -104,7 +122,8 @@ function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks =
   const extent = m * (o.max ? 1.65 : 1.12);
   d.occupied.push({ ...c, halfWidth: extent, halfHeight: Math.max(extent, m * 1.32) });
   if (o.max) maxHalo(g, c, m, o.max.phase);
-  const frame = medallionFrame({ ownerId: unit.ownerId, color: ownerColor(unit.ownerId), hostile: Boolean(o.hostile), spent: Boolean(o.spent) }, mb);
+  const color = usesAtlas() && o.hostile ? '#db3c34' : usesAtlas() && unit.ownerId === d.viewer ? '#229b79' : ownerColor(unit.ownerId);
+  const frame = medallionFrame({ ownerId: unit.ownerId, color, hostile: Boolean(o.hostile), spent: Boolean(o.spent) }, mb);
   g.drawImage(frame, c.x - MEDALLION.cx * m, c.y - MEDALLION.cy * m, frame.width * k, frame.height * k);
   const box = Math.round(m * 1.62), smoothing = g.imageSmoothingEnabled;
   g.imageSmoothingEnabled = false;
@@ -178,13 +197,14 @@ function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
     const s = toScreen(pose.position, camera), point = { x: s.x + d.shift, y: s.y };
     if (!d.onscreen(point)) continue;
     const posedItem = scene.units.find(item => item.unit.id === pose.unit.id), hp = posedItem?.hp;
+    const marks = posedItem ? { ...posedItem, spent: posedItem.actionLeft === 0, hp } : {};
     if (pose.alpha !== undefined || pose.grey) {
       g.save(); g.globalAlpha = Math.max(0, Math.min(1, pose.alpha ?? 1));
       if (pose.grey) g.filter = 'grayscale(1) brightness(.8)';
-      medallion(d, pose.unit, point); g.restore();
+      medallion(d, pose.unit, point, marks); g.restore();
       continue;
     }
-    medallion(d, pose.unit, point, { hp, max: posedItem?.max }, pose.scale ?? (posedItem?.max ? MAX_MEDALLION_SCALE : 1));
+    medallion(d, pose.unit, point, marks, pose.scale ?? (posedItem?.max ? MAX_MEDALLION_SCALE : 1));
     if (pose.evolution && pose.evolution.white > 0 && pose.unit.kind === 'pokemon') {
       const m = medallionRadius(radius) * (pose.scale ?? 1), c = medallionCentre(point, radius), box = Math.round(m * 1.62);
       g.save(); g.globalAlpha = Math.min(1, pose.evolution.white);
@@ -225,7 +245,7 @@ function drawRememberedCities(d: Ctx) {
   for (const city of scene.rememberedCities) {
     const p = centers[city.index];
     if (!d.onscreen(p)) continue;
-    const town = rememberedTownSprite(cityTownLook(city), R, squash);
+    const town = (d.miniature ? rememberedCitadelSprite(scene, city, R) : undefined) ?? rememberedTownSprite(cityTownLook(city), R, squash);
     g.drawImage(town, p.x - TOWN.ox * radius, p.y - TOWN.oy * radius, town.width * k, town.height * k);
   }
   g.restore();
@@ -636,11 +656,12 @@ function drawNight(all: readonly Ctx[], frame: AnimationFrame) {
   // cached while the camera holds still, and the unexplored cloud is dark already.
   g.fillStyle = 'rgba(14,22,58,.24)'; g.fillRect(-8, -8, d.width + 16, d.height + 16);
   // The edge of sight: the sides of visible tiles that face a tile out of sight, a little inside the visible tile.
-  const glow = new Path2D();
+  const glow = new Path2D(), moonlight = usesAtlas() ? new Path2D() : null;
   for (const item of all) for (const tile of scene.tiles) {
     if (!tile.visible || !tile.biome) continue;
     const p = item.centers[tile.index];
     if (!item.onscreen(p)) continue;
+    if (moonlight) addHex(moonlight, p.x, p.y, radius + .4, squash);
     for (let direction = 0; direction < 6; direction++) {
       const other = neighbourIndexOf(scene, tile.index, direction);
       if (other < 0 || scene.tiles[other].visible) continue;
@@ -649,6 +670,8 @@ function drawNight(all: readonly Ctx[], frame: AnimationFrame) {
       glow.moveTo(pa.x + nx, pa.y + ny); glow.lineTo(pb.x + nx, pb.y + ny);
     }
   }
+  // The wash on visible land keeps the darker forest canopies distinct from chart ink.
+  if (moonlight) { g.fillStyle = 'rgba(255,235,177,.05)'; g.fill(moonlight); }
   g.lineCap = 'round'; g.lineJoin = 'round';
   g.strokeStyle = 'rgba(255,184,92,.2)'; g.lineWidth = Math.max(4, radius * .2); g.stroke(glow);
   g.strokeStyle = 'rgba(255,212,140,.42)'; g.lineWidth = Math.max(1.2, radius * .05); g.stroke(glow);
@@ -668,7 +691,7 @@ function drawRevealFades(g: CanvasRenderingContext2D, scene: MapScene, fades: re
       for (const index of fade.visible) if (onscreen(centres[index])) chart.push(centres[index]);
     }
     // Remembered tiles come into sight from under the chart; explored tiles are drawn out of the blank paper.
-    if (chart.length) fillChart(g, chart, radius, squash, copies[0][0]);
+    if (chart.length) fillChart(g, chart, radius, squash, copies[0][0], scene);
     if (blank.length) fillPaper(g, scene, blank, radius, squash, copies[0][0]);
   }
   g.restore();
@@ -694,13 +717,37 @@ function typeReader(view: PlayerView | undefined): (unit: UnitMarkIdentity) => T
   return reader;
 }
 
+// 64-bit FNV-1a over canonical public layer inputs. A view is immutable between commands.
+function hash(data: unknown) {
+  const text = JSON.stringify(data);
+  let hi = 0xcbf29ce4, lo = 0x84222325;
+  for (let i = 0; i < text.length; i++) {
+    lo = (lo ^ text.charCodeAt(i)) >>> 0;
+    const product = lo * 435;
+    hi = (Math.imul(hi, 435) + (lo << 8) + Math.floor(product / 4294967296)) >>> 0;
+    lo = product >>> 0;
+  }
+  return hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0');
+}
+const signatures = new WeakMap<PlayerView | MapScene, { terrain: string; fog: string }>();
+function signaturesFor(scene: MapScene, view?: PlayerView) {
+  const source = view ?? scene, known = signatures.get(source);
+  if (known) return known;
+  const built = [...scene.improvements, ...scene.districts, ...scene.cities, ...scene.rememberedCities].map(it => it.index);
+  const terrain = hash([scene.seed, scene.width, scene.height, !!scene.wrap, view?.playerId, scene.tiles.map(t => t.biome),
+    scene.terrain, scene.coastEdges, scene.territoryEdges, built, [...roadLinks(scene)]]);
+  const result = { terrain, fog: hash(scene.fog) };
+  signatures.set(source, result);
+  return result;
+}
 export function createPaintedRenderer(canvas: HTMLCanvasElement, options: RendererOptions = {}): PaintedBackend {
   // The authored map art (map-art.ts) loads in the background; the procedural props stand in until it is installed.
   void loadMapArt();
-  const caching = options.cacheLayers ?? true, chunks = createChunkCache();
-  let fog: LayerCache | null = null, generation = 0, lastView = '', zeros = new Float32Array(0);
+  const caching = options.cacheLayers ?? true, chunks = createChunkCache(), mobile = mobileCache();
+  let phone = false;
+  let fog: LayerCache | null = null, generation = 0, lastGeometry = '', zeros = new Float32Array(0);
   return {
-    invalidate() { generation++; chunks.clear(); },
+    invalidate() { generation++; chunks.clear(); mobile.clear(); fog = null; },
     pick(point, camera) { return worldToHex(toWorld(point, camera)); },
     lift() { return 0; },
     render(scene, camera, frame = EMPTY_FRAME, view) {
@@ -729,23 +776,31 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
         northFlags.set(neighbourIndexOf(scene, city.index, 2), -1);
         northFlags.set(neighbourIndexOf(scene, city.index, 1), 1);
       }
-      const all: Ctx[] = copies.map(copy => ({ occupied, miniature, northFlags, context, width, height, radius, centers: copy.centers, onscreen, scene, shift: copy.shift, span, budget, squash, liftAt: () => 0, dpr, typeOf }));
+      const all: Ctx[] = copies.map(copy => ({ viewer: view?.playerId, occupied, miniature, northFlags, context, width, height, radius, centers: copy.centers, onscreen, scene, shift: copy.shift, span, budget, squash, liftAt: () => 0, dpr, typeOf }));
       const indexOf = (hex: Hex) => hexToIndex(hex, scene);
-      const viewKey = `${generation}|${mapArtKey()}|painted${squash}|${deviceWidth}x${deviceHeight}@${dpr}|${camera.x},${camera.y},${camera.zoom}`;
-      const settled = viewKey === lastView;
-      lastView = viewKey;
+      // Arrival of a texture is a settled frame even with reduced motion and no further ticks.
+      const geometry = `${squash}|${deviceWidth}x${deviceHeight}@${dpr}|${camera.x},${camera.y},${camera.zoom}`;
+      const viewKey = `${generation}|${mapArtKey()}|${geometry}`;
+      const settled = geometry === lastGeometry;
+      lastGeometry = geometry;
       const baseArgs = (target: CanvasRenderingContext2D) => ({ context: target, scene: baseScene, lifts: zeros, radius, zoom: camera.zoom, squash, copies: copies.map(copy => copy.centers), width, height, ownerColor });
-      const builtKey = [...new Set([...scene.improvements.map(item => item.index), ...scene.districts.map(item => item.index),
-        ...scene.cities.map(item => item.index), ...scene.rememberedCities.map(item => item.index)])].sort((a, b) => a - b).join(',');
-      const terrainKey = `${scene.tiles.map(tile => tile.biome ?? '-').join(',')}|${scene.terrain ? `${scene.terrain.hills.length}.${scene.terrain.rivers.length}.${scene.terrain.landmarks.length}` : ''}|${scene.territoryEdges.map(edge => `${edge.index}.${edge.direction}.${edge.ownerId}`).join(',')}|b:${builtKey}`;
+      const signature = signaturesFor(scene, view);
       // Night (phase 6): once it has fully fallen (no fade playing), its out-of-sight shade on the blank paper and the sheet's margins
       // is baked into the terrain chunks — `night` on the base scene means "bake it" — so panning at night costs no more than by day.
       const bakedNight = scene.night && frame.night === undefined;
+      const terrainKey = `${generation}|${mapArtKey()}|${signature.terrain}|n${+bakedNight}`;
       const baseScene = bakedNight === scene.night ? scene : nightless(scene);
       let baseStat: LayerStat;
       if (caching) {
-        baseStat = chunks.draw({ context, scene: baseScene, lifts: zeros, camera, squash, dpr, shifts: copies.map(copy => copy.shift), width, height, shakeX, shakeY,
-          key: `${generation}|painted|${mapArtKey()}|${scene.seed}|n${bakedNight ? 1 : 0}|${terrainKey}`, settled, ownerColor, paint: drawBasePainted, fogReach: { rows: 3, cols: 2 } });
+        const small = Math.min(width, height) <= 600 && matchMedia('(pointer: coarse)').matches;
+        if (phone !== small) { mobile.clear(); chunks.clear(); phone = small; }
+        // The shared desktop chunk guard is narrower than the deckled side margins.
+        // Complete the paper underneath them without expanding a single 2.5D chunk.
+        if (!phone && !scene.wrap && usesAtlas() && (centers[0].x > -radius*3 || centers.at(-1)!.x < width+radius*3)) {
+          drawSheetEdge(context, scene, centers[0], radius, squash, { left: 0, right: width, top: 0, bottom: height }, bakedNight);
+        }
+        baseStat = (phone ? mobile : chunks).draw({ context, scene: baseScene, lifts: zeros, camera, squash, dpr, shifts: copies.map(copy => copy.shift), width, height, shakeX, shakeY,
+          key: phone ? terrainKey + signature.fog : terrainKey, settled, ownerColor, paint: drawBasePainted, fogReach: { rows: 3, cols: 2 } });
         if (baseStat === 'direct') drawBasePainted(baseArgs(context));
       } else { drawBasePainted(baseArgs(context)); baseStat = 'off'; }
 
@@ -756,9 +811,10 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
         const night = nightNow;
         const paint = (target: CanvasRenderingContext2D) => {
           const args = { context: target, scene, radius, squash, copies: copies.map(copy => copy.centers), onscreen, ownerColor, night };
+          if (phone) counters.fogRedraws++;
           drawFogPainted(args); drawNightShade(args, !bakedNight);
         };
-        const key = `${viewKey}|${scene.fog.join(',')}|${terrainKey.length}|b:${builtKey}|${night}|${bakedNight ? 1 : 0}`;
+        const key = `${viewKey}|${signature.fog}|${terrainKey}|${night}|${bakedNight ? 1 : 0}`;
         if (!caching) { paint(context); fogStat = 'off'; }
         else if (fog?.key === key) { blit(context, fog.canvas, dpr, shakeX, shakeY); fogStat = 'hit'; }
         else if (!settled) { paint(context); fogStat = 'direct'; }
@@ -783,6 +839,26 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       }
       context.imageSmoothingEnabled = true;
       if (scene.lens) drawLens(all, scene.lens);
+      if (usesAtlas() && (scene.lens?.id === 'territory' || scene.inspected !== null)) {
+        context.save(); context.setLineDash([radius*.10, radius*.09]); context.lineWidth = Math.max(1, radius*.034);
+        const sides = new Map(scene.territoryEdges.map(e => [e.index*6+e.direction, e.ownerId]));
+        for (const e of scene.territoryEdges) {
+          const other = neighbourIndexOf(scene, e.index, e.direction);
+          const opposite = sides.get(other*6+(e.direction+3)%6);
+          if (opposite === undefined || opposite === e.ownerId) continue;
+          if (scene.lens?.id !== 'territory' && scene.inspected !== e.index && scene.inspected !== other) continue;
+          const crossing = scene.terrain?.rivers.some(it => it.index === e.index && it.links.includes(e.direction));
+          for (const { centers } of all) {
+            const p = centers[e.index];
+            if (!onscreen(p)) continue;
+            const [a,b] = EDGE_CORNERS[e.direction].map(i => corner(p, radius*.91, squash, i));
+            context.strokeStyle = lighten(ownerColor(e.ownerId ?? null), .45); context.beginPath(); context.moveTo(a.x,a.y);
+            if (crossing) { context.lineTo(a.x*.68+b.x*.32, a.y*.68+b.y*.32); context.moveTo(a.x*.32+b.x*.68, a.y*.32+b.y*.68); }
+            context.lineTo(b.x,b.y); context.stroke();
+          }
+        }
+        context.restore();
+      }
       for (const item of all) drawTradeRoutes(item);
       for (const item of all) drawCities(item);
       for (const item of all) drawRememberedCities(item);

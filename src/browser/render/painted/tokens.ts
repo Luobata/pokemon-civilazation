@@ -8,7 +8,7 @@ import { TYPE_COLORS } from '../../../content/type-colors.ts';
 import type { Point } from '../../camera.ts';
 import { TYPE_SYMBOLS } from '../../ui-icons.ts';
 import { SERIF, alpha, bucket, dab, darken, lighten, makeCanvas, mix, spriteCache } from './kit.ts';
-import { mapArt, mapArtKey } from './map-art.ts';
+import { usesAtlas, mapArt, mapArtKey } from './map-art.ts';
 import type { TownEra } from './map-art.ts';
 import { inkWashCanvas } from './works.ts';
 
@@ -36,7 +36,7 @@ export const MEDALLION = { width: 3, height: 3.1, cx: 1.5, cy: 1.3, ground: 1.55
 const frames = spriteCache<HTMLCanvasElement>(96);
 /** The baked frame (shadow, pole, pennant tails, ring, inner disc, civ number) for a radius of `m` device px. */
 export function medallionFrame(look: MedallionLook, m: number): HTMLCanvasElement {
-  return frames.get(`${look.ownerId}|${look.color}|${look.hostile ? 1 : 0}${look.spent ? 1 : 0}|${m}`, () => {
+  return frames.get(`${mapArtKey()}|${look.ownerId}|${look.color}|${look.hostile ? 1 : 0}${look.spent ? 1 : 0}|${m}`, () => {
     const { canvas, context: g } = makeCanvas(m * MEDALLION.width, m * MEDALLION.height), cx = m * MEDALLION.cx, cy = m * MEDALLION.cy, gy = cy + m * MEDALLION.ground;
     const base = look.spent ? mix(look.color, '#9A958A', .55) : look.color, line = Math.max(1, m * .07);
     dab(g, cx + m * .15, gy, m * .75, m * .26, '#140E08', .55);
@@ -51,7 +51,12 @@ export function medallionFrame(look: MedallionLook, m: number): HTMLCanvasElemen
       g.fillStyle = fill; g.fill(); g.strokeStyle = OUTLINE; g.lineWidth = line * .8; g.stroke();
     }
     if (look.hostile) {
-      g.beginPath(); g.arc(cx, cy, m * 1.13, 0, Math.PI * 2); g.strokeStyle = OUTLINE; g.lineWidth = m * .2; g.stroke();
+      g.beginPath();
+      if (usesAtlas()) {
+        for (const [x,y] of [[0,-1.14],[1.12,-.68],[1.12,.66],[0,1.42],[-1.12,.66],[-1.12,-.68]]) g.lineTo(cx+x*m, cy+y*m);
+        g.closePath(); g.fillStyle = '#491c1b'; g.fill();
+      } else g.arc(cx, cy, m * 1.13, 0, Math.PI * 2);
+      g.strokeStyle = OUTLINE; g.lineWidth = m * .2; g.stroke();
       g.strokeStyle = '#E5554A'; g.lineWidth = m * .11; g.stroke();
     }
     // The metal ring in the civ colour, lit from the upper left, with the colour-blind pattern.
@@ -166,7 +171,7 @@ function wonderSpire(g: CanvasRenderingContext2D, x: number, y: number, s: numbe
 /** The baked town and its night window glow, for a tile radius bucket R (device px). */
 export function townSprite(look: TownLook, R: number, sq: number) {
   const tier = townTier(look.population), era: TownEra = look.era ?? 'early', dmg = (look.damage ?? 0) >= .45 ? 2 : (look.damage ?? 0) > 0 ? 1 : 0;
-  return towns.get(`${look.color}|t${tier}|${era}|${look.capital ? 1 : 0}|${Math.min(look.wonders, 1)}|d${dmg}|${R}|${sq}|${mapArtKey()}`, () => {
+  return towns.get(`${look.color}|t${tier}|${era}|${look.capital ? 1 : 0}|${Math.min(look.wonders, 1)}|d${dmg}|${R}|${sq}|${mapArtKey()}|${!!mapArt()?.town}`, () => {
     const art = mapArt()?.town?.(look, R, sq);
     if (art) return art;
     const { canvas, context: g } = makeCanvas(R * TOWN.width, R * TOWN.height), ox = R * TOWN.ox, oy = R * TOWN.oy;
@@ -211,7 +216,7 @@ export function townSprite(look: TownLook, R: number, sq: number) {
 /** A remembered city washed into sepia-and-parchment ink so it blends into the fog chart. */
 export function rememberedTownSprite(look: TownLook, R: number, sq: number): HTMLCanvasElement {
   const tier = townTier(look.population), era: TownEra = look.era ?? 'early';
-  return rememberedTowns.get(`${look.color}|t${tier}|${era}|${look.capital ? 1 : 0}|${R}|${sq}|${mapArtKey()}`, () =>
+  return rememberedTowns.get(`${look.color}|t${tier}|${era}|${look.capital ? 1 : 0}|${R}|${sq}|${mapArtKey()}|${!!mapArt()?.town}`, () =>
     inkWashCanvas(townSprite({ ...look, damage: 0 }, R, sq).town));
 }
 

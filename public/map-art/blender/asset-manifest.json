@@ -1,0 +1,495 @@
+{
+  "version": "8a216b12",
+  "assets": [
+    {
+      "path": "buildings/README.md",
+      "sha256": "1922d593e9610bc2ee1200e7abc3b1942385869a125430bb9fdde8826fb725ac"
+    },
+    {
+      "path": "buildings/headquarters.svg",
+      "sha256": "99d4a2b677f6c6ae69a7b5b0d1006142e1da34c6cef12033c37bd966a566413d",
+      "width": 96,
+      "height": 80
+    },
+    {
+      "path": "buildings/meetingHall.svg",
+      "sha256": "1f426ab5655992c664dd5c689122294625a1c312d74518e6fade0c5573043b28",
+      "width": 96,
+      "height": 80
+    },
+    {
+      "path": "buildings/observatory.svg",
+      "sha256": "09a98fa04c5d735a2dfc6336fe69d95f7dea9ded6dd3408181134ec4c78c7902",
+      "width": 96,
+      "height": 80
+    },
+    {
+      "path": "buildings/pasture.svg",
+      "sha256": "1bc69cd26187ac6e9b8f3b2266157ca131a32d164f41193e1f2022076c107b35",
+      "width": 96,
+      "height": 80
+    },
+    {
+      "path": "buildings/trainingGround.svg",
+      "sha256": "85b75417c85de65dd5269dce3456a5914dd311e45725c56de0366d3003510ffa",
+      "width": 96,
+      "height": 80
+    },
+    {
+      "path": "buildings/workshop.svg",
+      "sha256": "45174308f63436ecc7773c5d84d58c73fe0550cdcc1196af5d68abe28e25f0a5",
+      "width": 96,
+      "height": 80
+    },
+    {
+      "path": "trainers/README.md",
+      "sha256": "64a19cccbc8081bb42a6bd26cc0cf7774930d890db93b2bc20e1810705807dab"
+    },
+    {
+      "path": "trainers/dragonWarden.svg",
+      "sha256": "3aef1759c39a296f2b764e7532a8255d4c528258ce0e1b6794dc9edb9a738793",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "trainers/forgeSmith.svg",
+      "sha256": "278e6f0f8228401f1a93354cd3eb38eaa9b3b16d823f3e15f6c7d40058c883b8",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "trainers/frostRider.svg",
+      "sha256": "fd6dee4bdeaf66105b9f5649a03890211e51bd7966a2601bf696271caca6becd",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "trainers/grovePoet.svg",
+      "sha256": "97da07e699f54782f256fcee7be0aa2733cc95f691de37d5f8f3fc675c671b9e",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "trainers/mountainGuide.svg",
+      "sha256": "dda949d855f55e3a413add7791f6f524a305916991bc056f703b4bca07c0b145",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "trainers/sparkTinker.svg",
+      "sha256": "9128a520e9eda72fcb0503c1f54d6d3b6e4e02ab7375a67711b805df96c3c569",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "trainers/spiritMedium.svg",
+      "sha256": "970bc46133ef86f8b649579fe67bc8f0a7f0f38ed3003aa4a73e3def6a3cfef5",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "trainers/tideSurfer.svg",
+      "sha256": "a6a95bda26faac004876037e9b8a48521f18acb08764bdb4b4eec4968dfc077b",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "map-art/README.md",
+      "sha256": "402ec4f2513a787f6dc1377c0cc3c54e96c278f6b3bed7e078f25fabaad56ea0"
+    },
+    {
+      "path": "map-art/blender/atlas-manifest.json",
+      "sha256": "1e7e2d6d2254b71edc2f2037261d4b01a5e0077511bbe1fbc5b085f2ac439879"
+    },
+    {
+      "path": "map-art/blender/citadel-skirts.webp",
+      "sha256": "48be5149fb780537973e681ca4a9ec29cf6cf87eae5b0a0d3becee095e7d9eb9",
+      "width": 1024,
+      "height": 512
+    },
+    {
+      "path": "map-art/blender/flora-atlas.webp",
+      "sha256": "9cc03cfa5c3563a66e6111f2bfed0dc8c4a70d7d2427df40b37bf8bdfec6a480",
+      "width": 2040,
+      "height": 2040
+    },
+    {
+      "path": "map-art/blender/ground/desert.webp",
+      "sha256": "9a5b77ad57fc9b484a6e1386a25f22eb02889d29bfdb9d8dcdf8634f46da3371",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "map-art/blender/ground/forest.webp",
+      "sha256": "66d5c2c3d30c0e6d904831dc3df80a9cd01563021b756396ce75ddcc103a840c",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "map-art/blender/ground/grass.webp",
+      "sha256": "a053eef23bad6d9fefe4ff0cb3cb9e3c1af306e5186061e17e2e14f92062f03c",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "map-art/blender/ground/rock.webp",
+      "sha256": "5fc8271438d67b9ed404453c3f7a5a358776d707f1ec44d4ee8d1c5454e79da9",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "map-art/blender/ground/snow.webp",
+      "sha256": "db4fc018598960aac46b3228aadce0d088fde34fd225b3ccbf66aa5bf448bdae",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "map-art/blender/ground/water.webp",
+      "sha256": "5dca93acba8483fbce9fb5955f01b33672a29f26fef80d5fb7c3d60152f8b456",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "map-art/blender/paper-tile.webp",
+      "sha256": "90db0c8a6fd012e5b309a07a51372711d04cb2ef7b940b87f4af0a6c60348a6e",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "map-art/blender/relief-atlas.webp",
+      "sha256": "315aa857ad646ff8697edbb5ca6ebe994e91ba100ac42d99a8c6a94ae7b81fbc",
+      "width": 2040,
+      "height": 1360
+    },
+    {
+      "path": "map-art/blender/shore-ground-atlas.webp",
+      "sha256": "3c6cd406f0a7fa511f5619d90f6b53ee8a1482593d632b009f65fae51349afb3",
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "path": "map-art/painted/bush-berry.svg",
+      "sha256": "746f871b31e6ca87be2f3300ab507da6f17e8c2cadc4d89efa10ad15dc10cf8b",
+      "width": 40,
+      "height": 27
+    },
+    {
+      "path": "map-art/painted/bush.svg",
+      "sha256": "417d93942b67fb4c421a56e6089882c83a621921a7869fca83a02c9ba588d25c",
+      "width": 40,
+      "height": 27
+    },
+    {
+      "path": "map-art/painted/cactus-pad.svg",
+      "sha256": "c881c26b21ea6dde0108def4ef9e7ce966a30ea569fd094b97e07406c0c5d03d",
+      "width": 38,
+      "height": 36
+    },
+    {
+      "path": "map-art/painted/cactus-saguaro.svg",
+      "sha256": "20b4d01800a6638079ec341660749e000bac621c42dd687468c3b90f888cf20f",
+      "width": 38,
+      "height": 52
+    },
+    {
+      "path": "map-art/painted/coast-rock.svg",
+      "sha256": "02d4f15889f581c1a11911d7615ad598441f83826d8f7c86c7d1038fd2b81350",
+      "width": 132,
+      "height": 40
+    },
+    {
+      "path": "map-art/painted/coast-sand.svg",
+      "sha256": "52ba1d35dc7cbea9c54be828e075abe62a24f8b6c1ee74dc6df8121bd822bbde",
+      "width": 132,
+      "height": 40
+    },
+    {
+      "path": "map-art/painted/coast-snow.svg",
+      "sha256": "ecdc98fefe5fc6394f4f72305edde7c231d5f0df3335d8a644a705f7dc4b42b1",
+      "width": 132,
+      "height": 40
+    },
+    {
+      "path": "map-art/painted/coast-volcanic.svg",
+      "sha256": "40e44e739f928d12341d8d97e7597fa3b1dea82e867ac065f8d88042f51953a2",
+      "width": 132,
+      "height": 40
+    },
+    {
+      "path": "map-art/painted/drift.svg",
+      "sha256": "ca56b02ca977d3ea325656bdd6aa4b13178c59f3b2e786d9438d225a0857ea34",
+      "width": 78,
+      "height": 24
+    },
+    {
+      "path": "map-art/painted/dune.svg",
+      "sha256": "6bd2c913e42f14d40df3826b722e3eb4c09af22129d5f218865464dbeb9c3e83",
+      "width": 116,
+      "height": 34
+    },
+    {
+      "path": "map-art/painted/flowers.svg",
+      "sha256": "3042e03f9382e8c56f56a89821ce7a6b65939579371eb2043ef97c903b0e60ca",
+      "width": 36,
+      "height": 18
+    },
+    {
+      "path": "map-art/painted/hill-desert.svg",
+      "sha256": "d8fcdd7a88fdcc21ce7ca446149a08285aa71ac0e70fc31155619aa4e41cb08e",
+      "width": 154,
+      "height": 50
+    },
+    {
+      "path": "map-art/painted/hill-grass.svg",
+      "sha256": "880f6cc775757997d249f08fe91fabe22153f05448b48858286f5ed059cc531d",
+      "width": 154,
+      "height": 50
+    },
+    {
+      "path": "map-art/painted/hill-snow.svg",
+      "sha256": "79872a55749915172ff2f9ee66bbcf379f0600eba90630fc4f73767b43368f1c",
+      "width": 154,
+      "height": 50
+    },
+    {
+      "path": "map-art/painted/house-cottage.svg",
+      "sha256": "c476af39518f215a80df13cfd58b7baa96c762f2063aee16f2209895c37ae566",
+      "width": 52,
+      "height": 46
+    },
+    {
+      "path": "map-art/painted/house-long.svg",
+      "sha256": "7a1bb2d2227d608726cfb7b02c63eff0c1923f291809da9e880a3d7c9a8cf5dd",
+      "width": 66,
+      "height": 48
+    },
+    {
+      "path": "map-art/painted/house-tall.svg",
+      "sha256": "1c4d7a27d452edbd1c40f7579db8b51fd5c8e97dd4fcb4ed090cf8172c476955",
+      "width": 50,
+      "height": 60
+    },
+    {
+      "path": "map-art/painted/keep.svg",
+      "sha256": "218cb9df2cdd2bab6eac06032f717cda673bfdcc237ffb570211f8c57fcb2c7a",
+      "width": 66,
+      "height": 100
+    },
+    {
+      "path": "map-art/painted/landmark-elder-canopy.svg",
+      "sha256": "39c04365738fed16588533fc83470169669dd54f10b1c93c27f4a362829c715e",
+      "width": 220,
+      "height": 250
+    },
+    {
+      "path": "map-art/painted/landmark-ember-caldera.svg",
+      "sha256": "08c7effba89b20d556bb93d475333a987c3b238da5addb412170d0140cf165cd",
+      "width": 220,
+      "height": 250
+    },
+    {
+      "path": "map-art/painted/landmark-everfrost-hollow.svg",
+      "sha256": "66dc93d09462fb77f729ae76b7f8487860e2283399bedc054916abc4da5ac5eb",
+      "width": 220,
+      "height": 250
+    },
+    {
+      "path": "map-art/painted/landmark-mistlock-gorge.svg",
+      "sha256": "87071e5c83b3a4c369224544eef6aaeb9e35552b20de7280caf2a8d84885a146",
+      "width": 220,
+      "height": 250
+    },
+    {
+      "path": "map-art/painted/landmark-singing-dunes.svg",
+      "sha256": "5565231b9e3cfd17278c62e96a81c671299f0a64ef86cf5ec422ab7ad673d19a",
+      "width": 220,
+      "height": 250
+    },
+    {
+      "path": "map-art/painted/landmark-stardust-mere.svg",
+      "sha256": "f253944824ffa0b6535a92d4e1901b3d855ac3f7cc0ed312571d6609544e0663",
+      "width": 220,
+      "height": 250
+    },
+    {
+      "path": "map-art/painted/landmark-thunder-mesa.svg",
+      "sha256": "63d3059534ba405d982fcc876afd5763b669c9667b5475a789d6469fe5aef6b7",
+      "width": 220,
+      "height": 250
+    },
+    {
+      "path": "map-art/painted/landmark-tidesong-grotto.svg",
+      "sha256": "f53f0ed8d45560c8b0e7d56e9ae9e12a6e7e53ebd10f5e611151866b72cbedbf",
+      "width": 220,
+      "height": 250
+    },
+    {
+      "path": "map-art/painted/lilypads.svg",
+      "sha256": "2642ac34a8a8f5c01c87cc7b21134c62fd16972171fa8616b81eab6d2d100a88",
+      "width": 42,
+      "height": 14
+    },
+    {
+      "path": "map-art/painted/market.svg",
+      "sha256": "66ace182adf8e6eaa8b19ecb0f76dc18adfec864ce1add2620d071c9ba124baf",
+      "width": 36,
+      "height": 24
+    },
+    {
+      "path": "map-art/painted/mountain-far.svg",
+      "sha256": "474ce902a0325127f512257821cfb140293b9eccba02e7323f52e392b25e4297",
+      "width": 108,
+      "height": 86
+    },
+    {
+      "path": "map-art/painted/mountain-high.svg",
+      "sha256": "374094ca230db1832e0fc901352381a52a69cd390fe6110eca4fd17a1064f0e2",
+      "width": 132,
+      "height": 144
+    },
+    {
+      "path": "map-art/painted/mountain-low.svg",
+      "sha256": "751f12604a6897778b81f84ec8b2f1892fa76114621e0f22109524249deda428",
+      "width": 108,
+      "height": 70
+    },
+    {
+      "path": "map-art/painted/mountain-mid.svg",
+      "sha256": "d10356fc0c64c4076336d820fd21c8ad40261d1828c5657ceb3d02e2e466384e",
+      "width": 124,
+      "height": 102
+    },
+    {
+      "path": "map-art/painted/reeds.svg",
+      "sha256": "99f30f40e4d6581940b1a78cc3b22e38064fa8bb7a538b9c1c06d66810adc326",
+      "width": 42,
+      "height": 34
+    },
+    {
+      "path": "map-art/painted/rocks-dark.svg",
+      "sha256": "da6505295fc3b640f7be2e24ee8e36ef6ffdfd3ed8dabaa13b6518d1c1d8e27a",
+      "width": 62,
+      "height": 30
+    },
+    {
+      "path": "map-art/painted/rocks-grey.svg",
+      "sha256": "0a940e74edb2916a31a6e85586b7ad1ce203e8d4f7461dbc21546ef2ddc56a6e",
+      "width": 62,
+      "height": 30
+    },
+    {
+      "path": "map-art/painted/rocks-sand.svg",
+      "sha256": "b62ad257e2d4172479b606e87b24e1ca9b4526b2e76660155f4c803c1c6c02e1",
+      "width": 62,
+      "height": 30
+    },
+    {
+      "path": "map-art/painted/rocks-snow.svg",
+      "sha256": "cdc312ffd1dc39690d7679073ab4d07b408aee725a0842b4a8c8803b5487ba74",
+      "width": 62,
+      "height": 30
+    },
+    {
+      "path": "map-art/painted/town-hall.svg",
+      "sha256": "b20239672a59666ab6de50bb76f1c9335a72bdabd4fab10d6311da1ba96aa74c",
+      "width": 76,
+      "height": 90
+    },
+    {
+      "path": "map-art/painted/tree-charred.svg",
+      "sha256": "203531d8dc5e7c4bfc6c17c3cbedf681bad040273d37fdb0f20101966fcd5cf4",
+      "width": 56,
+      "height": 66
+    },
+    {
+      "path": "map-art/painted/tree-dead.svg",
+      "sha256": "bc3805b2b7037f8569c9bd92c89bff9e2a237a52dd288d3531e4071e5de141b2",
+      "width": 56,
+      "height": 72
+    },
+    {
+      "path": "map-art/painted/tree-fir-snow.svg",
+      "sha256": "1e753f8f94cbaf2ccc348b2fba5f16bc5bda211f8a547c5a30e4aa43b4e0b98a",
+      "width": 64,
+      "height": 88
+    },
+    {
+      "path": "map-art/painted/tree-fir.svg",
+      "sha256": "2226e34a90a8000647930dfabe616fb2bab5fa9bcb507be6df738bc51b274d4e",
+      "width": 64,
+      "height": 86
+    },
+    {
+      "path": "map-art/painted/tree-linden.svg",
+      "sha256": "a2c28c089c9124ee76e4809b5c15c7a66f679e3c09c4f97df5e4c12f5867cb87",
+      "width": 66,
+      "height": 102
+    },
+    {
+      "path": "map-art/painted/tree-oak.svg",
+      "sha256": "bd1dd253c849003e3ab69163ea96539636a9628fe39c1aba4419c77a8ccdf1dc",
+      "width": 74,
+      "height": 90
+    },
+    {
+      "path": "map-art/painted/tree-palm.svg",
+      "sha256": "77c9e11cc9e63728d21cbb47753dc4d9c19971c0aafa40e16c16ea55d35ee90d",
+      "width": 92,
+      "height": 102
+    },
+    {
+      "path": "map-art/painted/tree-spruce.svg",
+      "sha256": "2f5231ae565bbb8e4947bad3b9f573680d1999bf7f9e2ff599ed30ed955bebfc",
+      "width": 54,
+      "height": 102
+    },
+    {
+      "path": "map-art/painted/volcano-2.svg",
+      "sha256": "16be6abce9fa2d5393c4c2a9b7fe85814d6a484805d045b6bdb3bafea1ffe02a",
+      "width": 140,
+      "height": 148
+    },
+    {
+      "path": "map-art/painted/volcano.svg",
+      "sha256": "880f136f2cd06d4f9b7efb99c876b4e71274113dbc67c560c4524526f0df163e",
+      "width": 140,
+      "height": 158
+    },
+    {
+      "path": "map-art/painted/wall-back.svg",
+      "sha256": "f9dc1f989226a6d4f120f4b6750522e7773a9862942717b45670d7cee3ca2a85",
+      "width": 180,
+      "height": 76
+    },
+    {
+      "path": "map-art/painted/wall-front.svg",
+      "sha256": "938134bb0100f1072edbe1fbbb84b6fcece5ac167f024fe423633bfec22aba26",
+      "width": 192,
+      "height": 90
+    },
+    {
+      "path": "map-art/painted/wonder.svg",
+      "sha256": "50da83ae1698739daabc0a1a6711ef91812eca289c3630569215462f546aba1a",
+      "width": 40,
+      "height": 56
+    },
+    {
+      "path": "citadels/new1.webp",
+      "sha256": "13161c77e5f11748d4bb0f01f49d2697d3119a9c532539af12480f0ab81f37ba",
+      "width": 1728,
+      "height": 1344
+    },
+    {
+      "path": "citadels/new2.webp",
+      "sha256": "0f222a654d63b3f74ed6c3206a7de6ea114b03ec909acdd35e1dd73d6f25e47b",
+      "width": 1728,
+      "height": 1344
+    },
+    {
+      "path": "citadels/new3.webp",
+      "sha256": "baa56e5f3a8f428339eb1368f1b5cc9ae978d3235df75695a5cbc2d5e69779d2",
+      "width": 1728,
+      "height": 1344
+    }
+  ]
+}

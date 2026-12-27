@@ -1,3 +1,5 @@
+import { texture } from './atlas.ts';
+import { style, usesAtlas } from './map-art.ts';
 // docs/design/fullscreen-map.md phase 6: the unexplored map under the 绘卷 theme is blank old paper — the part of the chart the
 // cartographer has not drawn yet. One continuous sheet (a world-anchored pattern, never a per-tile sprite, so no hex shows), quiet
 // and a little darker than the land in sight, with sparse ink decorations on it (chart-decor.ts). Where explored land meets it, the
@@ -9,6 +11,7 @@ import { alpha, dab, darken, lighten, makeCanvas, spriteCache, stream, stroke } 
 
 /** Blank paper: warm, aged, kept below the land in sight in brightness. */
 export const PAPER = '#968059';
+export const activePaperColor = (mode = style) => mode === 'blender' ? '#A48C62' : PAPER;
 const PAPER_TILE = 512;
 
 let tile: HTMLCanvasElement | null = null;
@@ -46,16 +49,18 @@ export function paperScale(scene: Pick<MapScene, 'width' | 'wrap'>, radius: numb
   const span = Math.sqrt(3) * radius * scene.width, repeats = Math.max(1, Math.round(span / (PAPER_TILE * base)));
   return span / (PAPER_TILE * repeats);
 }
-const scaled = spriteCache<HTMLCanvasElement>(6);
+const scaled = spriteCache<HTMLCanvasElement>(1);
 /**
  * The sheet resampled once to `scale` × the device-pixel ratio, so filling with it is a plain copy (a scaled pattern is resampled for
  * every pixel, which on a software renderer costs more than all the terrain).
  */
 function scaledTile(scale: number, dpr: number): HTMLCanvasElement {
   const size = Math.max(16, Math.round(PAPER_TILE * scale * dpr));
-  return scaled.get(`${size}`, () => {
+  return scaled.get(`${size}|${usesAtlas()}`, () => {
     const { canvas, context } = makeCanvas(size, size);
-    context.drawImage(paperTile(), 0, 0, size, size);
+    const source = usesAtlas() && texture('paper-tile');
+
+    context.drawImage(source || paperTile(), 0, 0, size, size);
     return canvas;
   });
 }
@@ -92,9 +97,22 @@ const rims = spriteCache<HTMLCanvasElement>(64);
  * opaque over the tile's own hex, fading out to about the explored neighbour's middle, with lumps so the edge is never a hex.
  */
 function rimSprite(variant: number, R: number, sq: number): HTMLCanvasElement {
-  return rims.get(`${variant}|${R}|${sq}`, () => {
+  return rims.get(`${usesAtlas()}|${variant}|${R}|${sq}`, () => {
     const outer = R * 1.62, reach = outer + R * .1, { canvas, context: g } = makeCanvas(reach * 2, reach * 2 * sq + 4);
     const cx = canvas.width / 2, cy = canvas.height / 2, rnd = stream(5531 + variant * 7907);
+    if (usesAtlas()) {
+      for (let band = 0; band < 9; band++) {
+        g.beginPath();
+        for (let i = 0; i < 144; i++) {
+          const a = i * Math.PI / 72;
+          const edge = .092*Math.sin(5*a+variant) + .057*Math.cos(13*a-variant) + .041*Math.sin(39*a+variant);
+          const r = R * (1.47 - band*.052 + edge);
+          g.lineTo(cx + r*Math.cos(a), cy + r*Math.sin(a)*sq);
+        }
+        g.closePath(); g.globalAlpha = band === 8 ? 1 : .044 + .038*band; g.fill();
+      }
+      return canvas;
+    }
     const blob = (x: number, y: number, solid: number, out: number, a: number) => {
       g.save(); g.translate(x, y); g.scale(1, sq);
       const gradient = g.createRadialGradient(0, 0, 0, 0, 0, out);
@@ -239,15 +257,18 @@ export function drawSheetEdge(g: CanvasRenderingContext2D, scene: Pick<MapScene,
   };
   /** A vertical band (maps that do not wrap) from the column line `x` out to the deckled edge. */
   const vertical = (x: number, out: number, phase: number) => {
+    // Alternating rows start half a tile further in. Cover the entire zigzag, not
+    // just the furthest corners. Keep the deckled outside edge in world space.
+    const inner = usesAtlas() ? x - out * (.5 * Math.sqrt(3) * radius + 1) : x;
     const top = Math.max(y0 - margin - rag, area.top - step), bottom = Math.min(y1 + margin + rag, area.bottom + step);
     if (top >= bottom || (out < 0 ? x - reach > area.right || x < area.left : x + reach < area.left || x > area.right)) return;
     const fill = new Path2D(), edge = new Path2D();
-    fill.moveTo(x, top);
+    fill.moveTo(inner, top);
     for (let y = top, first = true; y < bottom + step; y += step, first = false) {
       const yy = Math.min(y, bottom), xx = x + out * (margin + rag * deckle((yy - origin.y) / radius, phase)) * 1.2;
       fill.lineTo(xx, yy); if (first) edge.moveTo(xx, yy); else edge.lineTo(xx, yy);
     }
-    fill.lineTo(x, bottom); fill.closePath();
+    fill.lineTo(inner, bottom); fill.closePath();
     bands.push({ fill, edge });
   };
   horizontal(y0, -1, 1.1); horizontal(y1, 1, 5.3);

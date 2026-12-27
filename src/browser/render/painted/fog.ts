@@ -1,3 +1,5 @@
+import { texture } from './atlas.ts';
+import { usesAtlas } from './map-art.ts';
 // ui-painted §2.8: explored-but-not-visible tiles become a cartographer's chart — warm parchment over the terrain, the land drawn
 // back in brown ink (wave lines on the sea, little peaks, tree lollipops, dune stipple), an inked coastline with ripple lines, a
 // scorched rim where the chart meets the living map, and dashed civ-coloured borders. Painted into the cached fog layer.
@@ -5,7 +7,7 @@ import type { Point } from '../../camera.ts';
 import { neighbourIndexOf } from '../projection.ts';
 import type { MapScene } from '../scene.ts';
 import { DIRECTION_ANGLES, EDGE_CORNERS, addHex, alpha, bucket, corner, dab, darken, lighten, makeCanvas, spriteCache, stream, stroke } from './kit.ts';
-import { paperPattern } from './paper.ts';
+import { paperPattern, paperScale } from './paper.ts';
 import { flagsFor, groundKind, inkedProp, variantOf } from './terrain.ts';
 import type { GroundKind } from './terrain.ts';
 
@@ -41,7 +43,20 @@ function parchment(): HTMLCanvasElement {
   parchmentTile = canvas;
   return canvas;
 }
-const patterns = new WeakMap<CanvasRenderingContext2D, CanvasPattern>();
+const patterns = new WeakMap<HTMLCanvasElement, CanvasPattern>();
+const papers = spriteCache<HTMLCanvasElement>(2);
+function memoryPaper() {
+  const image = usesAtlas() && texture('paper-tile');
+  if (!image) return parchment();
+  return papers.get('warm', () => {
+    const { canvas, context } = makeCanvas(512, 512);
+    context.fillStyle = '#C4AC80'; context.fillRect(0, 0, 512, 512);
+    context.globalCompositeOperation = 'luminosity';
+    context.globalAlpha = .25;
+    context.drawImage(image, 0, 0);
+    return canvas;
+  });
+}
 
 const glyphs = spriteCache<HTMLCanvasElement | null>(120);
 /** Ink drawing for a fogged tile (centre = canvas centre), or null for plain parchment. */
@@ -149,10 +164,11 @@ export function drawNightShade(f: FogArgs, unknown = true): void {
  * Parchment over the given hex centres (one fill). The paper moves with the map: the pattern is anchored on `origin`, the first
  * copy's tile 0 (CSS px; the context carries the DPR scale). Also the reveal fade's ghost of tiles that just came into sight.
  */
-export function fillChart(g: CanvasRenderingContext2D, hexes: readonly Point[], radius: number, sq: number, origin: Point, opacity = .94): void {
-  let pattern = patterns.get(g);
-  if (!pattern) { pattern = g.createPattern(parchment(), 'repeat')!; patterns.set(g, pattern); }
-  pattern.setTransform(new DOMMatrix().translate(origin.x, origin.y).scale(.5 + .5 * Math.min(2, radius / 22)));
+export function fillChart(g: CanvasRenderingContext2D, hexes: readonly Point[], radius: number, sq: number, origin: Point, scene: MapScene, opacity = .94): void {
+  const sheet = memoryPaper();
+  let pattern = patterns.get(sheet);
+  if (!pattern) { pattern = g.createPattern(sheet, 'repeat')!; patterns.set(sheet, pattern); }
+  pattern.setTransform(new DOMMatrix().translate(origin.x, origin.y).scale(paperScale(scene, radius)));
   g.beginPath();
   for (const p of hexes) addHex(g, p.x, p.y, radius + .6, sq);
   const before = g.globalAlpha;
@@ -169,7 +185,7 @@ export function drawFogPainted(f: FogArgs): void {
   const shown: { index: number; p: Point }[] = [];
   for (const centres of f.copies) for (const index of scene.fog) if (f.onscreen(centres[index])) shown.push({ index, p: centres[index] });
   // 1. Parchment over the fogged hexes (one fill), with a faint tint by terrain so sea and land still read.
-  fillChart(g, shown.map(item => item.p), radius, sq, f.copies[0][0]);
+  fillChart(g, shown.map(item => item.p), radius, sq, f.copies[0][0], scene);
   // Soft watercolour washes (overlapping dabs, no hex edges), warm and clear so the chart reads as a coloured sketch, never a grey
   // haze (phase 6): the sea a light teal-blue, grass a pale green, forests olive, desert ochre, mountains umber, snow a warm white.
   const washes: Partial<Record<string, readonly [string, number]>> = {

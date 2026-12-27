@@ -1,3 +1,4 @@
+import { artUrl } from './atlas.ts';
 // 绘卷 map art, option A (docs/design/map-art-options.md): original authored SVG pieces (public/map-art/painted/, drawn for this
 // project, no third-party sources — public/map-art/README.md) composed into the painted theme's prop, town and coast caches at the
 // exact device size. Each piece has its anchor at (0, 0) and 100 units per tile radius; a piece is rasterised once per size step and
@@ -61,15 +62,16 @@ const recolour = (text: string, vars: Record<string, string>) =>
   text.replace(/(<svg[^>]*?) style="[^"]*"/, `$1 style="${Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(';')}"`);
 const accentVars = (color: string) => ({ '--accent': color, '--accent-light': lighten(color, .32), '--accent-dark': darken(color, .3) });
 
-export async function loadSvgArt(): Promise<MapArt> {
+export async function loadSvgArt(townsOnly = false): Promise<MapArt> {
+  const names = townsOnly ? PIECES.filter(name => /^(house-|town-hall|keep|wall-|wonder|market|tree-oak|tree-linden|bush$|flowers)/.test(name)) : PIECES;
   const texts = new Map<Name, string>();
-  await Promise.all(PIECES.map(async name => {
-    const response = await fetch(`${BASE}${name}.svg`);
+  await Promise.all(names.map(async name => {
+    const response = await fetch(artUrl(`${BASE}${name}.svg`));
     if (!response.ok) throw new Error(`${name}.svg: ${response.status}`);
     texts.set(name, await response.text());
   }));
   const pieces = new Map<string, Piece>();
-  const jobs: Promise<void>[] = PIECES.map(name => decode(texts.get(name)!).then(piece => { pieces.set(name, piece); }));
+  const jobs: Promise<void>[] = names.map(name => decode(texts.get(name)!).then(piece => { pieces.set(name, piece); }));
   // Houses in each era roof, and every owner-coloured piece in each owner colour.
   for (const house of HOUSES) for (const [roof, edge] of ALL_ROOFS) jobs.push(decode(recolour(texts.get(house)!, { '--roof': roof, '--roof-edge': edge })).then(piece => { pieces.set(`${house}@${roof}`, piece); }));
   for (const color of TOWN_COLORS) {
@@ -96,22 +98,6 @@ export async function loadSvgArt(): Promise<MapArt> {
     g.drawImage(r, cx + (x + p.x * scale) * unit - k, cy + (y + p.y * scale) * unit - k, r.width * k, r.height * k);
   };
 
-  // Rasterising an SVG is the expensive step (0.3–2 ms a piece); do it in idle time for the raster sizes the usual zooms need
-  // (zoom 1–3 at this device's pixel ratio), so baking a tile is only blits. Zooms outside that range rasterise on first use.
-  const scale = stepOf(Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)) / 2;
-  const queue = [1, .5, 2].flatMap(step => [...pieces.keys()].map(id => [id, step * scale] as const));
-  // Ranges and volcanoes are drawn above full size, so close up they need the next raster up as well.
-  for (const id of ['mountain-high', 'mountain-mid', 'mountain-low', 'mountain-far', 'volcano', 'volcano-2']) queue.push([id, 4 * scale]);
-  // So are a village's houses and a small capital's keep.
-  for (const id of pieces.keys()) if (/^(house-|town-hall@|keep@)/.test(id)) queue.push([id, 4 * scale]);
-  const idle = (work: (until: () => boolean) => void) => typeof requestIdleCallback === 'function'
-    ? requestIdleCallback(deadline => work(() => deadline.timeRemaining() > 2), { timeout: 2000 })
-    : setTimeout(() => { const end = performance.now() + 8; work(() => performance.now() < end); }, 30);
-  const warm = (until: () => boolean) => {
-    while (queue.length && until()) { const [id, step] = queue.shift()!; raster(id, step); }
-    if (queue.length) idle(warm);
-  };
-  idle(warm);
 
   // ---------- Tile props ----------
   type Item = { id: string; x: number; y: number; s: number };

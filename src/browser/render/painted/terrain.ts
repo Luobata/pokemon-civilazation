@@ -17,7 +17,8 @@ import { DIRECTION_ANGLES, EDGE_CORNERS, SERIF, addHex, alpha, bucket, corner, d
 import { chartDecor, drawChartDecor } from './chart-decor.ts';
 import type { ChartDecor } from './chart-decor.ts';
 import { PAPER, drawPaperRims, drawPaperUnder, drawSheetEdge, rimReach } from './paper.ts';
-import { mapArt, mapArtKey, mapArtVersion } from './map-art.ts';
+import { ground, rivers, roads } from './wash.ts';
+import { usesAtlas, mapArt, mapArtKey, mapArtVersion } from './map-art.ts';
 import type { ArtTile, CoastEnd, Shore } from './map-art.ts';
 
 export type GroundKind = BiomeId | 'shallow' | 'deep' | 'lake' | 'unknown';
@@ -480,12 +481,15 @@ export function artTile(scene: MapScene, flags: Flags, index: number): ArtTile |
     const other = neighbourIndexOf(scene, index, direction);
     if (other >= 0 && scene.tiles[other].biome === 'forest') woods |= 1 << direction;
   }
-  return { biome, variant: variantOf(index), alt: noise(5113, index) < .5 ? 1 : 0, hill: Boolean(flags.hill[index]), peak: Boolean(flags.peak[index]), lake: Boolean(flags.lake[index]), landmark: flags.landmarks.get(index) ?? null, woods };
+  const coast = biome === 'ocean' ? flags.coast.has(index)
+    : (biome === 'grassland' || biome === 'desert') && DIRECTION_ANGLES.some((_, d) =>
+      scene.tiles[neighbourIndexOf(scene, index, d)]?.biome === 'ocean');
+  return { biome, variant: variantOf(index), alt: noise(5113, index) < .5 ? 1 : 0, hill: Boolean(flags.hill[index]), peak: Boolean(flags.peak[index]), lake: Boolean(flags.lake[index]), landmark: flags.landmarks.get(index) ?? null, woods, coast };
 }
 const NO_ART = { canvas: null as unknown as HTMLCanvasElement, ox: 0, oy: 0 };
 /** The standing props of a tile: the installed map art's (map-art.ts) when it covers the tile, else the procedural props. */
 /** Per scene and art set: each tile's ArtTile and the cache key prefix of its art props (null where the art does not cover it). */
-type ArtEntry = { tile: ArtTile; key: string; R?: number; sq?: number; prop?: Prop } | null;
+type ArtEntry = { tile: ArtTile; key: string; R?: number; sq?: number; prop?: WeakRef<NonNullable<Prop>> } | null;
 const artEntries = new WeakMap<Flags, { art: number; list: (ArtEntry | undefined)[] }>();
 function artEntry(scene: MapScene, flags: Flags, index: number): ArtEntry {
   const art = mapArt();
@@ -504,8 +508,16 @@ export function tileProp(scene: MapScene, flags: Flags, index: number, R: number
   const art = mapArt(), entry = art?.prop ? artEntry(scene, flags, index) : null;
   if (entry) {
     // The last size this tile was drawn at is remembered on its entry, so a redraw at the same zoom skips the cache-key string.
-    if (entry.R !== R || entry.sq !== sq) { entry.prop = props.get(`art|${entry.key}|${R}|${sq}`, () => art!.prop!(entry.tile, R, sq) ?? NO_ART); entry.R = R; entry.sq = sq; }
-    const made = entry.prop!;
+    // A tile must not keep a canvas alive after the shared pixel LRU evicts it.
+    let made: Prop | undefined = entry.R === R && entry.sq === sq ? entry.prop?.deref() : undefined;
+    if (made === undefined) {
+      made = props.get(`art|${entry.key}|${R}|${sq}`, () => {
+        const result = art!.prop!(entry.tile, R, sq);
+        return result === undefined ? NO_ART : result;
+      });
+      entry.prop = made ? new WeakRef(made) : undefined;
+      entry.R = R; entry.sq = sq;
+    }
     if (made !== NO_ART) return made;
   }
   const biome = scene.tiles[index].biome;
@@ -590,7 +602,8 @@ export function drawBasePainted(args: Base25d): void {
   drawPaperUnder(g, paper);
   // 1. Ground: each sprite is opaque over its own hex and bleeds softly over the tiles drawn before it (and over the paper). Unknown
   // tiles get no ground: they are the paper.
-  for (const { index, p } of items) {
+  if (usesAtlas()) ground(g, scene, items, origin, radius, sq);
+  else for (const { index, p } of items) {
     if (!scene.tiles[index].biome) continue;
     const kind = groundKind(scene, flags, index), sprite = groundSprite(kind, variantOf(index), R, sq);
     if (!reaches(p, sprite.width * k / 2, sprite.height * k / 2)) continue;
@@ -621,8 +634,12 @@ export function drawBasePainted(args: Base25d): void {
     if (!directions) continue;
     for (const direction of directions) coastEdge(g, p, radius, sq, direction, scene, index, R);
   }
-  // 4. Rivers.
-  for (const { index, p } of items) {
+  // 4. Rivers and local approaches. Borders pass below the standing canopy.
+  if (usesAtlas()) {
+    rivers(g, scene, items, radius, sq, flags.rivers);
+    roads(g, scene, items, radius, sq);
+    borders(g, args, items);
+  } else for (const { index, p } of items) {
     const links = flags.rivers.get(index);
     if (links) river(g, p, radius, sq, links.length ? links : [0], index);
   }
@@ -637,8 +654,7 @@ export function drawBasePainted(args: Base25d): void {
     }
     if (landmark) landmarkStone(g, p, radius, landmark, sq, Boolean(mapArt()?.landmarks));
   }
-  // 6. Border ribbons on top.
-  borders(g, args, items);
+  if (!usesAtlas()) borders(g, args, items);
   // 7. Where the explored map ends, the blank paper laps back over the land with soft rims (step 0b laid it under the land).
   drawPaperRims(g, paper);
   g.restore();

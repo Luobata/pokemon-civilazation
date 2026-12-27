@@ -1,3 +1,7 @@
+import { usesAtlas } from './map-art.ts';
+import { neighbourIndexOf } from '../projection.ts';
+import { DIRECTION_ANGLES } from './kit.ts';
+import { sharedEdge } from './wash.ts';
 // docs/design/art-gameplay-next.md phase 2 (A6): the animated painted map — a separate dynamic layer drawn over the cached
 // terrain chunks and parchment fog without ever invalidating either cache.
 // - Water shimmer: gentle sunlit (or moonlit) glints along visible coast, shallow, ocean and lake tiles.
@@ -62,6 +66,20 @@ export function drawWaterShimmer(a: AmbientArgs): void {
     const p = copy.centers[tile.index];
     if (!copy.onscreen(p)) continue;
     const kind = groundKind(scene, flags, tile.index);
+    if (usesAtlas()) for (const d of flags.coast.get(tile.index) ?? []) {
+      const shore = neighbourIndexOf(scene, tile.index, d);
+      if (flags.rivers.has(shore)) continue;
+      // A periodic travelling wave in world space. Only the sea tile owns this edge.
+      const u = Math.cos(DIRECTION_ANGLES[d]), v = Math.sin(DIRECTION_ANGLES[d]);
+      const phase = 2*Math.PI*(tile.world.x/Math.sqrt(3)/22+.866*u/Math.sqrt(3))*Math.round(scene.width/6)/scene.width
+        + (tile.world.y/22 + .866*v*squash)*.73 - s;
+      const crest = Math.cos(phase), along = .15*Math.sin(phase);
+      const depth = .65 + .04*crest + .012*noise(sharedEdge(tile.index, shore), 0);
+      const x = p.x + (u*depth-v*along)*radius, y = p.y + (v*depth+u*along)*radius*squash;
+      const target = crest > .38 ? bright : soft;
+      target.moveTo(x+v*.21*radius, y-u*.21*radius*squash);
+      target.quadraticCurveTo(x-u*.05*radius, y-v*.05*radius*squash, x-v*.21*radius, y+u*.21*radius*squash);
+    }
     const count = kind === 'deep' ? 1 : 2;
     for (let k = 0; k < count; k++) {
       const seed = tile.index * 19 + k * 7;

@@ -1,3 +1,4 @@
+import { artUrl } from './render/painted/registry.ts';
 // Gameplay v27 ⑥ (docs/design/pace-v27.md §7.4): the league trainers in the interface — the original pixel portrait (one per archetype,
 // `public/trainers/<id>.svg`), the trainer chip (portrait + name, hover or focus opens the profile card) and the profile card itself:
 // title and personality, primary / secondary type badges, the signature Pokémon (star), titles and the record against the viewer, and
@@ -11,7 +12,10 @@ import { contentForView } from '../content/units.ts';
 import { pokemonSpritePath } from './sprites.ts';
 import { artImage, escapeAttr, statChip, typeBadge, uiIcon } from './ui-icons.ts';
 
-export const trainerArtPath = (trainer: Pick<LeagueTrainer, 'id'>): string => `/trainers/${trainer.id}.svg`;
+export const trainerArtPath = (trainer: Pick<LeagueTrainer, 'id'>): string => {
+  const path = `/trainers/${trainer.id}.svg`;
+  return typeof document !== 'undefined' && document.documentElement.dataset.theme === 'painted' ? artUrl(path) : path;
+};
 const history = (view: PlayerView): readonly ChampionshipSeason[] => view.expansion?.civilization?.championship.history ?? [];
 
 /** The game's league roster as the viewer knows it. */

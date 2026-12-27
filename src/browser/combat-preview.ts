@@ -1,4 +1,5 @@
 import { civName } from './civ-names.ts';
+import { buildingArtPath } from './building-art.ts';
 // P0-4 CombatPreviewCard (docs/design/review-2026-11/5-ui.md §4): a floating card on the map, next to the chosen
 // attack target, that answers "what happens if I attack?" at a glance — both sides' combat strength with every
 // labelled bonus, the strength gap, and each side's HP after the hit (and the counter-attack). Clicking the same
@@ -39,7 +40,7 @@ export function combatCard(view: PlayerView, unitId: number, target: CombatTarge
   // Enemy buildings are hidden, so a city's full HP is unknown: use the base HP (or the current HP if higher).
   const hp = view.combat.cities[city.id]?.hp ?? 0;
   return { attacker: unitSide(unit, view), city: true, preview,
-    defender: { name: cityName(view, city.id, city.ownerId), owner: ownerLabel(view, city.ownerId), sprite: '/buildings/headquarters.svg', hp, maxHp: Math.max(hp, contentForView(view).balance.city.baseHp) } };
+    defender: { name: cityName(view, city.id, city.ownerId), owner: ownerLabel(view, city.ownerId), sprite: buildingArtPath('headquarters'), hp, maxHp: Math.max(hp, contentForView(view).balance.city.baseHp) } };
 }
 
 const pct = (value: number, total: number) => `${Math.max(0, Math.min(100, value * 100 / Math.max(1, total)))}%`;

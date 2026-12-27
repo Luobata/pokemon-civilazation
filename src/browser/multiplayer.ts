@@ -1,5 +1,9 @@
 import { contentForView, unitDefinition } from '../content/units.ts';
 import { movementLabel } from './selection-panel.ts';
+import { trackPinch } from './render/painted/mobile.ts';
+import { loadCitadels } from './render/painted/citadel.ts';
+import { miniWanted, onMapArtChange, originalTowns } from './render/painted/map-art.ts';
+import { rememberedCities } from './fog-memory.ts';
 import type { SpeciesId } from '../content/species.ts';
 import type { StoneId } from '../content/world-systems.ts';
 import { bindEraPanel, renderEraPanel } from './era-panel.ts';
@@ -39,7 +43,14 @@ const theme = requestedTheme(location.search, storedTheme());
 applyTheme(theme);
 const renderMode = theme === 'painted' ? 'painted' : requestedRenderMode(location.search, (() => { try { return localStorage.getItem(RENDER_MODE_KEY); } catch { return null; } })());
 applyRenderMode(renderMode);
-const renderer = createMapRenderer(canvas, { mode: renderMode });
+const miniature = miniWanted();
+trackPinch(canvas, () => { if (theme === 'painted' && view) render(); });
+const renderer = createMapRenderer(canvas, { mode: renderMode, citadels: () => miniature });
+if (theme === 'painted') {
+  onMapArtChange(() => { if (view) render(); });
+  void loadCitadels(() => { if (view) render(); });
+  if (!miniature) void originalTowns().catch(() => {});
+}
 const status = document.querySelector<HTMLElement>('#connection-status')!;
 const hud = document.querySelector<HTMLElement>('#hud')!;
 const selectionInfo = document.querySelector<HTMLElement>('#selection-info')!;
@@ -190,7 +201,11 @@ function render(): void {
     updateOwnerControls();
     return;
   }
-  reconcileSelection(ui, currentView, true);
+  // A chart inspection has no current city. The regular fallback would overwrite
+  // the last-seen label with the viewer's capital on the next two-second refresh.
+  const memory = theme === 'painted' && ui.inspectedTile !== null && ui.selected === null && ui.selectedCity === null
+    && rememberedCities(currentView).find(item => item.index === ui.inspectedTile);
+  reconcileSelection(ui, currentView, !memory);
   const active = currentView.activePlayerId === currentView.playerId;
   const pendingPeace = hasPendingPeace(currentView);
   const ended = currentView.outcome !== null;
@@ -202,7 +217,7 @@ function render(): void {
   updateOwnerControls();
   const unit = currentView.units.find(candidate => candidate.id === ui.selected && candidate.ownerId === currentView.playerId);
   const city = currentView.economy.cities.find(candidate => candidate.id === ui.selectedCity);
-  selectionInfo.textContent = unit ? `己方单位 #${unit.id} · ${unitDefinition(unit, contentForView(currentView)).name} · HP ${unit.hp} · ${movementLabel(currentView, unit, contentForView(currentView))}`
+  selectionInfo.textContent = memory ? `第 ${memory.round} 回合见过` : unit ? `己方单位 #${unit.id} · ${unitDefinition(unit, contentForView(currentView)).name} · HP ${unit.hp} · ${movementLabel(currentView, unit, contentForView(currentView))}`
     : city ? `${cityName(currentView, city.id)} · 人口 ${city.population} · HP ${city.hp}`
     : '点击地图选择己方单位或城市；常规操作面板会随选择更新。';
   document.querySelector<HTMLButtonElement>('#end-turn')!.disabled = disabled;
@@ -238,7 +253,7 @@ function render(): void {
   const targets = ui.selected === null ? [] : actionTargets(currentView, ui.selected, ui.actionMode, ui.selectedBall)
     .map(target => hexToIndex(target.position, currentView.map)).filter((index): index is number => index !== null);
   renderer.render({
-    view: currentView, camera: ui.camera, selected: ui.selected, selectedCity: ui.selectedCity, reachable: Object.keys(paths).map(Number),
+    view: currentView, camera: ui.camera, inspectedTile: ui.inspectedTile, selected: ui.selected, selectedCity: ui.selectedCity, reachable: Object.keys(paths).map(Number),
     actionMode: ui.actionMode, actionTargets: targets, pendingTargetIndex: ui.pendingTarget?.index,
     districtPlacement: ui.districtPlacement ? { sites: districtSites(currentView, ui.districtPlacement.cityId, ui.districtPlacement.kind), selectedTileIndex: ui.districtPlacement.tileIndex } : undefined,
   });
@@ -485,6 +500,7 @@ installMapPointerControls({
     }
     const unit = currentView.units.find(candidate => candidate.ownerId === currentView.playerId && hexToIndex(candidate.position, currentView.map) === index);
     const city = currentView.economy.cities.find(candidate => hexToIndex(candidate.position, currentView.map) === index);
+    ui.inspectedTile = index;
     ui.selected = unit?.id ?? null; ui.selectedCity = city?.id ?? null;
     setAction(actionSelect.value); render();
   },

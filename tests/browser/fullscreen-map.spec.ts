@@ -304,6 +304,7 @@ test('fullscreen map: at night the painted land in sight reads brighter than the
     const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
     return { night: view.expansion?.eraAbilities?.night, seen: mean(seen), memory: mean(memory), blank: mean(blank), counts: [seen.length, memory.length, blank.length] };
   });
+  console.log('Night luminance', JSON.stringify(lum));
   expect(lum.night).toBe(true);
   expect(Math.min(...lum.counts)).toBeGreaterThan(20);
   // Phase 6: in sight > remembered > blank paper, each a clear step (the night is never one black block either).
@@ -481,12 +482,14 @@ test('fullscreen map: the unexplored paper does not depend on the terrain; the s
   expect(result.differing).toBe(0);
   for (const value of result.margin) expect(value).toBeGreaterThan(80);
   for (const value of result.desk) expect(value).toBeLessThan(50);
-  // The minimap's unexplored blocks are the paper colour (#968059).
-  const pixel = await page.locator('.minimap canvas').evaluate(element => {
+  // The minimap follows the active paper, including the classic fallback.
+  const pixel = () => page.locator('.minimap canvas').evaluate(element => {
     const canvas = element as HTMLCanvasElement, data = canvas.getContext('2d')!.getImageData(1, 1, 1, 1).data;
     return [data[0], data[1], data[2]];
   });
-  expect(pixel).toEqual([0x96, 0x80, 0x59]);
+  expect(await pixel()).toEqual([0xa4, 0x8c, 0x62]);
+  await page.goto('/?seed=31&size=30x20&mapart=proc');
+  expect(await pixel()).toEqual([0x96, 0x80, 0x59]);
 });
 
 test('fullscreen map: after a load, wheeling out, collapsing and reopening the panel, a wrapping map is never shown twice', async ({ page }) => {

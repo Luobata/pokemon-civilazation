@@ -10,7 +10,7 @@ import type { PlayerView } from '../../core/model.ts';
 import { HEX_RADIUS, mapTilt, toWorld } from '../camera.ts';
 import type { Camera, Point } from '../camera.ts';
 import { GROUND } from './painted/terrain.ts';
-import { PAPER } from './painted/paper.ts';
+import { activePaperColor } from './painted/paper.ts';
 
 const CELL_W = 4, CELL_H = 3;
 const BIOME_PIXEL: Record<BiomeId, string> = {
@@ -21,7 +21,7 @@ type Palette = { biome: (biome: BiomeId) => string; unknown: string; memory: str
 const PIXEL: Palette = { biome: biome => BIOME_PIXEL[biome], unknown: UNKNOWN, memory: 'rgba(6,12,16,.42)', frame: ['#0A1418', '#FFF3C4'] };
 // 绘卷: unexplored land is the blank paper (phase 6), remembered land a paler wash over its colour; the frame is dark-and-light so it
 // reads on both.
-const PAINTED: Palette = { biome: biome => GROUND[biome].base, unknown: PAPER, memory: 'rgba(214,196,150,.45)', frame: ['#22170D', '#F6DE98'] };
+const PAINTED: Palette = { biome: biome => GROUND[biome].base, get unknown() { return activePaperColor(); }, memory: 'rgba(214,196,150,.45)', frame: ['#22170D', '#F6DE98'] };
 const paletteNow = () => document.documentElement.dataset.theme === 'painted' ? PAINTED : PIXEL;
 
 export type Minimap = {
@@ -97,7 +97,7 @@ export function createMinimap(host: HTMLElement, colors: readonly string[], jump
       root ??= mount();
       root.hidden = false;
       const now = paletteNow();
-      const key = `${view.playerId}|${view.commandSeq}|${view.round}|${view.visibleTileIds.length}|${view.map.tiles.length}|${mapTilt()}|${now === PAINTED}`;
+      const key = `${view.playerId}|${view.commandSeq}|${view.round}|${view.visibleTileIds.length}|${view.map.tiles.length}|${mapTilt()}|${now.unknown}`;
       if (key !== baseKey) {
         baseKey = key; palette = now;
         paintBase(view);

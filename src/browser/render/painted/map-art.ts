@@ -1,8 +1,5 @@
-// 绘卷 map art (docs/design/map-art-options.md, option A): the seam through which the painted theme's standing props, coast edges and
-// towns come from original authored SVGs (public/map-art/painted/, composed by map-art-svg.ts). It is the painted theme's default:
-// the first painted renderer starts loading it, and `?mapart=proc` keeps the older procedural art (terrain.ts / tokens.ts) for
-// comparison. A provider returns undefined for anything it does not cover and the procedural art is drawn instead; until the art
-// has loaded the procedural art stands in, and a change listener asks for a fresh frame once it is ready.
+// Painted-only provider. A failed or missing piece falls back to procedural drawing.
+import { blenderArt, releaseAtlas } from './atlas.ts';
 import type { LandmarkId } from '../../../content/terrain.ts';
 import type { BiomeId } from '../../../content/rules.ts';
 
@@ -15,7 +12,7 @@ export type ArtTownLook = { color: string; population: number; capital: boolean;
  * What a tile's props depend on. `variant` (0–3) and `alt` (0–1) are stable per-tile hashes of the tile index; `woods` bit d is set when
  * the neighbour in HEX_DIRECTIONS d is wooded (forest edges).
  */
-export type ArtTile = { biome: BiomeId; variant: number; alt: number; hill: boolean; peak: boolean; lake: boolean; landmark: LandmarkId | null; woods: number };
+export type ArtTile = { biome: BiomeId; variant: number; alt: number; hill: boolean; peak: boolean; lake: boolean; landmark: LandmarkId | null; woods: number; coast?: boolean };
 /** How a coast edge ends at each corner: the third tile there is land (a bay), water (a cape), or unknown. */
 export type CoastEnd = 'bay' | 'cape' | 'open';
 export type Shore = 'sand' | 'snow' | 'volcanic' | 'rock';
@@ -50,11 +47,39 @@ export const mapArtKey = (): string => current ? `${current.id}.${version}` : '-
 /** Calls `listener` whenever the art set changes (main.ts redraws the map). */
 export function onMapArtChange(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener); }
 
-/** `?mapart=proc` (or `procedural`) keeps the procedural props; anything else uses the authored SVG art. */
-export const svgArtWanted = (search: string): boolean => !/^proc(edural)?$/.test(new URLSearchParams(search).get('mapart') ?? '');
-/** Starts loading the SVG art once (the painted renderer calls this); resolves when it is installed or has failed. */
+export type Style = 'svg' | 'proc' | 'blender';
+const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+export let style: Style = params.get('mapart') === 'svg' ? 'svg' : /^proc(edural)?$/.test(params.get('mapart') ?? '') ? 'proc' : 'blender';
+export const usesAtlas = () => current?.id === 'blender';
+export const miniWanted = () => params.has('city') ? params.get('city') !== 'original' : style !== 'proc';
+let epoch = 0;
+let original: MapArt | undefined, originalRequest: Promise<MapArt> | undefined;
+export async function originalTowns() {
+  if (style !== 'blender' || original) return;
+  const svg = await import('./map-art-svg.ts');
+  const result = await (originalRequest ??= svg.loadSvgArt(true).catch(error => { originalRequest = undefined; throw error; }));
+  if (original) return;
+  original = result;
+  if (usesAtlas()) {
+    current = { ...current!, town: original.town };
+    for (const listener of listeners) listener();
+  }
+}
+export function chooseArt(next: Style) {
+  style = next;
+  const token = ++epoch;
+  return loading = (async () => {
+    let art: MapArt | null = null;
+    try {
+      if (next === 'svg') art = await (await import('./map-art-svg.ts')).loadSvgArt();
+      if (next === 'blender') art = { ...await blenderArt(() => token === epoch), town: original?.town };
+    } catch (error) { console.warn('Map art failed to load', error); }
+    if (token !== epoch) return;
+    if (next !== 'blender') releaseAtlas();
+    setMapArt(art);
+  })();
+}
 export function loadMapArt(): Promise<void> {
-  if (loading) return loading;
-  if (typeof location === 'undefined' || typeof document === 'undefined' || !svgArtWanted(location.search)) return loading = Promise.resolve();
-  return loading = import('./map-art-svg.ts').then(module => module.loadSvgArt()).then(art => setMapArt(art), error => console.warn('map art failed to load', error));
+  if (typeof document === 'undefined') return Promise.resolve();
+  return loading ?? chooseArt(style);
 }
