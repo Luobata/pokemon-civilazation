@@ -69,8 +69,8 @@ export const SPEC_RULES: SpecRule[] = [
   { files: ['src/browser/research-panel.ts', 'src/browser/research-card.ts', 'src/browser/tech-tree-panel.ts', 'src/browser/tech-info.ts',
     'src/browser/tree-links.ts', 'src/browser/unlock-icons.ts', 'src/browser/era-panel.ts', 'src/browser/policy-panel.ts'], specs: RESEARCH,
     why: 'research, eras and charters' },
-  { files: ['src/browser/diplomacy-panel.ts', 'src/browser/leader-panel.ts', 'src/browser/civ-names.ts', 'src/browser/civ-hint.ts'], specs: DIPLOMACY,
-    why: 'diplomacy, leaders, meeting scenes and civ hints' },
+  { files: ['src/browser/diplomacy-panel.ts', 'src/browser/leader-panel.ts', 'src/browser/civ-names.ts'], specs: DIPLOMACY,
+    why: 'diplomacy, leaders and civilization names' },
   { files: ['src/browser/city-names.ts', 'src/content/city-names.ts'], specs: [...CITY, 'turn-and-rail.spec.ts', 'fullscreen-map.spec.ts', 'phase3-character.spec.ts'],
     why: 'city display names (art-gameplay-next phase 3)' },
   { files: ['src/browser/chronicle.ts', 'src/browser/chronicle-art.ts'], specs: ['phase3-character.spec.ts', 'turn-feedback.spec.ts'],
@@ -132,7 +132,7 @@ export const DOC_FILES = ['docs/**', '**/*.md', 'LICENSE*', '.gitignore', '.clau
 
 /**
  * Tests that read source text with fs (not an import): the graph cannot see these edges.
- * civ-glossary.test scans every src/browser/*.ts for civHint('…') calls;
+ * civ-glossary.test scans src/browser/*.ts to keep comparison labels out of gameplay.
  * id-branch-ratchet.test scans src/ TypeScript files for hardcoded content-ID branches.
  */
 export const VITEST_TEXT_DEPENDENCIES: { files: string[]; tests: string[] }[] = [
