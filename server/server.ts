@@ -81,7 +81,7 @@ export function projectRoomEvents(before: GameState, after: GameState, events: r
       case 'CivilizationEliminated': case 'GameEnded': case 'WorldVictoryAchieved':
       case 'ChampionshipLineupAnnounced': case 'ChampionshipResolved':
       case 'CivilizationVictoryAchieved': case 'WeatherSummoned': case 'BerryGifted':
-      case 'ContestHeld': case 'FaithFounded': case 'EraAgeBegan':
+      case 'ContestHeld': case 'FaithFounded':
       case 'LegendWonderCompleted': case 'ContestSeasonEntered': case 'ContestSeasonJudged':
       case 'ContestCircuitPrizes': case 'RaidDefeated': case 'RaidEnded':
       case 'RaidCaptureRolled': case 'VictoryWatchAlarm': case 'RoundEnded':
@@ -133,19 +133,20 @@ export function projectRoomEvents(before: GameState, after: GameState, events: r
           || event.knockdowns?.some(hit => hit.source.ownerId === seat || hit.target.ownerId === seat);
         if (involved || (event.positions.length > 0 && event.positions.every(sees))) emit(event);
         else if (event.capturedCity && target.kind === 'city') {
-          emit({ type: 'CityLost', previousOwnerId: before.cities[target.id]?.ownerId ?? null,
-            newOwnerId: after.cities[target.id]?.ownerId ?? null });
+          // A neutral capture has no losing seat. Never identify a hidden conqueror.
+          const previousOwnerId = before.cities[target.id]?.ownerId;
+          if (previousOwnerId != null) emit({ type: 'CityLost', previousOwnerId });
         }
         break;
       }
       case 'CityDefected':
         if (event.playerId === seat || ownsCity(event.cityId) || sees(event.position)) emit(event);
-        else emit({ type: 'CityLost', previousOwnerId: event.playerId, newOwnerId: null });
+        else emit({ type: 'CityLost', previousOwnerId: event.playerId });
         break;
       case 'CityConverted': case 'CityPurified':
         if (faithCityEventReaches(after, seat, visible, event.cityId)) emit(event);
         break;
-      case 'WorldRampageStruckCity': case 'RivalStruckCity':
+      case 'WorldRampageStruckCity':
         if (ownsCity(event.cityId) || sees(event.position)) emit(event);
         break;
       case 'WildSpawned': case 'WorldNestSpawned': case 'WorldNestGrew': case 'WorldNestSpread': case 'WorldBerryRegrown':
@@ -155,6 +156,8 @@ export function projectRoomEvents(before: GameState, after: GameState, events: r
         if (event.playerId === seat || (event.type === 'ImprovementPillaged' && event.ownerId === seat) || visible.has(event.tileIndex)) emit(event);
         break;
       case 'EraAbilityUsed': case 'RaidDynamaxed': {
+        // observeEraAbilities hides zPrimed even on fully visible enemy units.
+        if (event.type === 'EraAbilityUsed' && event.ability === 'zMove' && event.playerId !== seat) break;
         const unit = after.units[event.unitId];
         if (event.playerId === seat || (unit && isMapUnit(unit) && sees(unit.position))) emit(event);
         break;
@@ -181,6 +184,7 @@ export function projectRoomEvents(before: GameState, after: GameState, events: r
       case 'PoliciesChanged': case 'LeaguePointsSettled': case 'GovernmentChanged':
       case 'GymBuilt': case 'EssencesSettled': case 'EssenceTrainingBoost':
       case 'CityBondChanged': case 'ContestHallBuilt': case 'UnitPromoted':
+      case 'EraAgeBegan': case 'RivalStruckCity':
       case 'LegendClueFound': case 'LegendWonderLost': case 'TradeRouteEstablished':
       case 'TradeRouteLost': case 'EscortBonus': case 'ObjectiveCompleted':
       case 'ItemBallClaimed': case 'DedicationChosen': case 'LandmarkDiscovered':

@@ -47,12 +47,12 @@ export type JoinResponse = {
   view: PlayerView;
 };
 
-/** A seat-local index never reveals gaps from hidden events. A hidden city loss
- * is announced without exposing the battle, city id, or map coordinates. */
+/** A seat-local index never reveals gaps from hidden events. Only the losing
+ * seat is named for a hidden city loss. Hidden neutral captures stay silent. */
 export type NetworkEvent = {
   seq: number;
   index: number;
-  payload: GameEvent['payload'] | { type: 'CityLost'; previousOwnerId: number | null; newOwnerId: number | null };
+  payload: GameEvent['payload'] | { type: 'CityLost'; previousOwnerId: number };
 };
 
 /** Ordered by authoritative commandSeq. A private step can have no visible events. */

@@ -369,6 +369,17 @@ async function eventRoom(seats = 2) {
   return { server, url, players, send, state, owner };
 }
 
+async function projectionFixture() {
+  const { owner, players } = await eventRoom(3);
+  const before: GameState = (await (await owner('export')).json()).state;
+  const after = structuredClone(before);
+  after.commandSeq++;
+  const content = contentFor(before.setup);
+  const project = (seat: number, payloads: EventPayload[]) => projectRoomEvents(before, after,
+    payloads.map((payload, index) => ({ payload, index, seq: after.commandSeq })), seat, content).map(e => e.payload);
+  return { before, after, players, project };
+}
+
 describe('seat-scoped command history', () => {
   test.each([2, 3])('%i seats retain war, peace proposal and refund across a single polling interval', async seats => {
     const { send, state } = await eventRoom(seats);
@@ -433,12 +444,7 @@ describe('seat-scoped command history', () => {
   });
 
   test('lost sight, partial paths, private milestones and public notices use event-time permissions', async () => {
-    const { owner, players } = await eventRoom(3);
-    const before: GameState = (await (await owner('export')).json()).state;
-    const after = structuredClone(before);
-    after.commandSeq++;
-    after.cities[3].ownerId = 0;
-    const content = contentFor(before.setup);
+    const { before, after, players, project } = await projectionFixture();
     const [a, b] = players[2].view.visibleTileIds.map(id => indexToHex(id, before.map));
     const hidden = before.cities[1].position;
     const battle: Extract<EventPayload, { type: 'BattleResolved' }> = { type: 'BattleResolved', attackerId: 7, target: { kind: 'unit', id: 8 }, positions: [hidden, before.cities[3].position],
@@ -448,7 +454,6 @@ describe('seat-scoped command history', () => {
       { type: 'Moved', unitId: 7, path: [a, hidden, b] },
       battle,
       { ...battle, positions: [a, b], knockedDownUnitIds: [] },
-      { ...battle, positions: [hidden], knockedDownUnitIds: [], target: { kind: 'city', id: 3 }, capturedCity: true },
       { type: 'Captured', playerId: 0, unitId: 7, targetUnitId: 12, success: true, probability: 1 },
       { type: 'Evolved', playerId: 0, unitId: 7, speciesId: 'ivysaur' },
       { type: 'WorldStoneEvolution', playerId: 0, unitId: 7, fromSpeciesId: 'pikachu', intoSpeciesId: 'raichu', stoneId: 'thunderStone' },
@@ -461,16 +466,67 @@ describe('seat-scoped command history', () => {
       { type: 'LegendClueFound', playerId: 0, legendId: 'mew' },
       { type: 'LegendWonderCompleted', playerId: 0, public: true, legendId: 'mew' },
       { type: 'VictoryWatchAlarm', playerId: 0, public: true, route: 'pokedex', percent: 90 },
-      { type: 'EraAgeBegan', playerId: 0, eraIndex: 1, age: 'golden', previousScore: 8, previousRounds: 5 },
     ];
-    const project = (seat: number) => projectRoomEvents(before, after,
-      payloads.map((payload, index) => ({ payload, index, seq: 1 })), seat, content).map(e => e.payload);
-    expect(project(2)).toEqual([
+    expect(project(2, payloads)).toEqual([
       { type: 'Moved', unitId: 7, path: [a] }, { type: 'Moved', unitId: 7, path: [b] },
-      payloads[2], { type: 'CityLost', previousOwnerId: 1, newOwnerId: 0 }, payloads[9], payloads[10], ...payloads.slice(13),
+      payloads[2], payloads[8], payloads[9], ...payloads.slice(12),
     ]);
-    expect(project(1)).toContainEqual(payloads[1]);
-    expect(project(0)).toEqual(payloads);
+    expect(project(1, payloads)).toContainEqual(battle);
+    expect(project(0, payloads)).toEqual(payloads);
+  });
+
+  test('era changes and their score, age and dedication ledger are private to the advancing seat', async () => {
+    const { project } = await projectionFixture();
+    const era: EventPayload = { type: 'EraAgeBegan', playerId: 0, eraIndex: 1, age: 'golden',
+      previousScore: 8, previousRounds: 5, heroic: true, dedicationPicks: 2 };
+    expect(project(0, [era])).toEqual([era]);
+    expect(project(1, [era])).toEqual([]);
+    expect(project(2, [era])).toEqual([]);
+  });
+
+  test.each([1, null])('fogged capture reveals only an actual loss, previous owner %s', async previousOwnerId => {
+    const { before, after, players, project } = await projectionFixture();
+    expect(players[2].view.cities.some(city => city.id === 3)).toBe(false);
+    before.cities[3].ownerId = previousOwnerId;
+    after.cities[3].ownerId = 0;
+    const capture: EventPayload = { type: 'BattleResolved', attackerId: 7, target: { kind: 'city', id: 3 },
+      positions: [before.units[7].position!, before.cities[3].position], damage: 21, counterDamage: 0,
+      capturedCity: true, knockedDownUnitIds: [] };
+    expect(project(0, [capture])).toEqual([capture]);
+    if (previousOwnerId !== null) expect(project(previousOwnerId, [capture])).toEqual([capture]);
+    expect(project(2, [capture])).toStrictEqual(previousOwnerId === null ? [] : [{ type: 'CityLost', previousOwnerId }]);
+  });
+
+  test('a fogged defection gives the former owner details and others only a loss notice', async () => {
+    const { before, after, project } = await projectionFixture();
+    after.cities[3].ownerId = null;
+    const defection: EventPayload = { type: 'CityDefected', public: true, playerId: 1, cityId: 3, position: before.cities[3].position };
+    expect(project(1, [defection])).toEqual([defection]);
+    expect(project(2, [defection])).toStrictEqual([{ type: 'CityLost', previousOwnerId: 1 }]);
+  });
+
+  test('a visible unit reveals transformations but never another seat’s primed Z-Move', async () => {
+    const { after, project } = await projectionFixture();
+    const primed: EventPayload = { type: 'EraAbilityUsed', public: true, playerId: 0, unitId: 7, ability: 'zMove' };
+    const transformations: EventPayload[] = [
+      { ...primed, ability: 'mega' }, { ...primed, ability: 'dynamax' }, { ...primed, ability: 'tera' },
+      { type: 'RaidDynamaxed', public: true, playerId: 0, unitId: 7, untilRound: 8 },
+    ];
+    const abilities = [primed, ...transformations];
+    expect(project(2, abilities)).toEqual([]);
+    after.units[7].position = after.cities[5].position;
+    expect(project(0, abilities)).toEqual(abilities);
+    expect(project(2, abilities)).toEqual(transformations);
+  });
+
+  test('a visible rival strike only alerts its target, unlike a world rampage', async () => {
+    const { after, project } = await projectionFixture();
+    after.units[9].position = after.cities[3].position;
+    const strike = { cityId: 3, unitId: 12, position: after.cities[3].position, damage: 5, cityHpBefore: 80, cityHpAfter: 75 };
+    const rival: EventPayload = { type: 'RivalStruckCity', playerId: 1, ...strike };
+    const rampage: EventPayload = { type: 'WorldRampageStruckCity', ...strike };
+    expect(project(1, [rival, rampage])).toEqual([rival, rampage]);
+    expect(project(2, [rival, rampage])).toEqual([rampage]);
   });
 
   test('loads invalidate a same-sequence branch, clear history and reject old epoch commands', async () => {
@@ -493,18 +549,36 @@ describe('seat-scoped command history', () => {
     expect((await (await owner('export')).json()).state).not.toHaveProperty('roomEpoch');
   });
 
-  test('ring returns exactly the last 256 steps and flags only a true gap', async () => {
-    const { send, state } = await eventRoom();
-    for (let i = 0; i < 258; i++) await send(0, { type: 'SetResearch', techId: 'seafaring' });
-    const truncated = await state(0, '?seq=1&epoch=1');
-    expect(truncated).toMatchObject({ seq: 258, eventsTruncated: true, eventsFromSeq: 3 });
-    expect(truncated.events.map(s => s.seq)).toEqual(Array.from({ length: 256 }, (_, i) => i + 3));
+  test.each([0, 3])('ring keeps exactly 256 steps after wraparound from base %i', async base => {
+    const { send, state, owner } = await eventRoom();
+    const research = () => send(0, { type: 'SetResearch', techId: 'seafaring' });
+    const epoch = base ? 2 : 1;
+    if (base) {
+      for (let i = 0; i < base; i++) await research();
+      expect((await owner('save')).status).toBe(200);
+      expect(await (await owner('load')).json()).toMatchObject({ roomEpoch: epoch, seq: base });
+    }
+    for (let i = 0; i < 258; i++) await research();
+    const truncated = await state(0, `?seq=${base + 1}&epoch=${epoch}`);
+    expect(truncated).toMatchObject({ roomEpoch: epoch, seq: base + 258, eventsTruncated: true, eventsFromSeq: base + 3 });
+    expect(truncated.events.map(s => s.seq)).toEqual(Array.from({ length: 256 }, (_, i) => base + i + 3));
     expect(truncated.events.every(s => s.events[0].seq === s.seq)).toBe(true);
-    const boundary = await state(0, '?seq=2');
+    const boundary = await state(0, `?seq=${base + 2}`);
     expect(boundary.eventsTruncated).toBe(false);
     expect(boundary.events).toEqual(truncated.events);
-    expect(await state(0, '?seq=258')).toMatchObject({ events: [], eventsTruncated: false });
+    expect(await state(0, `?seq=${base + 258}`)).toMatchObject({ events: [], eventsTruncated: false });
   }, 30_000);
+
+  test('invalid command epochs and extra fields return 400 without consuming a step', async () => {
+    const { server, url, players, state } = await eventRoom();
+    const invalid = [0, -1, 1.5, '1', null, Number.MAX_SAFE_INTEGER + 1].map(expectedEpoch => ({ expectedEpoch }));
+    for (const fields of [...invalid, { expectedEpoch: 1, extra: true }]) {
+      const response = await post(server, `${url}/commands`, { expectedSeq: 0, action: { type: 'EndTurn' }, ...fields }, players[0].seatToken);
+      expect(response.status, JSON.stringify(fields)).toBe(400);
+      expect(await response.json()).toMatchObject({ ok: false, code: 'invalid-command' });
+    }
+    expect(await state(0, '?seq=0&epoch=1')).toMatchObject({ seq: 0, events: [], roomEpoch: 1 });
+  });
 
   test('legacy snapshots omit history, seq alone resumes, and malformed cursors fail', async () => {
     const { server, url, players, send, state } = await eventRoom();
