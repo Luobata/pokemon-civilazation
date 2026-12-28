@@ -17,7 +17,7 @@ import { contentFor } from '../src/content/units.ts';
 import type { JsonValue } from '../src/core/snapshot.ts';
 import { balanceCases, finalizeRun, formatSeeds, parseWorkers, prepareRun, resolveConfig, runJobs, runWorkerCli, splitFlags } from './balance-run.ts';
 import type { BalanceConfig, BalanceJob, BalanceManifest } from './balance-run.ts';
-import { acceptance, delta, estimate, measure } from './balance-metrics.ts';
+import { acceptance, comparable, delta, diagnosticSummary, estimate, measure } from './balance-metrics.ts';
 import { formatDelta, formatValue, loadBalance } from './balance-report.ts';
 import type { BalanceData } from './balance-report.ts';
 import { parsePatch } from './patch.ts';
@@ -110,22 +110,37 @@ function identicalGames(directory: string, stockDirectory: string): number {
   return names.filter(name => readFileSync(resolve(directory, 'games', name)).equals(readFileSync(resolve(stockDirectory, 'games', name)))).length;
 }
 const RESPONSE_MEASURES = ['conquest', 'fullLength', 'endMedian', 'endedBefore80', 'leader60Won', 'leaderChanges', 'peakCities', 'thirdCityMedian', 'firstTechMedian', 'firstCityLostMedian',
-  'explored20Median', 'explored40Median', 'firstContactMedian', 'secondCityMedian', 'unitLossesMedian'];
+  'explored20Median', 'explored40Median', 'firstContactMedian', 'secondCityMedian', 'unitLossesMedian',
+  'round40TopToBottomScoreMedian', 'round40TopToBottomScoreP90', 'siege1HpStallRate', 'siege1HpStallGameRate', 'earlyZeroGoldRoundsMedian', 'earlyZeroGoldRoundsP90'];
+
+export function sweepDiagnostics(cell: SweepCell & { data: BalanceData }, stock: BalanceData) {
+  const { manifest, games } = cell.data;
+  const comparison = comparable(cell.data, stock, [
+    ...(cell.patch ? ['patch' as const] : []), ...(cell.occlusion !== 'off' ? ['visionOcclusion' as const] : []),
+  ]);
+  return { observerVersion: manifest.observerVersion ?? null, rulesVersion: manifest.rulesVersion ?? null, contentVersion: manifest.contentVersion,
+    scheduleSha256: manifest.scheduleSha256, patchSha256: manifest.patch?.sha256 ?? null, comparable: comparison,
+    diagnostics: diagnosticSummary(games) };
+}
+
 export function renderSweep(params: readonly SweepParam[], cells: readonly (SweepCell & { data: BalanceData; identical: number })[], command: string[]): string {
   const stock = cells.find(cell => cell.stock)!, config = stock.data.manifest.config, occluded = cells.some(cell => cell.occlusion !== 'off');
   const rows = cells.map(cell => {
     const { checks, targets } = acceptance(cell.data.games, { players: config.players, mix: config.mix });
+    const { comparable: comparison } = sweepDiagnostics(cell, stock.data);
+    const paired = comparison.paired40;
     const applicable = checks.filter(check => check.status !== 'n/a');
     return [cell.stock ? '**stock**' : '', ...(occluded ? [cell.occlusion] : []), ...params.map(param => String(cell.values[param.path])),
       ...RESPONSE_MEASURES.map(id => {
         const item = measure(id), value = estimate(cell.data.games, id);
-        const change = cell.stock ? '' : ` (${formatDelta(delta(cell.data.games, stock.data.games, id), item.unit)})`;
+        const change = cell.stock || !comparison.compatible ? '' : ` (${formatDelta(delta(cell.data.games, stock.data.games, id), item.unit)})`;
         return `${formatValue(value.value, item.unit)}${change}`;
       }),
+      paired ? [paired.candidate, paired.reference].map(side => `${side.n} / ${formatValue(side.median, 'number')} / ${formatValue(side.p90, 'number')}`).join(' 对 ') : '—',
       `${applicable.filter(check => check.status === 'pass').length}/${applicable.length}`, `${targets.filter(check => check.status === 'pass').length}/${targets.length}`,
       cell.stock ? '—' : cell.identical === cell.data.games.length ? '**无影响**（逐局一致）' : `${cell.data.games.length - cell.identical}/${cell.data.games.length} 局记录不同`];
   });
-  const headers = ['', ...(occluded ? ['视线遮挡'] : []), ...params.map(param => `\`${param.path}\``), ...RESPONSE_MEASURES.map(id => measure(id).label), '§5 通过', '11 月目标', '与 stock 比'];
+  const headers = ['', ...(occluded ? ['视线遮挡'] : []), ...params.map(param => `\`${param.path}\``), ...RESPONSE_MEASURES.map(id => measure(id).label), 'T40 共同有效局数 / 中位 / P90（本格 对 stock）', '§5 通过', '11 月目标', '与 stock 比'];
   const title = [...(occluded ? [`视线遮挡 = ${[...new Set(cells.map(cell => cell.occlusion))].join(' / ')}`] : []), ...params.map(param => `\`${param.path}\` = ${param.values.join(' / ')}`)].join('；');
   return `# 参数扫描：${title}
 
@@ -166,6 +181,7 @@ async function sweepMain(signal: AbortSignal) {
   writeFileSync(resolve(root, 'response.json'), JSON.stringify({ command, params: args.params, config: args.config, wallSeconds: Math.round((Date.now() - started) / 1000),
     cells: results.map(cell => ({ name: cell.name, occlusion: cell.occlusion, values: cell.values, patch: cell.patch, identicalToStock: cell.stock ? null : cell.identical, games: cell.data.games.length,
       wallSeconds: cell.data.manifest.wallSeconds, cpuSeconds: cell.data.manifest.cpuSeconds,
+      ...sweepDiagnostics(cell, results[0].data),
       measures: Object.fromEntries(RESPONSE_MEASURES.map(id => [id, estimate(cell.data.games, id)])) })) }, null, 2) + '\n');
   console.log(resolve(root, 'response.md'));
   if (manifests.some(manifest => Object.keys(manifest.statuses ?? {}).some(status => status !== 'completed'))) process.exitCode = 1;
