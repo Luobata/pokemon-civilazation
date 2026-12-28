@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import viteConfig from '../../vite.config.ts';
-import { ALWAYS_SPECS, BALANCE_KNOBS, COST, FULL_TRIGGERS, PROD_TRIGGERS, SPEC_RULES, VITEST_TEXT_DEPENDENCIES } from '../../tools/test-plan-map.ts';
+import { ALWAYS_SPECS, MOBILE_LEGACY, BALANCE_KNOBS, COST, FULL_TRIGGERS, PROD_TRIGGERS, SPEC_RULES, VITEST_TEXT_DEPENDENCIES } from '../../tools/test-plan-map.ts';
 import { BROWSER_SPECS, buildGraph, closure, globToRegExp, loadContext, orderByWeight, parseCli, planFor, planSteps, REPO_ROOT,
   resolveVitestWorkers, RULE_ENTRIES, smokeChunk, VITEST_INCLUDE } from '../../tools/test-plan.ts';
 import type { Plan } from '../../tools/test-plan.ts';
@@ -84,7 +84,7 @@ describe('tiers', () => {
 
   test('config, lockfile or the planner itself: the full gate', () => {
     for (const file of ['package.json', 'package-lock.json', 'tsconfig.core.json', 'eslint.config.js', 'vite.config.ts', 'playwright.prod.config.ts',
-      'tools/test-plan.ts', 'tools/test-plan-map.ts', 'tools/smoke-parallel.ts']) {
+      'tools/test-plan.ts', 'tools/test-plan-map.ts', 'tools/smoke-parallel.ts', 'tools/remote-sim.ts', 'tools/remote-shard.ts']) {
       const p = plan([file]);
       expect(p.tier, file).toBe('full');
       expect(p.vitest.files).toBe('all');
@@ -258,7 +258,7 @@ describe('CLI and smoke runner', () => {
       allVitestFiles: ['tests/core/hex.test.ts', 'tests/tools/leader-balance.test.ts'],
     });
     expect(fullSteps.find(step => step.name === 'vitest')?.args).toEqual(['vitest', 'run', '--maxWorkers=4', 'tests/tools/leader-balance.test.ts', 'tests/core/hex.test.ts']);
-    expect(fullSteps.find(step => step.name === 'playwright')?.args).toEqual(['playwright', 'test', '--workers=4']);
+    expect(fullSteps.find(step => step.name === 'playwright')?.args).toEqual(['playwright', 'test', '--workers=3']);
     const quickChunk = smokeChunk(QUICK_CASES.length * COST.smokeRuns);
     expect(steps.find(step => step.startsWith('smoke'))).toMatch(new RegExp(`^smoke QUICK .*tools/smoke-parallel\\.ts --versions 30 --cases quick --base abc123 --chunk ${quickChunk}$`));
     const merge = planFor(context, { label: 't', base: 'abc123', head: 'def456', files: ['src/content/stone-evolutions.ts'] }, { merge: true });
@@ -299,15 +299,40 @@ test('optional simulation advice escalates by impact without scheduling any bala
   }
 });
 
-test('manual advice requires an explicit version and separates exclusive calls from fixed adapters', () => {
+test('manual advice keeps the output guard and limits the CPU pool independently', () => {
   for (const file of ['src/core/movement.ts', 'src/core/faith-legends.ts', 'src/core/rivals.ts', 'src/core/combat-math.ts', 'src/ai/war-plan.ts']) {
     const { balance } = plan([file]);
     const sample = balance.actions.find(action => action.includes('tools/balance-batch.ts'))!;
-    expect(sample).toMatch(/--batch 2 .*sample-v\$GAMEPLAY/);
+    expect(sample).toMatch(/--workers 2 --batch 2 .*sample-v\$GAMEPLAY/);
     for (const command of [sample, balance.command].filter((value): value is string => value !== null)) {
-      expect(command).toMatch(/^flock --no-fork .* --gameplay "\$\{GAMEPLAY:\?.*\}" .*--workers 1/);
-      expect(command).not.toMatch(/--gameplay \d|--workers 2|--batch 3/);
+      expect(command).toMatch(/^node tools\/balance-.* --gameplay "\$\{GAMEPLAY:\?.*\}" .*--workers .*--out/);
+      expect(command).not.toMatch(/--gameplay \d|flock|--batch 3/);
     }
-    expect(balance.actions.join(' ')).toMatch(/--resume yes.*reviewed fixed adapter.*one CPU.*No outer flock.*exclusive/);
+    expect(balance.actions.join(' ')).toMatch(/--resume yes.*Limit simulation CPU separately/);
   }
+});
+
+test('only explicit full and release include the legacy phone suite', () => {
+  for (const [opts, suite] of [[{}, 'desktop'], [{ merge: true }, 'desktop'], [{ full: true }, 'all'], [{ release: true }, 'all']] as const) {
+    const steps = planSteps(plan(['package.json'], opts));
+    expect(steps.find(s => s.name === 'playwright')?.env).toEqual({ CIV_E2E_SUITE: suite });
+  }
+  for (const name of ['390px', '360px', '381px', '375px', '390x844', 'painted portrait 390', 'map-citadel.spec.ts touch comparison changes']) {
+    expect(MOBILE_LEGACY.test(name)).toBe(true);
+  }
+  for (const name of ['844x390', 'portrait field finish a turn and rotate', 'map-citadel.spec.ts unscouted ownership', 'selected unit 1280px']) {
+    expect(MOBILE_LEGACY.test(name)).toBe(false);
+  }
+});
+
+test('remote flags only reach an already selected smoke step', () => {
+  const opts = parseCli(['--remote-hosts', 'a,b', '--fallback-local', '--smoke-workers', '12']);
+  const rule = plan(['src/core/combat-math.ts']);
+  expect(planSteps(rule, opts).find(s => s.name.startsWith('smoke'))?.args.slice(-3)).toEqual(['--remote-hosts', 'a,b', '--fallback-local']);
+  expect(planSteps(plan(['src/ui-icons.css']), opts).flatMap(s => s.args)).not.toContain('--remote-hosts');
+  expect(() => plan(['src/ui-icons.css'], { smokeVersions: [30] })).toThrow(/closure/);
+  expect(() => parseCli(['--pw-workers', '0'])).toThrow(/positive/);
+  expect(() => parseCli(['--smoke-workers', 'NaN'])).toThrow(/positive/);
+  expect(() => parseSmokeArgs(['--chunk', '0'])).toThrow();
+  expect(() => parseSmokeArgs(['--cases', '4-1'])).toThrow();
 });

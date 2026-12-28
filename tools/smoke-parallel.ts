@@ -17,6 +17,7 @@
  * instead of all 48 — the quick tier of `npm run check`, NOT merge-proof. `--cases 0,5,…` picks indices by hand. A full cached base
  * serves a subset run too (only the subset's files are compared).
  */
+import type { RemoteOptions } from './remote-sim.ts';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
@@ -142,18 +143,19 @@ function runPool(jobs: Job[], workers: number): Promise<{ failed: string[] }> {
   });
 }
 
-export type SmokeArgs = { versions: number[] | 'all'; base: string | null; head: string | null; out: string | null; workers: number; allowDiff: number[]; chunk: number;
+export type SmokeArgs = Partial<RemoteOptions> & { versions: number[] | 'all'; base: string | null; head: string | null; out: string | null; workers: number; allowDiff: number[]; chunk: number;
   /** Case indices (0–47) to run, or every case. */
   cases: number[] | 'all' };
 export function parseSmokeArgs(args: string[], cpus = availableParallelism()): SmokeArgs {
   const parsed: SmokeArgs = { versions: 'all', base: 'main', head: null, out: null, workers: Math.min(16, Math.max(2, Math.floor(cpus / 4))), allowDiff: [], chunk: 4,
-    cases: 'all' };
+    cases: 'all', hosts: process.env.CIV_REMOTE_SIM_HOSTS };
   const currentVersion = (text: string): number[] => {
     if (text !== '30') throw new Error('Only gameplay 30 is supported');
     return [30];
   };
   const list = (text: string): number[] => text.split(',').flatMap(part => {
     const range = /^(\d+)-(\d+)$/.exec(part);
+    if (range && (Number(range[2]) < Number(range[1]) || Number(range[2]) >= SMOKE_CASES)) throw new Error('invalid --cases range');
     if (range) return Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, i) => Number(range[1]) + i);
     if (!/^\d+$/.test(part)) throw new Error(`bad number "${part}"`);
     return [Number(part)];
@@ -167,7 +169,14 @@ export function parseSmokeArgs(args: string[], cpus = availableParallelism()): S
     else if (arg === '--out') parsed.out = value();
     else if (arg === '--workers') { parsed.workers = Number(value()); if (!Number.isInteger(parsed.workers) || parsed.workers < 1) throw new Error('--workers: positive integer'); }
     else if (arg === '--allow-diff') parsed.allowDiff = currentVersion(value());
-    else if (arg === '--chunk') parsed.chunk = Number(value());
+    else if (arg === '--remote-hosts' || arg === '--hosts') parsed.hosts = value();
+    else if (arg === '--fallback-local') parsed.fallbackLocal = true;
+    else if (arg === '--timeout') parsed.timeout = Number(value());
+    else if (arg === '--remote-workers') parsed.remoteWorkers = Number(value());
+    else if (arg === '--chunk') {
+      parsed.chunk = Number(value());
+      if (!Number.isSafeInteger(parsed.chunk) || parsed.chunk < 1) throw new Error('--chunk: positive integer');
+    }
     else if (arg === '--cases') {
       const text = value();
       parsed.cases = text === 'all' ? 'all' : text === 'quick' ? [...QUICK_CASES] : [...new Set(list(text))].sort((a, b) => a - b);
@@ -176,10 +185,43 @@ export function parseSmokeArgs(args: string[], cpus = availableParallelism()): S
     }
     else throw new Error(`unknown argument ${arg}. Usage: node tools/smoke-parallel.ts --versions 30|all [--cases quick|all|0,5,…] [--base ref | --no-base] [--head ref] [--out dir] [--workers N] [--allow-diff 30]`);
   }
+  if (parsed.cases !== 'all' && !parsed.cases.length) throw new Error('empty --cases');
+  if (parsed.hosts && args.includes('--workers')) parsed.remoteWorkers ??= parsed.workers;
+  for (const n of [parsed.remoteWorkers, parsed.timeout]) {
+    if (n !== undefined && (!Number.isSafeInteger(n) || n < 1)) throw new Error('positive timeout and remote workers required');
+  }
   return parsed;
 }
 
-async function main(args: SmokeArgs): Promise<number> {
+async function runRemote(jobs: Job[], options: RemoteOptions): Promise<boolean> {
+  const { distribute, checksums } = await import('./remote-sim.ts');
+  const stop = new AbortController();
+  const cancel = () => stop.abort(new Error('remote smoke interrupted'));
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  for (const signal of signals) process.on(signal, cancel);
+  try {
+    // Never mix a cached base snapshot and a working tree in one archive.
+    for (const destination of new Set(jobs.map(job => job.destination))) {
+      const group = jobs.filter(job => job.destination === destination);
+      const { tree, version } = group[0];
+      const { leaderBalanceCases } = await import(pathToFileURL(join(tree, 'tools/leader-balance.ts')).href) as typeof import('./leader-balance.ts');
+      const cases = leaderBalanceCases(smokeConfig(version) as Parameters<typeof leaderBalanceCases>[0]).filter(match => match.rotation < SMOKE_ROTATIONS);
+      const tasks = group.flatMap(job => job.indices.map(i => ({ kind: 'smoke' as const, match: cases[i] })));
+      const { results } = await distribute(tree, tasks, options, stop.signal);
+      for (const { id, data } of results.values()) writeFileSync(join(destination, `${id}.json`), data);
+      checksums(destination, ['config.json', ...tasks.map(t => `${t.match.id}.json`)]);
+    }
+    return true;
+  } catch (error) {
+    if (stop.signal.aborted || !options.fallbackLocal) throw error;
+    console.warn(`remote failed, falling back locally: ${error}`);
+    return false;
+  } finally {
+    for (const signal of signals) process.off(signal, cancel);
+  }
+}
+
+export async function runSmoke(args: SmokeArgs): Promise<number> {
   const headSha = git(['rev-parse', args.head ?? 'HEAD']);
   const headRoot = args.head ? exportTree(headSha) : REPO_ROOT;
   checkSignature(headRoot);
@@ -214,7 +256,10 @@ async function main(args: SmokeArgs): Promise<number> {
   const jobs: Job[] = [];
   const headDirs = new Map<number, string>(), baseDirs = new Map<number, string>(), staging: { dir: string; sha: string; version: number }[] = [];
   for (const version of [...versions].sort((a, b) => b - a)) {
-    if (clean && isCached(headSha, version)) headDirs.set(version, cached(headSha, version));
+    if (clean && isCached(headSha, version)) {
+      headDirs.set(version, cached(headSha, version));
+      console.log(`cache hit: ${cached(headSha, version)}`);
+    }
     else {
       const dir = fresh(join(out, `v${version}`), version);
       headDirs.set(version, dir);
@@ -223,7 +268,7 @@ async function main(args: SmokeArgs): Promise<number> {
     }
     if (baseTree && baseSha && baseVersions.includes(version)) {
       const hit = cachedBase(baseSha, version);
-      if (hit) baseDirs.set(version, hit);
+      if (hit) { console.log(`base cache hit: ${hit}`); baseDirs.set(version, hit); }
       else {
         const dir = fresh(join(out, `base-v${version}`), version);
         baseDirs.set(version, dir);
@@ -234,12 +279,20 @@ async function main(args: SmokeArgs): Promise<number> {
   }
   console.log(`smoke: gameplay ${versions.join(', ')} · ${subset ? `${indices.length} of ${SMOKE_CASES} cases (QUICK — not merge-proof)` : `all ${SMOKE_CASES} cases`}`
     + ` · head ${headSha.slice(0, 7)}${args.head ? ' (exported)' : clean ? '' : ' + working tree'} · base ${baseSha ? baseSha.slice(0, 7) : 'none'}`
-    + `${baseSha && !baseTree ? ' (= head)' : ''} · ${jobs.length} jobs of ≤${args.chunk} games on ${args.workers} workers · ${out}`);
-  const { failed } = await runPool(jobs, args.workers);
+    + `${baseSha && !baseTree ? ' (= head)' : ''} · ${args.hosts && jobs.length ? 'SSH ' + args.hosts : jobs.length + ' local jobs on ' + args.workers + ' workers'} · ${out}`);
+  const offloaded = args.hosts && jobs.length && await runRemote(jobs, { ...args, hosts: args.hosts });
+  const dirs = new Map(jobs.map(job => [job.destination, job.version]));
+  if (args.hosts && !offloaded) for (const [dir, version] of dirs) fresh(dir, version);
+  const { failed } = offloaded ? { failed: [] } : await runPool(jobs, args.workers);
+  if (args.hosts && !offloaded && !failed.length) {
+    const { checksums } = await import('./remote-sim.ts');
+    for (const dir of dirs.keys()) checksums(dir, readdirSync(dir).filter(name => name.endsWith('.json')));
+  }
 
   // Cache complete, successful runs (copied, so --out stays a full record).
   for (const { dir, sha, version } of staging) {
     if (failed.some(label => label.includes(` v${version} `))) continue;
+    if (statuses(dir).completed !== indices.length || readdirSync(dir).filter(n => n.endsWith('.json')).length !== indices.length + 1) continue;
     const target = cached(sha, version);
     if (existsSync(join(target, '.complete'))) continue;
     const tmp = `${target}.tmp-${process.pid}`;
@@ -281,5 +334,5 @@ async function main(args: SmokeArgs): Promise<number> {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const argv = process.argv.slice(2);
   if (argv[0] === '--worker') await worker(argv[1], Number(argv[2]), argv[3], argv[4].split(',').map(Number));
-  else process.exitCode = await main(parseSmokeArgs(argv));
+  else process.exitCode = await runSmoke(parseSmokeArgs(argv));
 }

@@ -18,6 +18,38 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 | `npm run check:full` | v30 48 局 + 全部其它检查 | 计划显示 `FULL GATE`（配置、依赖、测试工具改动）或切换全局默认值时，合入前用它代替 `check:merge` |
 | `npm run check:release` | 同 full + 平衡门槛步骤 | 发布 |
 
+## 共享机分层并发
+
+**未改 `src/core/`、`src/ai/`、`src/content/` 时严禁手传 `--smoke-versions 30`。** 先看 `check:plan`。运行时导入闭包仍覆盖模拟入口和依赖，配置、规划器和远程执行器改动自动进入完整门槛。计划原本跳过 smoke 时，强行指定版本会报错。
+
+- 不再用 `/tmp/pokemon-civ-review.lock` 包住整段评审。每条分支用独立工作树，同一工作树一次运行一套门禁，避免共用构建目录和截图路径。
+- 两套 tsc、ESLint、Vitest 和 Vite 构建免锁并发。已开始的任务全部收尾，失败时默认不启动下一组，`--keep-going` 可继续。随后浏览器与模拟并行，同树开发版与生产版浏览器串行。
+- Linux 上通过 npm 入口启动浏览器，调度器用 util-linux `flock` 只在浏览器运行期间持有同一用户的两个槽之一。每次从回环地址申请空闲端口，Vite 严格绑定。保留 `E2E_PORT`、`E2E_PROD_PORT` 显式覆盖。直接运行 Playwright CLI 会绕开槽和随机端口。
+- `check`、`check:merge` 和 `npm run test:e2e` 默认桌面组。按完整测试标题过滤纯手机竖屏，包含 360、375、381、390 宽及 map-citadel 中两个使用 390 视口的测试。保留 844×390 横屏、旋转、平板和隐私测试。耗时较长的 performance.spec.ts 在 canvas 项目优先排队，web 项目排除它，两个项目共享 worker 上限。手动运行 `npm run test:e2e:mobile-legacy`，显式 `check:full` 和 `check:release` 跑两组全集。映射仍覆盖全部文件。重命名或新增视口测试后分别加 `-- --list`，核对两组无交集且并集等于 `npx playwright test --list`。
+- 共享 64 核主机建议 `npm run check -- --pw-workers 3 --smoke-workers 12`。模拟默认用可用 CPU 的四分之一，最少 2、最多 16 个本机 worker。按实时负载调低，避免并行分支同时用满 CPU。直跑 smoke 用 `--workers`，`--chunk 1` 可缩短长局拖尾。
+- `npm run smoke:warm-base` 导出当前 main，生成 48 局供各树复用。省略 `--head` 时被测对象为工作树，有未提交的源码或工具变更就不写 HEAD 缓存。已有缓存会跳过计算，测冷跑请为每次运行指定全新的 `XDG_CACHE_HOME`，不要删除共享缓存。
+
+### 可选远程模拟
+
+仅使用获准接收源码且已验证的 SSH 别名。未设置主机时门禁全程在本机运行。先对同一个 SHA 用独立缓存各跑一次，再对比所有 49 个 JSON。引擎、平台或 Node 变更后重验，结果不一致的节点移出池或用 `alias=/absolute/path/to/node` 固定版本。
+
+```bash
+# 填入已核验的 SSH 别名，可指定一个或多个
+hosts=box-a,box-b
+npm run smoke:warm-base -- --remote-hosts "$hosts" --remote-workers 16
+npm run check:merge -- --remote-hosts "$hosts" --fallback-local
+CIV_REMOTE_SIM_HOSTS="$hosts" npm run check:full -- --pw-workers 3
+OUT=$(mktemp -d)
+XDG_CACHE_HOME="$OUT/cache" npm run sim:remote -- smoke --hosts "$hosts" --head main --no-base --out "$OUT/head" --timeout 900
+(cd "$OUT/head/v30" && sha256sum -c SHA256SUMS)
+```
+
+本机需要 tar 和 SSH，远端需要 Linux、GNU coreutils、tar 和能直接运行 TypeScript 的 Node（建议 22.22.1 或已比对的 24）。探测主机、Node、可用核数和一分钟负载，跳过不可用或满载节点。对可用节点轮转分片，每台默认半数核，受空闲容量限制。显式 `--workers` 同时指定本机和每台远程的上限，`--remote-workers` 可单独覆盖远端。超时单位秒，默认每片 3600。没有可用节点、超时、缺局、错局或 SHA-256 不符时失败，显式 `--fallback-local` 才从头在本机重算。人工中断不回退。
+
+每个提交用 `git archive` 导出的树，工作树模式包含未提交修改。只传模拟用的 TS 源码、package.json 和已解析的任务，补丁按值传输。远端独立的 `/tmp/civ-remote-sim.*` 目录退出时清理。线程随 Node 进程结束，SSH 输入断开和远端 timeout 各自提供退出保障。日志记录源包摘要、分片、耗时和逐局校验和。本机生成相同的 config.json，校验每个对局的编号、状态和字节摘要后才发布结果与完成标记。远端是受信执行环境，校验和只检测传输和文件损坏，不能证明主机诚实。
+
+获准的单格扫描使用 `npm run sim:remote -- balance-run --hosts "$hosts" --preset sweep --gameplay 30 --workers 22 --out "$OUT/sweep"`。要求显式预设和新的本机目录，其余参数沿用 `balance-run.ts`，包括种子、尺寸、混合、图鉴、视野及 `--patch`。按局分片，在本机按原顺序生成 manifest、metrics 和 curves，另存 remote.json 与 SHA256SUMS。manifest 的 Node 为本机编排版本，远端实跑版本及各局归属见 remote.json。预设 sweep 默认 54 局，参数矩阵需逐格按原批准方案执行。216 局 gate 只可在本人另行批准后手动执行，任何检查都不自动启动。
+
 ## 怎么决定（每层的依据）
 
 计划尽量来自**导入图**（`typescript` 解析全部 `src/ server/ tools/ tests/` 与 html/css）：静态 `import` / `export from`、动态 `import()`、`vi.mock`、`new URL('…', import.meta.url)` 读的数据文件（模板字符串按目录前缀）、html 的 `<script src>` / `<link href>`、css 的 `@import`。`import type` / `export type` 在运行时被擦除，不算边；测试里写成字符串、在页面中 `import()` 的仓库路径（`'/src/browser/main.ts'`）只对浏览器 spec 算一层。导入图不能表达的部分才查映射表。
@@ -52,7 +84,7 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 
 ### 安全阀
 
-- `package.json`、lockfile、`tsconfig*.json`、`eslint.config.js`、`vite.config.ts`、`playwright*.config.ts`、`tools/test-plan*.ts`、`tools/smoke-parallel.ts` 改动 → 全量门槛。
+- `package.json`、lockfile、`tsconfig*.json`、`eslint.config.js`、`vite.config.ts`、`playwright*.config.ts`、`tools/test-plan*.ts`、`tools/smoke-parallel.ts`、`tools/remote-sim.ts`、`tools/remote-shard.ts` 改动 → 全量门槛。
 - 不认识的路径（不在 `src/ server/ tools/ tests/ public/`、根目录脚本 / html、文档之外）→ 更宽的一层：全部 vitest、tsc、eslint、vite build 和常跑三件套；不会是“什么都不跑”。
 - 只改文档（`docs/**`、`*.md`，但 `public/` 里被页面读取的不算）→ 不跑任何检查。
 - `--full` 强制全量。
@@ -75,8 +107,8 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 
 ## 耗时参考
 
-- QUICK smoke 用 1 局一个任务（延迟低），大批量用 4 局一个任务（`smokeChunk`）。
-- Playwright 默认 4 个 worker（在共享机器上控制并发）：`--pw-workers N` 调整。
+- QUICK smoke 用 1 局一个任务（延迟低），大批量最多用 4 局一个任务（`smokeChunk`）。
+- Playwright 默认 3 个 worker（在共享机器上控制并发）：`--pw-workers N` 调整。
 - 计划末尾的 `estimate` 行用 `COST`（`tools/test-plan-map.ts`）粗估，只用于比较量级。
 
 ## 额外模拟如何选样
@@ -93,41 +125,36 @@ node tools/test-plan.ts --commit <sha>       # 某个提交的计划；--range A
 
 ## 可选分批、续跑与复用
 
-一次性 `balance-run.ts` 保持原参数和拒绝已有目录的行为。分批入口复用原编排、worker 和汇总。Linux 需要 util-linux flock，以下命令用 Node 22.22.1。**每批只选一种调度路径，禁止嵌套。** 调度锁和工具内部保护输出目录的锁是两把不同的锁。
+一次性 `balance-run.ts` 保持原参数和拒绝已有目录的行为。分批入口复用原编排、worker 和汇总。Linux 需要 util-linux flock，以下命令用 Node 22.22.1。保留工具内部保护输出目录的锁，不外套评审锁。
 
-`balance-run.ts` 和 `balance-sweep.ts` 的命令行也会处理直接发给父 PID 的 INT、TERM、HUP。它们与分批入口都先停派发，等待已启动的 worker 关闭后再按首个信号退出，外层 `flock --no-fork` 随父进程退出释放。正常收尾发出退出请求后限时 1 秒，逾期记失败。失败或中断先发 TERM，250 毫秒后仍存活则发 KILL，并继续等系统确认关闭。此时限只约束收尾，不限制对局时长。已发生的 worker 错误优先，须留存 stderr 和原始退出状态。一次性运行和扫描失败后保留原目录，重试用新目录，均无按局续跑。库调用由调用方负责信号管理。
+`balance-run.ts` 和 `balance-sweep.ts` 的命令行也会处理直接发给父 PID 的 INT、TERM、HUP。它们与分批入口都先停派发，等待已启动的 worker 关闭后再按首个信号退出。正常收尾发出退出请求后限时 1 秒，逾期记失败。失败或中断先发 TERM，250 毫秒后仍存活则发 KILL，并继续等系统确认关闭。此时限只约束收尾，不限制对局时长。已发生的 worker 错误优先，须留存 stderr 和原始退出状态。一次性运行和扫描失败后保留原目录，重试用新目录，均无按局续跑。库调用由调用方负责信号管理。
 
-### 路径一 · 独立调用旧锁
+### 独立分批调用
 
-无需工厂。旧锁在一批内独占，一批完成后退出，允许其他任务排入。不要在锁内循环。以下为获准后的分步示例，先在 Bash 中设置 `GAMEPLAY` 为本次批准的一个版本，跨版本分别设值、分别保存输出。三局诊断按计划中的两局加一局执行。以下两个局号的轻量示例则每批一局。
+以下为获准后的分步示例，先在 Bash 中设置 `GAMEPLAY` 为本次批准的一个版本，跨版本分别设值、分别保存输出。三局诊断按计划中的两局加一局执行。以下两个局号的轻量示例则每批一局。
 
 ```bash
 OUT=$(mktemp -d)
-lock=/tmp/poketactics-review-20261220.lock
-opts=(--preset sweep --gameplay "${GAMEPLAY:?先选择批准的玩法版本}" --size 16x12 --players 2 --seeds 1 --rounds 100 --workers 1 --cases s1-aggressive-r0,s1-aggressive-r8)
+opts=(--preset sweep --gameplay "${GAMEPLAY:?先选择批准的玩法版本}" --size 16x12 --players 2 --seeds 1 --rounds 100 --workers 2 --cases s1-aggressive-r0,s1-aggressive-r8)
 dir="$OUT/base-v$GAMEPLAY"
-flock --no-fork "$lock" node tools/balance-batch.ts "${opts[@]}" --out "$dir" --batch 1
+node tools/balance-batch.ts "${opts[@]}" --out "$dir" --batch 1
 ```
 
 首批预期退出 2。核实末行 JSON 中 `remaining=1`、首局收据和首错记录后，在下一时隙单独提交续批。完整结束且无未定位异常后，才可按需复制同版基线。
 
 ```bash
-flock --no-fork "$lock" node tools/balance-batch.ts "${opts[@]}" --out "$dir" --batch 1 --resume yes
+node tools/balance-batch.ts "${opts[@]}" --out "$dir" --batch 1 --resume yes
 # 仅完整核验后、另一次调用
-flock --no-fork "$lock" node tools/balance-batch.ts "${opts[@]}" --out "$OUT/copy-v$GAMEPLAY" --batch 1 --reuse "$dir"
+node tools/balance-batch.ts "${opts[@]}" --out "$OUT/copy-v$GAMEPLAY" --batch 1 --reuse "$dir"
 ```
 
-已批准采用分批的完整精简大图须另开目录，去掉诊断子集，使用 `opts=(--preset sweep --gameplay "${GAMEPLAY:?先选择批准版本}" --seeds 31-32 --workers 1)`。每次 `--batch 1` 或 `--batch 2`，下次追加 `--resume yes`。不得自动推进至大门禁。保持 worker 数、模拟参数及顺序、补丁和环境一致。已定稿命令和矩阵照原件执行。
+已批准采用分批的完整精简大图须另开目录，去掉诊断子集，使用 `opts=(--preset sweep --gameplay "${GAMEPLAY:?先选择批准版本}" --seeds 31-32 --workers 2)`。每次 `--batch 1` 或 `--batch 2`，下次追加 `--resume yes`。不得自动推进至大门禁。保持 worker 数、模拟参数及顺序、补丁和环境一致。已定稿命令和矩阵照原件执行。
 
-### 路径二 · 工厂经审固定入口
-
-仅在主管完成新树绑定且本批获准后使用。工厂 `test-run` 自行取得指定旧锁，**不得外套 flock，也不得在独立旧锁命令中调用工厂**。准入对象是已审单入口，逐字固定首批和续批各自的 argv、实际版本、种子、局号、输出目录、树、源码、依赖、运行环境和摘要。每次派发一个入口，一个逻辑 CPU、`--workers 1`、`--batch 1` 或 `--batch 2`。核对实际调度结果及退出码，再按需排下一批。
-
-直接把 `node tools/balance-batch.ts ...` 交给调度器按独占处理，写上 simulation 也不能取得分流资格。旧版适配清单绑定旧树，不能直接运行本修订。示例固定适配使用 `admit.py dispatch <已审配置名>`，串行回退用同一配置的 `serial`。实际配置名、路径及权限由调度方核定。没有已审入口时沿用路径一。一次性 `balance-run.ts`、整格扫描 `balance-sweep.ts` 与小图 `leader-balance.ts` 仍独占，均不能套壳冒充分批。
+使用外部工厂调度时仍按已审固定入口、树、参数和资源限制运行，不另套锁。
 
 ### 核验、退出与计时
 
-- 退出 2 表示本批成功但尚有缺局，退出 0 只说明所选集合齐全。带 `--cases` 的目录仅作诊断，报告拒绝验收。退出 1 查原错。父进程收到 INT、TERM 或 HUP 时停止派发，回收 worker 后解锁，按原信号退出。外层超时可显示 124，另查子进程原始状态。强杀父进程或宿主异常时须核查现场，禁止盲目重试。
+- 退出 2 表示本批成功但尚有缺局，退出 0 只说明所选集合齐全。带 `--cases` 的目录仅作诊断，报告拒绝验收。退出 1 查原错。父进程收到 INT、TERM 或 HUP 时停止派发，回收 worker 后释放输出目录锁，按原信号退出。外层超时可显示 124，另查子进程原始状态。强杀父进程或宿主异常时须核查现场，禁止盲目重试。
 - `attempts/*/invocation.json` 保存原参数。成功的 `summary.json` 与末行 JSON 一致，失败或中断的已建批次也留摘要。`startedAt`、`endedAt` 是批函数起止时间，`elapsedMs` 以单调时钟计入指纹、校验、worker 启停和收尾，不含 Node 加载模块、外层等锁或批间闲置。`playedMs` 仅合计本批新封存局的 worker 时长，失败的半局不记入，不能当作整批墙钟。
 - 外部每批记录提交排队、获锁、进程退出三时刻。独立路径由调用方在排队前、获锁后和退出后记录，工厂路径取 `timing.json` 和 `result.json`。获锁减排队起点为本次等锁，进程退出减获锁为包含冷启动的外层运行时长，下批排队起点减上批退出为批间闲置。总交付按开工至交付计时，重叠区间去重。不要再把内层 `elapsedMs` 加进外层运行时长。`manifest.wallSeconds` 包含跨批间隔、缺少首批等锁，`cpuSeconds` 包含复用局的原始计时，均不能替代外层计时。
 - 旧目录无逐局收据时仅可作历史对照。完整旧格式可用 `node tools/balance-report.ts "$OUT/candidate" --baseline "$OUT/base" --out "$OUT/report.md"`。报告重建编排并核对原局、状态、时序、汇总。同版复制只接受完整核验过的分批目录，且须在原基线提交运行。不同提交各跑各的，报告的 baseline/anchor 只表示比较关系。不得用相同源码片段跨提交复用。
