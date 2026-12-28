@@ -76,8 +76,8 @@ export function checkLargeSoleBlocker(state: GameState) {
   assert.equal(validateEconomyAction(without, 1, command.action, content), null, 'site:validator');
   assert.equal(step(without, command, content).ok, true, 'site:counterfactual');
   // Keep digests last. Mutants must fail a named semantic check above.
-  assert.equal(sha(canonicalSerialize(state)), 'dd84f560a236d646cf4565e16333c9e5571f2f9d2a7976aac26195ea8ca831cc', 'site:prestate');
-  assert.equal(sha(canonicalSerialize(view)), 'db4e9095dea0bc784d6a37d487dc145bdc1ee4b70461a3a2276687138344c7e5', 'site:view');
+  assert.equal(sha(canonicalSerialize(state)), 'b078de8d5e7769cef4ea6d5fc62413f72b5d5e6e0a1bbc0cb6a65404c6983b9d', 'site:prestate');
+  assert.equal(sha(canonicalSerialize(view)), '421bfc01356959fbf523bca31ccaa6e6d272bdeeae0db7bbbfcd979675bb7e21', 'site:view');
   assert.deepEqual(planNext(view, { ...RULE_QUERIES, content }, []), command, 'site:publicPlan');
   return view;
 }
@@ -120,7 +120,7 @@ export function auditLargeGame(game: RealGame, options: RealGameOptions) {
   checkLargeBatch(game, view, after, batch);
   assert.equal(canonicalSerialize(replay(batch.resumed)), canonicalSerialize(after));
   const log = realGameLog(game);
-  assert.equal(sha(canonicalSerialize(log)), 'ca66d61e8916393bce40e487b56a241d454aa20ac0eab96ee469b08134dd8c2f');
+  assert.equal(sha(canonicalSerialize(log)), '3c91b2f5f0ce5f15169756f62e42dd3b8a5b8dc1dc4d7a69340e9f65c80c4def');
   assert.equal(canonicalSerialize(replay(log)), canonicalSerialize(game.finalState));
   return { before, view, after, batch };
 }

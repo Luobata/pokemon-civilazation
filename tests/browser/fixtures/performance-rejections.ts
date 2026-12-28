@@ -44,10 +44,10 @@ function checkLargeJournal(game: RealGame, options?: RealGameOptions) {
   assert.equal(game.invalid, 1, 'large:count');
   assert.deepEqual(game.rejections, [largeRefusal], 'large:entry');
   assert.deepEqual(game.commands[232], largeFallback, 'large:fallback');
-  assert.equal(game.commands.length, 7007, 'large:length');
-  assert.equal(sha(JSON.stringify(game.commands.slice(0, 232))), 'd558b060f559b5c4b338bbe067700327e620838bdd91ac888aa6beb83ece2ebb', 'large:prefix');
-  assert.equal(sha(JSON.stringify(game.commands)), '54460821066a0466a3e6f5f46be429093f8998af9f19dc4abb691a996d0bf9d4', 'large:commands');
-  assert.equal(sha(canonicalSerialize(game.finalState)), '67d7f6cf2453215b4a4717156bab8d321db4edb415b69c7a8f61c550eb4582cd', 'large:terminal');
+  assert.equal(game.commands.length, 3951, 'large:length');
+  assert.equal(sha(JSON.stringify(game.commands.slice(0, 232))), '293520a245682104334480eade441bcc5fdd468c150ffcb8a72572d2cdac982c', 'large:prefix');
+  assert.equal(sha(JSON.stringify(game.commands)), '5486d6aafbd5b2887fef14921e6f07b107398d53c7d59d2e0b5d118158934869', 'large:commands');
+  assert.equal(sha(canonicalSerialize(game.finalState)), 'c9517c1a81f07db7538a729670b1b4ec63040293e005013c5b7e3799c361a79e', 'large:terminal');
 }
 
 export function checkJournal(name: string, game: RealGame, options?: RealGameOptions) {
@@ -63,8 +63,8 @@ export function checkJournal(name: string, game: RealGame, options?: RealGameOpt
   assert.equal(game.invalid, 1);
   assert.deepEqual(game.rejections, [{ round: 21, command, reason }]);
   assert.equal(sha(JSON.stringify(game.commands.slice(0, seq))), 'b3d554d6866611d381f01c77ffa896e25f04d5b4b3455e1e31d0e39ec8899a38');
-  assert.equal(sha(JSON.stringify(game.commands)), '27f1510981b1ca600373b0ea9e76408c0e897781af23252bf3465860681504f4');
-  assert.equal(sha(canonicalSerialize(game.finalState)), 'acbf19f16f152bd65e1826cbb8208d75b0a955ef313a804000a83e623d24266d');
+  assert.equal(sha(JSON.stringify(game.commands)), '143e8bffe772c439199d6660b7ccb4a33cc920cb356241c7fb491636f40dfdff');
+  assert.equal(sha(canonicalSerialize(game.finalState)), '8f23e1285a1dad9fcd41685daab93b5c38d651f61f0f987e7b4d741219dba6fc');
 }
 
 export function checkSoleBlocker(state: GameState) {

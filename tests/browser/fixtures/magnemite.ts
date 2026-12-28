@@ -47,7 +47,7 @@ export function trainedRoute(gameplayVersion?: 30) {
 
 export type Training = ReturnType<typeof trainedRoute>;
 export const trainingRefusal = {
-  command: { actorId: 1, expectedSeq: 526, action: { type: 'FoundCity', unitId: 76 } },
+  command: { actorId: 1, expectedSeq: 531, action: { type: 'FoundCity', unitId: 76 } },
   reason: 'invalid-city-site',
 } as const;
 export const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -56,13 +56,13 @@ export const digest = (text: string) => createHash('sha256').update(text).digest
 // reconstructs the authority state and proves the cause of the one refusal.
 export function checkTrainingRoute({ state, log, raw }: Training) {
   assert.deepEqual(raw, [trainingRefusal]);
-  assert.deepEqual(log.aiRejectedCitySites, [{ playerId: 1, seq: 526, position: { q: 0, r: 3 } }]);
+  assert.deepEqual(log.aiRejectedCitySites, [{ playerId: 1, seq: 531, position: { q: 0, r: 3 } }]);
   assert.deepEqual([state.setup.gameplayVersion, state.round, state.commandSeq, log.commands.length, state.outcome],
-    [30, 28, 578, 578, null]);
+    [30, 28, 586, 586, null]);
   assert.deepEqual(log.setup, state.setup);
-  assert.deepEqual(log.commands[526], { actorId: 1, expectedSeq: 526, action: { type: 'EndTurn' } });
-  assert.deepEqual(log.commands[559], { actorId: 1, expectedSeq: 559, action: { type: 'Move', unitId: 76, to: { q: 1, r: 2 } } });
-  assert.equal(digest(JSON.stringify(log.commands.slice(0, 526))), 'e359668b536098f02bfdf04a4188e826032fd9e96db1c68dc295238bcafb09ad');
-  assert.equal(digest(JSON.stringify(log.commands)), 'f85ef6c9a346d3a30e1bca43048b961e0adae024f54e9ef8bed6b01dc6d2d9fa');
-  assert.equal(digest(canonicalSerialize(state)), '203a58b915c402211246b862d1b16e5930b4c994ce02e7c0bd58279cc3345d26');
+  assert.deepEqual(log.commands[531], { actorId: 1, expectedSeq: 531, action: { type: 'EndTurn' } });
+  assert.deepEqual(log.commands[569], { actorId: 1, expectedSeq: 569, action: { type: 'Move', unitId: 76, to: { q: 1, r: 2 } } });
+  assert.equal(digest(JSON.stringify(log.commands.slice(0, 531))), '167804dbd82faccd1bd4b06410b1a29cad3ab8055f6714a63f8eb56b81f874c3');
+  assert.equal(digest(JSON.stringify(log.commands)), '855498aab58065b5343db980362a7cb568e8abc16739a86ca1413dd69400d5d2');
+  assert.equal(digest(canonicalSerialize(state)), 'f1157b41f2a4948bf64387373f337d976d50df8faa4cd6957f79e7c6728252f8');
 }

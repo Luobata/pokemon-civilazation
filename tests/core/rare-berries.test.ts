@@ -78,10 +78,14 @@ test('gifts need an active trade and a surplus copy; the receiver gains the kind
   expect(planRareBerryAction(observe(state, 0))).toEqual(gift);
 });
 
-test('rare berry game keeps exact save/load and replay through two fog rejections', () => {
-  const session = new GameSession({ ...setup(), multiplayer: undefined, players: [
-    { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'jasmine' }] });
-  for (let turn = 0; turn < 40; turn++) {
+test.each([12345, 21])('rare berry game keeps exact save/load, rejection journal and replay (seed %i)', seed => {
+  const session = new GameSession({ ...setup(), seed, multiplayer: undefined, players: [
+    { id: 0, controller: 'human', starterId: 'bulbasaur', leaderId: 'oak' }, { id: 1, controller: 'ai', personality: 'expansion', leaderId: 'jasmine' },
+    ...seed === 21 ? [
+      { id: 2, controller: 'ai' as const, personality: 'expansion' as const, leaderId: 'jenny' as const },
+      { id: 3, controller: 'ai' as const, personality: 'expansion' as const, leaderId: 'joy' as const },
+    ] : []] });
+  for (let turn = 0; turn < (seed === 21 ? 24 : 40); turn++) {
     const current = session.getState();
     if (current.outcome) break;
     expect(session.submit({ actorId: current.activePlayerId, expectedSeq: current.commandSeq, action: { type: 'EndTurn' } }).ok).toBe(true);
@@ -90,7 +94,7 @@ test('rare berry game keeps exact save/load and replay through two fog rejection
   loaded.load(saved);
   expect(loaded.save()).toBe(saved);
   expect(canonicalSerialize(replay(session.exportLog()))).toBe(canonicalSerialize(session.getState()));
-  expect(session.aiInvalidCommands).toEqual([259, 277].map(expectedSeq => ({
-    command: { actorId: 1, expectedSeq, action: { type: 'FoundCity', unitId: 63 } }, reason: 'invalid-city-site',
+  expect(session.aiInvalidCommands).toEqual((seed === 21 ? [58, 86] : []).map(expectedSeq => ({
+    command: { actorId: 3, expectedSeq, action: { type: 'FoundCity', unitId: 8 } }, reason: 'invalid-city-site',
   })));
 }, 30_000);

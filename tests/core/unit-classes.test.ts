@@ -1,7 +1,11 @@
+import { strengthTotals } from '../../src/browser/strength-panel.ts';
+import { combatCard, combatCardMarkup } from '../../src/browser/combat-preview.ts';
+import { strengthDamage } from '../../src/core/strength.ts';
+import { randomBelow } from '../../src/core/rng.ts';
 import { expect, test } from 'vitest';
 import { GAME_CONTENT } from '../../src/content/units.ts';
 import type { SpeciesId } from '../../src/content/units.ts';
-import { CLASS_RULES } from '../../src/content/unit-classes.ts';
+import { CLASS_IDS, CLASS_RULES } from '../../src/content/unit-classes.ts';
 import { createGame } from '../../src/core/game.ts';
 import { createMapUnit } from '../../src/core/unit.ts';
 import { observe, refreshKnowledge } from '../../src/core/vision.ts';
@@ -9,7 +13,7 @@ import { step } from '../../src/core/step.ts';
 import { previewAttack } from '../../src/core/preview.ts';
 import { resolveAttack } from '../../src/core/combat.ts';
 import { gameVersions } from '../../src/core/versions.ts';
-import { classStrikeMultiplier, hasAffinity } from '../../src/core/unit-classes.ts';
+import { classCounterPermille, classModifierLabels, classStrikeMultiplier, hasAffinity } from '../../src/core/unit-classes.ts';
 import type { Command, GameSetup, GameState } from '../../src/core/model.ts';
 
 const duel = (): GameSetup => ({ seed: 12345, width: 24, height: 16, expansionVersion: 1, multiplayer: true, eraProgression: 'simple-v1', gameplayVersion: 30 as const,
@@ -82,4 +86,71 @@ test('v30: Rare Candy evolves a stage-1 Pokémon without XP from generation 2, f
   if (!evolved.ok) return;
   expect(evolved.state.units[9000]).toMatchObject({ speciesId: 'ivysaur' });
   expect(player.gold - evolved.state.players[0].gold).toBe(GAME_CONTENT.species.bulbasaur.evolution!.gold * CLASS_RULES.candyGoldMultiplier);
+});
+
+test('the seven primary roles match all 49 directed pairs, including the siege penalty', () => {
+  const pairs = ['melee-fast', 'fast-ranged', 'fast-siege', 'ranged-air', 'ranged-naval', 'air-siege', 'air-naval', 'naval-melee'];
+  const representative = { melee: 'machop', fast: 'ponyta', ranged: 'ivysaur', siege: 'geodude', air: 'pidgeot', naval: 'magikarp', scout: 'rattata' } as const;
+  for (const role of CLASS_IDS) for (const target of CLASS_IDS) {
+    const a = representative[role], d = representative[target];
+    expect(GAME_CONTENT.species[a].role).toBe(role);
+    const beats = pairs.includes(`${role}-${target}`);
+    expect(classCounterPermille(pokemon(a), pokemon(d), GAME_CONTENT)).toBe(beats ? 1200 : role === 'siege' ? 800 : 1000);
+    expect(preview(arena(a, d)).strength.factors.filter(f => f.label === '兵种克制').map(f => f.value)).toEqual(beats ? [5] : []);
+  }
+});
+
+test.each(['pidgey', 'squirtle', 'pidgeot', 'magikarp', 'gyarados', 'zubat'] as const)(
+  'PT-05: Ivysaur gets exactly one visible +5 vs %s, and resolution uses that exact gap', defender => {
+    const state = arena('ivysaur', defender);
+    delete state.map.features;
+    const target = { kind: 'unit', id: 9001 } as const;
+    const view = observe(state, 0), card = combatCard(view, 9000, target)!;
+    expect(combatCardMarkup(card, false)).toContain('兵种克制</span><b class="pos">+5');
+    const expected = preview(state);
+    expect(expected.strength.factors.filter(f => f.label === '兵种克制')).toEqual([{ side: 'attack', label: '兵种克制', value: 5 }]);
+    expect(classStrikeMultiplier(pokemon('ivysaur'), pokemon(defender), GAME_CONTENT)).toBe(1200);
+    expect(classModifierLabels(pokemon('ivysaur'), pokemon(defender), GAME_CONTENT)[0]).toMatch(/兵种克制.*\+5/);
+    if (defender === 'pidgey') {
+      expect(strengthTotals(expected.strength)).toEqual({ attack: 48, defense: 39 });
+      expect(expected.damage).toEqual({ min: 18, max: 21 });
+    }
+    if (defender === 'squirtle') expect(strengthTotals(expected.strength).attack).toBe(58); // grass +10, ranged +5
+    const roll = 85 + randomBelow({ ...state.rng }, 16);
+    const damage = strengthDamage(expected.strength, roll, false, 100);
+    expect(damage).toBeGreaterThan(strengthDamage({ ...expected.strength, gap: expected.strength.gap - 5 }, roll, false, 100));
+    const resolved = act(state, { type: 'Attack', unitId: 9000, target });
+    if (!resolved.ok) throw new Error(resolved.reason);
+    expect(resolved.events[0].payload).toMatchObject({ damage, counterDamage: expected.counter.damage });
+    expect(resolved.state.units[9001].hp).toBe(100 - damage);
+  });
+
+test.each(['pidgey', 'pidgeot', 'machop', 'ivysaur', 'squirtle', 'scyther'] as const)(
+  'PT-05: surviving %s counters at its own range, independent of the attacker’s role', defender => {
+    for (const distance of [1, 2]) {
+      const state = arena('ivysaur', defender);
+      state.units[9001].position = { q: 9 + distance, r: 6 };
+      refreshKnowledge(state);
+      const expected = preview(state);
+      const inRange = distance <= GAME_CONTENT.species[defender].range;
+      expect(expected.counter.trigger).toBe(inRange ? 'always' : 'never');
+      if (['machop', 'ivysaur', 'scyther'].includes(defender)) expect(expected.strength.factors.some(f => f.label === '兵种克制')).toBe(false);
+      resolveAttack(state, 9000, { kind: 'unit', id: 9001 });
+      expect(100 - state.units[9000].hp).toBe(expected.counter.damage);
+      expect(expected.counter.damage > 0).toBe(inRange);
+    }
+  });
+
+test('a ranged defender also gets +5 when firing back, but a knocked-out defender cannot fire', () => {
+  const state = arena('pidgey', 'ivysaur');
+  delete state.map.features;
+  const expected = preview(state);
+  expect(expected.counter).toEqual({ trigger: 'always', damage: 10 });
+  resolveAttack(state, 9000, { kind: 'unit', id: 9001 });
+  expect(state.units[9000].hp).toBe(90);
+  const lethal = arena('ivysaur', 'pidgey');
+  lethal.units[9001].hp = 1;
+  expect(preview(lethal).counter).toEqual({ trigger: 'never', damage: 0 });
+  resolveAttack(lethal, 9000, { kind: 'unit', id: 9001 });
+  expect(lethal.units[9000].hp).toBe(100);
 });

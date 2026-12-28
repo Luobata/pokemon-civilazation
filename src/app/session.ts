@@ -6,7 +6,7 @@ import { rememberCityRejection } from '../ai/memory.ts';
 import type { RejectedCitySite } from '../ai/memory.ts';
 import { planNext } from '../ai/plan.ts';
 import { isMapUnit } from '../core/model.ts';
-import { deserializeSave, serializeSave } from './save.ts';
+import { deserializeSave, replayContent, serializeSave } from './save.ts';
 import type { ReplayStepObserver } from './save.ts';
 import { contentFor, isStockContent } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
@@ -20,7 +20,7 @@ import { observeWorld } from '../core/world-systems.ts';
 import { observeCivilization } from '../core/civilization-systems.ts';
 import { CIVILIZATION_CONTENT } from '../content/civilization-systems.ts';
 
-export type CommandLog = { version: 1; schemaVersion: GameState['schemaVersion']; rulesVersion: GameState['rulesVersion']; contentVersion: string; setup: GameSetup; commands: Command[]; aiRejectedCitySites?: RejectedCitySite[] };
+export type CommandLog = { version: 1; schemaVersion: GameState['schemaVersion']; rulesVersion: GameState['rulesVersion']; contentVersion: string; setup: GameSetup; commands: Command[]; legacyClassCommands?: number; aiRejectedCitySites?: RejectedCitySite[] };
 
 export function replay(log: CommandLog, through?: number, checkpoint?: GameState, content?: Content, observer?: ReplayStepObserver): GameState {
   const versions = gameVersions();
@@ -44,7 +44,7 @@ export function replay(log: CommandLog, through?: number, checkpoint?: GameState
   for (let i = startSeq; i < through; i++) {
     const command = log.commands[i]!;
     const before = state;
-    const result = step(before, command, content);
+    const result = step(before, command, replayContent(log, i, content));
     if (!result.ok) throw new Error(`Replay rejected at ${before.commandSeq}: ${result.reason}`);
     state = result.state;
     observer?.onStep?.(before, state, command, result.events, i - startSeq, total, content);
@@ -72,6 +72,7 @@ export class GameSession {
   private observedState: GameState | null = null;
   private cachedView: PlayerView | null = null;
   private commands: Command[] = [];
+  private legacyClassCommands = 0;
   private aiRejectedCitySites: RejectedCitySite[] = [];
   get playerId(): number { return this.state.setup.players.find(player => player.controller === 'human')!.id; }
   presentationQueue: VisibleEvent[] = [];
@@ -112,6 +113,7 @@ export class GameSession {
   exportLog(): CommandLog {
     return { version: 1, ...gameVersions(), contentVersion: this.content.version, setup: clonePlain(this.state.setup),
       commands: clonePlain(this.commands),
+      ...(this.legacyClassCommands ? { legacyClassCommands: this.legacyClassCommands } : {}),
       aiRejectedCitySites: clonePlain(this.aiRejectedCitySites) };
   }
   /** Developer-compatible result; asPlayerSession strips full authority state. */
@@ -131,6 +133,7 @@ export class GameSession {
     else {
       if (before.commandSeq < this.commands.length) this.aiRejectedCitySites = this.aiRejectedCitySites.filter(site => site.seq < before.commandSeq);
       this.state = result.state;
+      this.legacyClassCommands = Math.min(this.legacyClassCommands, before.commandSeq);
       this.commands = this.commands.slice(0, before.commandSeq);
       this.commands.push(clonePlain(command));
       this.presentationQueue.push(...projectEvents(before, this.state, result.events, this.playerId, this.content));
@@ -169,6 +172,7 @@ export class GameSession {
     if (stock) this.content = contentFor(save.state.setup);
     this.state = save.state;
     this.commands = save.log.commands;
+    this.legacyClassCommands = save.log.legacyClassCommands ?? 0;
     this.aiRejectedCitySites = save.log.aiRejectedCitySites ?? [];
     this.presentationQueue = [];
     this.lastRejected = null;
@@ -181,6 +185,7 @@ export class GameSession {
   }
   resumeFromReplay(): void {
     // A new command after a replay checkpoint starts a new local log branch.
+    this.legacyClassCommands = Math.min(this.legacyClassCommands, this.state.commandSeq);
     this.commands = this.commands.slice(0, this.state.commandSeq);
     this.aiRejectedCitySites = this.aiRejectedCitySites.filter(site => site.seq < this.state.commandSeq);
     this.endComputerTurns();

@@ -77,8 +77,8 @@ export function auditTraining(route: Training) {
   const prefix = { ...log, commands: log.commands.slice(0, seq), aiRejectedCitySites: log.aiRejectedCitySites!.filter(x => x.seq < seq) };
   assert.deepEqual(prefix.aiRejectedCitySites, []);
   const before = replay(prefix), view = checkTrainingSite(before);
-  assert.equal(digest(canonicalSerialize(before)), '9b1021af19f5a265c6c24d1ce1b6bfb0131021969fb54ba7a78ed363f72d4d09');
-  assert.equal(digest(canonicalSerialize(view)), 'ed65fc4b37344e8bc5570dca5a888224a311646f81b6af43144619771fd4b9d4');
+  assert.equal(digest(canonicalSerialize(before)), '390b2c71c50a4a60914dd147f7c1d645a42308cd6c246d72bf3b3e1db197cba2');
+  assert.equal(digest(canonicalSerialize(view)), '6b7e4c3dc24448d3194dada6c401981304163f35fbd073f78d1416db32a476bd');
   assert.deepEqual(planNext(view, { ...RULE_QUERIES, content: contentFor(log.setup) }, []), command);
   const session = new GameSession(log.setup);
   session.load(serializeSave(before, prefix));

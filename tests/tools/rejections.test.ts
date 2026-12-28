@@ -73,17 +73,17 @@ function checkRecruit(state: GameState, id: number) {
 }
 
 
-describe('seed 11 default training through command count 578', () => {
+describe('seed 11 default training through command count 586', () => {
   let route: Training, audit: ReturnType<typeof auditTraining>;
   beforeAll(() => {
     route = trainedRoute();
     audit = auditTraining(route);
   }, 120_000);
 
-  test('one raw refusal at 526, formal fallback, scoped memory and exact replay', () => {
+  test('one raw refusal at 531, formal fallback, scoped memory and exact replay', () => {
     expect(route.raw).toEqual([trainingRefusal]);
     checkRecruit(route.state, 116);
-    expect(audit.resumed.commands).toHaveLength(548);
+    expect(audit.resumed.commands).toHaveLength(557);
   });
 
   const sites: Record<string, (s: GameState) => void> = {
@@ -132,10 +132,10 @@ describe('seed 11 default training through command count 578', () => {
     wrongUnit: x => { x.raw[0].command.action = { type: 'FoundCity', unitId: 77 }; },
     wrongSeq: x => { x.raw[0].command.expectedSeq++; },
     preMemory: x => { x.log.aiRejectedCitySites![0].seq--; },
-    badFallback: x => { x.log.commands[526].action = trainingRefusal.command.action; },
+    badFallback: x => { x.log.commands[531].action = trainingRefusal.command.action; },
     prefix: x => { x.log.commands[0].action = { type: 'EndTurn' }; },
     endpoint: x => { x.state.round++; },
-    differentReplay: x => { x.log.commands[577].actorId++; },
+    differentReplay: x => { x.log.commands[585].actorId++; },
   };
   for (const [name, change] of Object.entries(journals)) test('rejects journal counterexample: ' + name, () => {
     const copy = structuredClone(route);
@@ -149,7 +149,7 @@ describe('seed 11 default training through command count 578', () => {
   });
   test('rejects leaked memory in the resumed session', () => {
     const leaked = structuredClone(audit.resumed);
-    leaked.aiRejectedCitySites!.push({ playerId: 3, seq: 526, position: { q: 0, r: 3 } });
+    leaked.aiRejectedCitySites!.push({ playerId: 3, seq: 531, position: { q: 0, r: 3 } });
     expect(() => checkContinuation(route.log, audit.view, route.raw, leaked)).toThrow(AssertionError);
   });
 });
@@ -176,7 +176,7 @@ describe('D38 large-1040: one specific seam refusal, separate from standard-600'
     expect(game.invalid).toBe(1);
     expect(game.rejections).toEqual([largeRefusal]);
     expect(game.maxUnits).toBeGreaterThanOrEqual(40);
-    expect(game.finalState.outcome).toMatchObject({ kind: 'championship', round: 100, winners: [0] });
+    expect(game.finalState.outcome).toMatchObject({ kind: 'pokedex', round: 80, winners: [3] });
     expect(audit.batch.resumed.commands.slice(232)).toHaveLength(9);
   });
 

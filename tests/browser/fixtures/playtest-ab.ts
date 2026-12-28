@@ -158,8 +158,8 @@ export const leagueEveFixture = () => firstShared('league-eve', SEASON_GAMES);
  */
 // Seed 1 keeps both the selected unit and the wild target clear of the city drawer.
 export const captureFixture = () => first('capture', [{ seed: 1, personality: 'aggressive' }], SHARED_PICKERS.capture);
-/** U7: seat 0 held a contest and is waiting out the cooldown (id = the round the next show is ready; v30 reaches this on round 67). */
-export const contestFixture = () => first('contest', SEASON_GAMES, view => {
+/** U7: seat 0 held a contest and is waiting out the cooldown (id = the round the next show is ready; seed 10 reaches this on round 42 and survives the cooldown). */
+export const contestFixture = () => first('contest', [{ seed: 10, personality: 'expansion' }], view => {
   const contests = view.expansion?.contests;
   return contests && contests.own.halls.length > 0 && contests.own.showReadyAtRound > view.round ? contests.own.showReadyAtRound : undefined;
 });

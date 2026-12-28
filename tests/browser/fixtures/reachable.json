@@ -31,7 +31,7 @@
   
       ]
     },
-    "digest": "c6f0456a",
+    "digest": "479d456e",
     "round": 1
   },
   "incoming-peace": {
@@ -62,6 +62,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 14,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"DeclareWar","targetPlayerId":1}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"EndTurn"}},
@@ -79,7 +80,7 @@
         {"actorId":1,"expectedSeq":13,"action":{"type":"EndTurn"}}
       ]
     },
-    "digest": "fd161121",
+    "digest": "c7ac15a7",
     "round": 7
   },
   "score": {
@@ -110,6 +111,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 200,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"EndTurn"}},
         {"actorId":1,"expectedSeq":1,"action":{"type":"EndTurn"}},
@@ -313,7 +315,7 @@
         {"actorId":1,"expectedSeq":199,"action":{"type":"EndTurn"}}
       ]
     },
-    "digest": "2ed855ca",
+    "digest": "e0e36d1a",
     "round": 100
   },
   "visible-ai": {
@@ -354,6 +356,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 141,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeAlliance","targetPlayerId":1}},
@@ -498,7 +501,7 @@
         {"actorId":0,"expectedSeq":140,"action":{"type":"Move","unitId":9,"to":{"q":1,"r":3}}}
       ]
     },
-    "digest": "6df03114",
+    "digest": "96bc188e",
     "round": 8
   },
   "attack": {
@@ -539,6 +542,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 193,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeAlliance","targetPlayerId":1}},
@@ -735,7 +739,7 @@
         {"actorId":0,"expectedSeq":192,"action":{"type":"Move","unitId":9,"to":{"q":1,"r":4}}}
       ]
     },
-    "digest": "6d3a49e2",
+    "digest": "cd9e6c66",
     "round": 11,
     "action": {
       "type": "Attack",
@@ -784,6 +788,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 396,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeAlliance","targetPlayerId":1}},
@@ -1183,7 +1188,7 @@
         {"actorId":0,"expectedSeq":395,"action":{"type":"ImproveTile","unitId":90,"tileIndex":74,"kind":"stoneQuarry"}}
       ]
     },
-    "digest": "5107ee2a",
+    "digest": "72fdcb03",
     "round": 21,
     "action": {
       "type": "Evolve",
@@ -1229,6 +1234,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 586,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeAlliance","targetPlayerId":1}},
@@ -1818,7 +1824,7 @@
         {"actorId":3,"expectedSeq":585,"action":{"type":"EndTurn"}}
       ]
     },
-    "digest": "0caced65",
+    "digest": "c73cddb2",
     "round": 28,
     "unitId": 9,
     "cityId": 1
@@ -1861,6 +1867,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 960,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeAlliance","targetPlayerId":1}},
@@ -2824,7 +2831,7 @@
         {"actorId":0,"expectedSeq":959,"action":{"type":"Move","unitId":53,"to":{"q":5,"r":3}}}
       ]
     },
-    "digest": "29057bce",
+    "digest": "b7a48ff9",
     "round": 40,
     "cityId": 44
   },
@@ -2866,6 +2873,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 2311,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeAlliance","targetPlayerId":1}},
@@ -5180,7 +5188,7 @@
         {"actorId":0,"expectedSeq":2310,"action":{"type":"MakeOffering","cityId":253,"resource":"food"}}
       ]
     },
-    "digest": "f6f3612b",
+    "digest": "cb726f36",
     "round": 75,
     "action": {
       "type": "Capture",
@@ -5217,6 +5225,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 1054,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeTrade","targetPlayerId":1}},
@@ -6274,7 +6283,7 @@
         {"actorId":0,"expectedSeq":1053,"action":{"type":"Attack","unitId":8,"target":{"kind":"city","id":3}}}
       ]
     },
-    "digest": "f4ceee7c",
+    "digest": "653d8dce",
     "round": 57
   },
   "capture-failure": {
@@ -6305,6 +6314,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 340,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeTrade","targetPlayerId":1}},
@@ -6648,7 +6658,7 @@
         {"actorId":0,"expectedSeq":339,"action":{"type":"Attack","unitId":32,"target":{"kind":"unit","id":50}}}
       ]
     },
-    "digest": "85a1c187",
+    "digest": "c476e6f4",
     "round": 26,
     "action": {
       "type": "Capture",
@@ -6685,6 +6695,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 481,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeTrade","targetPlayerId":1}},
@@ -7169,7 +7180,7 @@
         {"actorId":1,"expectedSeq":480,"action":{"type":"Attack","unitId":63,"target":{"kind":"city","id":1}}}
       ]
     },
-    "digest": "3bdc3f84",
+    "digest": "002d8885",
     "round": 35
   },
   "dense": {
@@ -7210,6 +7221,7 @@
         "gameplayVersion": 30,
         "eliminationCleanup": true
       },
+      "legacyClassCommands": 3377,
       "commands": [
         {"actorId":0,"expectedSeq":0,"action":{"type":"SetCharter","charterId":"gymCode"}},
         {"actorId":0,"expectedSeq":1,"action":{"type":"ProposeAlliance","targetPlayerId":1}},
@@ -10590,7 +10602,7 @@
         {"actorId":3,"expectedSeq":3376,"action":{"type":"EndTurn"}}
       ]
     },
-    "digest": "64f561ae",
+    "digest": "4b543ad8",
     "round": 69
   }
 }

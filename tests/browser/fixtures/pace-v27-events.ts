@@ -47,8 +47,8 @@ function first(key: string, setups: GameSetup[], pick: (view: PlayerView) => boo
 /** Seat 0's turn with the first contest season announced and no contest hall (v27 ⑦: it may enter from any city). */
 export const circuitFixture = () => first('circuit', [1, 2, 3].map(seed => setupFor(seed, 'conservative', 100)), view =>
   Boolean(view.expansion?.contestSeasons?.category && !view.expansion.contestSeasons.ownEntry && !view.expansion.contests?.own.halls.length));
-/** Seat 0's turn the round before a Max raid den opens, the den explored by seat 0 (v27 ⑤). */
-export const raidFixture = () => first('raid', [1, 2, 3, 4].map(seed => setupFor(seed, 'expansion', 200)), view => {
+/** Seat 0's turn the round before a Max raid den opens, the den in sight of seat 0 (v27 ⑤). */
+export const raidFixture = () => first('raid', [2, 1, 3, 4].map(seed => setupFor(seed, 'expansion', 200)), view => {
   const den = view.expansion?.raids?.pending;
-  return Boolean(den && den.tileIndex !== null && den.round === view.round + 1);
+  return Boolean(den && den.tileIndex !== null && view.visibleTileIds.includes(den.tileIndex) && den.round === view.round + 1);
 });

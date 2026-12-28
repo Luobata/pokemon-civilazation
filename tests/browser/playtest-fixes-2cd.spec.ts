@@ -7,7 +7,7 @@ import type { PlayerView } from '../../src/core/model.ts';
 import type { TechId } from '../../src/content/economy.ts';
 import { contentFor } from '../../src/content/units.ts';
 import { hexToIndex, offsetToHex } from '../../src/core/hex.ts';
-import { closeScreen, openScreen } from './ui.ts';
+import { closeScreen, openScreen, visibleMapPoint } from './ui.ts';
 import { RIVAL_ARRIVAL, RIVAL_SETUP, rivalEveSave } from './fixtures/playtest-2b-rival.ts';
 import { conferenceFixture } from './fixtures/depth-v26.ts';
 
@@ -21,12 +21,13 @@ async function importSave(page: Page, save: string) {
   await page.locator('#animate').uncheck();
 }
 async function clickTile(page: Page, index: number) {
-  const point = await page.evaluate(async index => {
+  const point = await visibleMapPoint(page, () => page.evaluate(async index => {
     const mainPath = '/src/browser/main.ts', cameraPath = '/src/browser/camera.ts', hexPath = '/src/core/hex.ts';
-    const { session, camera } = await import(mainPath), { hexToWorld, toScreen } = await import(cameraPath), { indexToHex } = await import(hexPath);
-    const screen = toScreen(hexToWorld(indexToHex(index, session.getView().map)), camera), rect = document.querySelector('#map')!.getBoundingClientRect();
+    const { session, camera } = await import(mainPath), { tileToScreen } = await import(cameraPath), { indexToHex } = await import(hexPath);
+    const map = session.getView().map, rect = document.querySelector('#map')!.getBoundingClientRect();
+    const screen = tileToScreen(indexToHex(index, map), camera, map, rect.width);
     return { x: rect.x + screen.x, y: rect.y + screen.y };
-  }, index);
+  }, index));
   await page.mouse.click(point.x, point.y);
 }
 async function endTurn(page: Page) {

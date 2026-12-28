@@ -104,7 +104,7 @@ export function observeForMove(state: GameState, playerId: number, content: Cont
   const cities: PlayerView['cities'] = [];
   for (const city of Object.values(state.cities)) {
     if (visible.has(hexToIndex(city.position, map)!)) {
-      cities.push({ id: city.id, ownerId: city.ownerId, position: city.position, headquartersOf: null });
+      cities.push({ id: city.id, name: city.name, ownerId: city.ownerId, position: city.position, headquartersOf: null });
     }
   }
   return {
@@ -131,6 +131,11 @@ export function observeForMove(state: GameState, playerId: number, content: Cont
 export function observe(state: GameState, playerId: number, content: Content = contentFor(state.setup)): PlayerView {
   const visible = visibleTiles(state, playerId, content);
   const knowledge = clonePlain(state.knowledge[playerId]);
+  // Only enrich cities already known to the viewer. Ownership and position stay as last seen.
+  for (const [id, known] of Object.entries(knowledge.lastKnownCities)) {
+    const name = state.cities[Number(id)]?.name;
+    if (name) known.name = name;
+  }
   const territory = territoryOwners(state);
   const hqOwnerByCity = new Map<number, number>();
   for (const player of Object.values(state.players)) hqOwnerByCity.set(player.headquartersCityId, player.id);
@@ -198,7 +203,7 @@ export function observe(state: GameState, playerId: number, content: Content = c
     units: Object.values(state.units).filter(isMapUnit).filter(unit => visible.has(hexToIndex(unit.position, state.map)!)).map(copyUnit),
     recoveringUnits: Object.values(state.units).filter((unit): unit is RecoveringUnit => unit.location === 'recovering' && unit.ownerId === playerId).map(clonePlain),
     cities: Object.values(state.cities).filter(city => visible.has(hexToIndex(city.position, state.map)!))
-      .map(city => ({ id: city.id, ownerId: city.ownerId, position: { ...city.position }, headquartersOf: hqOwnerByCity.get(city.id) ?? null })),
+      .map(city => ({ id: city.id, name: city.name, ownerId: city.ownerId, position: { ...city.position }, headquartersOf: hqOwnerByCity.get(city.id) ?? null })),
     economy: { player: clonePlain(state.players[playerId]), cities: ownCities,
       ...(projectedNextGold !== undefined ? { projectedNextGold } : {}) },
   };

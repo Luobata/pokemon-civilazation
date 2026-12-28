@@ -76,7 +76,8 @@ export type ProductionItem = { kind: 'building'; defId: BuildingId }
   | { kind: 'project'; defId: CityProjectId };
 export type ProductionOrder = { id: number; progress: number; item: ProductionItem };
 export type PendingDeployment = { enteredAtRound: number; sourceOrderId: number; item: Exclude<ProductionItem, { kind: 'building' | 'district' | 'legend' | 'project' }> };
-export type CitySummary = { id: number; ownerId: number | null; position: Hex; headquartersOf?: number | null };
+/** Founding names never change with control, visibility or capital status. */
+export type CitySummary = { id: number; readonly name?: string; ownerId: number | null; position: Hex; headquartersOf?: number | null };
 export type CityState = CitySummary & {
   hp: number; population: number; food: number; buildingIds: BuildingId[];
   queue: ProductionOrder[]; pendingDeployments: PendingDeployment[];
@@ -124,7 +125,7 @@ export type KnowledgeState = {
   /** `improvement`: gameplay v23 only, the improvement as last seen (so changes in the fog stay hidden). */
   rememberedTiles: Record<number, { biomeId: BiomeId; territoryOwnerIds?: number[]; improvement?: TileImprovement }>;
   lastKnownUnits: Record<number, LastKnownUnit>;
-  lastKnownCities: Record<number, { ownerId: number | null; position: Hex; lastSeenRound: number; headquartersOf?: number | null }>;
+  lastKnownCities: Record<number, { name?: string; ownerId: number | null; position: Hex; lastSeenRound: number; headquartersOf?: number | null }>;
 };
 export type GameState = {
   schemaVersion: 22; rulesVersion: 'pace-v27'; contentVersion: string;
@@ -172,7 +173,7 @@ export type KnockdownRecord = { source: KnockdownCombatant; target: KnockdownCom
 export type CombatEvent =
   | { type: 'CivilizationEliminated'; eliminatedPlayerId: number }
   | { type: 'GameEnded'; outcome: GameOutcome }
-  | { type: 'BattleResolved'; attackerId: number; target: CombatTarget; positions: Hex[]; damage: number; counterDamage: number; capturedCity: boolean; knockedDownUnitIds: number[]; knockdowns?: KnockdownRecord[] }
+  | { type: 'BattleResolved'; attackerId: number; target: CombatTarget; positions: Hex[]; damage: number; counterDamage: number; capturedCity: boolean; capturedBy?: number; knockedDownUnitIds: number[]; knockdowns?: KnockdownRecord[] }
   | { type: 'Captured'; playerId: number; unitId: number; targetUnitId: number; success: boolean; probability: number }
   | WildEncounterEvent
   | { type: 'Evolved'; playerId: number; unitId: number; speciesId: SpeciesId }

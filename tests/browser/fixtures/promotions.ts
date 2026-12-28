@@ -52,12 +52,12 @@ function search(seed: number): PromotionFixture | null {
 }
 
 let cached: PromotionFixture | undefined;
-/** Seed 1 reaches this combination on round 82. */
+/** Seed 3 reaches this combination on round 35. */
 export function promotionFixture(): PromotionFixture {
   if (cached) return cached;
-  const found = search(1);
+  const found = search(3);
   if (found) return cached = found;
-  throw new Error('Seed 1 did not reach a pending first promotion next to a promoted enemy at war');
+  throw new Error('Seed 3 did not reach a pending first promotion next to a promoted enemy at war');
 }
 
 /** A fresh game: nobody has fought yet, so no unit has merit. */

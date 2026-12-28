@@ -1,6 +1,7 @@
 import { isGameplayVersion } from '../content/eras.ts';
 import { gameVersions } from '../core/versions.ts';
 import { createGame } from '../core/game.ts';
+import type { CombatContent } from '../core/unit-classes.ts';
 import { step } from '../core/step.ts';
 import { GAME_CONTENT, contentFor } from '../content/units.ts';
 import { isLeaderId } from '../content/leaders.ts';
@@ -28,6 +29,12 @@ export const UNSUPPORTED_SAVE_MESSAGE = '存档版本不匹配，仅支持 v30 �
 export function supportsSaveRules(save: SaveFile): boolean {
   return isGameplayVersion(save?.state?.setup?.gameplayVersion) && isGameplayVersion(save?.log?.setup?.gameplayVersion);
 }
+/** The verified pre-fix prefix keeps its original battle results, including wild attacks at round end.
+ * This option is never applied to live commands or a new branch after rewinding. */
+export function replayContent(log: CommandLog, index: number, content: Content): CombatContent {
+  return index < (log.legacyClassCommands ?? 0) ? { ...content, legacyClassCounters: true } : content;
+}
+
 export function deserializeSave(text: string, content?: Content, observer?: ReplayStepObserver): SaveFile {
   const save = JSON.parse(text) as SaveFile;
   if (!supportsSaveRules(save)) throw new Error(UNSUPPORTED_SAVE_MESSAGE);
@@ -44,16 +51,26 @@ export function deserializeSave(text: string, content?: Content, observer?: Repl
   if (!Array.isArray(save.log.commands) || !Number.isSafeInteger(state.commandSeq) || state.commandSeq < 0 || state.commandSeq > save.log.commands.length
     || canonicalSerialize(state.setup) !== canonicalSerialize(save.log.setup)) throw new Error('存档状态与命令日志不匹配。');
   if (state.setup.expansionVersion !== 1 || state.expansion?.version !== 1 || save.log.commands.length > 100_000) throw new Error('扩展规则版本或日志大小无效。');
+  // Earlier v30 saves had no city names. Recover them at their original founding commands,
+  // before any transfers. Never accept a supplied name in place of the replayed one.
+  const unnamed = Object.values(state.cities).every(city => !Object.hasOwn(city, 'name'));
+  if (unnamed) save.log.legacyClassCommands = save.log.commands.length;
+  const legacy = save.log.legacyClassCommands ?? 0;
+  if (!Number.isSafeInteger(legacy) || legacy < 0 || legacy > save.log.commands.length) throw new Error('存档战斗日志长度无效。');
   let verified = createGame(save.log.setup, activeContent);
   observer?.onStart?.(verified, activeContent);
   const limit = state.commandSeq;
   for (let i = 0; i < limit; i++) {
     const command = save.log.commands[i]!;
     const before = verified;
-    const result = step(before, command, activeContent);
+    const result = step(before, command, replayContent(save.log, i, activeContent));
     if (!result.ok) throw new Error('扩展存档命令无法重放。');
     verified = result.state;
     observer?.onStep?.(before, verified, command, result.events, i, limit, activeContent);
+  }
+  if (unnamed) for (const [key, city] of Object.entries(state.cities)) {
+    const id = Number(key);
+    state.cities[id] = { ...city, name: verified.cities[id]?.name };
   }
   if (canonicalSerialize(verified) !== canonicalSerialize(state)) throw new Error('扩展存档与权威重放不匹配。');
   const memory = save.log.aiRejectedCitySites;

@@ -1,6 +1,9 @@
 // Gameplay v19 unit classes: class counters, type affinity, HM / badge training gates and Rare Candy.
 // Every function returns the neutral value (1000 / null / false) before v19, so older games are unchanged.
 import { CLASS_COUNTERS, CLASS_NATIVE_TYPES, CLASS_NAMES, CLASS_RULES, classHms } from '../content/unit-classes.ts';
+import type { UnitClass } from '../content/unit-classes.ts';
+import type { SpeciesDefinition } from '../content/species.ts';
+import { strengthFromPermille } from './strength.ts';
 import { TREE_GATES } from '../content/tech-tree.ts';
 import { treeGateOpen } from './tech-tree.ts';
 import { ESSENCES, TYPE_ESSENCE } from '../content/essences.ts';
@@ -19,19 +22,29 @@ export function hasAffinity(identity: UnitIdentity, content: Content): boolean {
   const species = speciesOf(identity, content);
   return species !== null && CLASS_NATIVE_TYPES[species.role].some(type => type === species.typeId || type === species.secondaryTypeId);
 }
-/** Permille class factor on one strike between Pokémon (counter, siege penalty and the attacker's affinity). */
+/** A flying scout or amphibious shooter keeps its primary role for training, movement and attacks.
+ * Only ranged strikes also target natural fliers/swimmers. Embarked land units do not qualify. */
+export function counterTarget(role: UnitClass, target: SpeciesDefinition, legacy = false): UnitClass | null {
+  if (CLASS_COUNTERS[role].beats.includes(target.role)) return target.role;
+  if (legacy || role !== 'ranged' || !target.terrain.includes('ocean')) return null;
+  if (target.typeId === 'flying' || target.secondaryTypeId === 'flying') return 'air';
+  if (target.typeId === 'water' || target.secondaryTypeId === 'water') return 'naval';
+  return null;
+}
+
+/** Only the historical prefix of a pre-fix save replays the old primary-role-only check. */
+export type CombatContent = Content & { legacyClassCounters?: true };
+export function classCounterPermille(attacker: UnitIdentity, defender: UnitIdentity, content: CombatContent): number {
+  const a = speciesOf(attacker, content), d = speciesOf(defender, content);
+  if (!a || !d) return 1000;
+  return counterTarget(a.role, d, content.legacyClassCounters) ? CLASS_RULES.counter : a.role === 'siege' ? CLASS_RULES.siegeVsUnits : 1000;
+}
+
 export function classStrikeMultiplier(attacker: UnitIdentity, defender: UnitIdentity, content: Content): number {
-  const a = speciesOf(attacker, content), d = speciesOf(defender, content);
-  if (!a || !d) return 1000;
-  const counter = CLASS_COUNTERS[a.role].beats.includes(d.role) ? CLASS_RULES.counter : a.role === 'siege' ? CLASS_RULES.siegeVsUnits : 1000;
-  return counter * (hasAffinity(attacker, content) ? CLASS_RULES.affinity : 1000) / 1000;
+  if (attacker.kind !== 'pokemon' || defender.kind !== 'pokemon') return 1000;
+  return classCounterPermille(attacker, defender, content) * affinityPermille(attacker, content) / 1000;
 }
-/** The two parts of `classStrikeMultiplier`, for labelled combat-strength bonuses (v20). */
-export function classCounterPermille(attacker: UnitIdentity, defender: UnitIdentity, content: Content): number {
-  const a = speciesOf(attacker, content), d = speciesOf(defender, content);
-  if (!a || !d) return 1000;
-  return CLASS_COUNTERS[a.role].beats.includes(d.role) ? CLASS_RULES.counter : a.role === 'siege' ? CLASS_RULES.siegeVsUnits : 1000;
-}
+
 export const affinityPermille = (attacker: UnitIdentity, content: Content) =>
   hasAffinity(attacker, content) ? CLASS_RULES.affinity : 1000;
 /** Permille factor on a Pokémon's city attack (affinity only). */
@@ -40,9 +53,10 @@ export const classCityMultiplier = (attacker: UnitIdentity, content: Content) =>
 /** Player-facing labels for the class factors of an attack (empty before v19). */
 export function classModifierLabels(attacker: UnitIdentity, defender: UnitIdentity | null, content: Content): string[] {
   const a = speciesOf(attacker, content), d = defender ? speciesOf(defender, content) : null, labels: string[] = [];
-  if (a && d && CLASS_COUNTERS[a.role].beats.includes(d.role)) labels.push(`兵种克制（${CLASS_NAMES[a.role]}克${CLASS_NAMES[d.role]}）×1.2`);
-  else if (a && d && a.role === 'siege') labels.push('攻城打宝可梦 ×0.8');
-  if (hasAffinity(attacker, content)) labels.push('属性契合 +15%');
+  const target = a && d && counterTarget(a.role, d);
+  if (a && target) labels.push(`兵种克制（${CLASS_NAMES[a.role]}克${CLASS_NAMES[target]}）+${strengthFromPermille(CLASS_RULES.counter)}`);
+  else if (a && d && a.role === 'siege') labels.push(`攻城不擅野战 ${strengthFromPermille(CLASS_RULES.siegeVsUnits)}`);
+  if (hasAffinity(attacker, content)) labels.push(`属性契合 +${strengthFromPermille(CLASS_RULES.affinity)}`);
   return labels;
 }
 

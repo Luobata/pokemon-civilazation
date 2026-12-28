@@ -56,8 +56,11 @@ export const gymFixture = () => first('gym', [1, 2, 3, 4, 5], view => view.units
   const team = viewGymTeam(view, gym.id, contentFor(setupFor(1)));
   return team.length > 0 && viewGymBlocker(view, gym.id, team) === null;
 })?.id);
-/** Seat 0's turn after the first league conference was held (id = the round): a gym and a second visible capture target to locate on round 43. */
-export const lateWorldFixture = () => first('late-world', [2], view =>
-  view.round >= 43 && view.expansion?.civilization.championship.history.length ? view.round : undefined);
+/** Seat 0's turn after the first league conference was held (id = the round): a gym and an actionable sanctuary in sight. */
+export const lateWorldFixture = () => first('late-world', [3, 4], view =>
+  view.round >= 43 && view.expansion?.civilization.championship.history.length
+    && view.expansion.gymCircuit?.gyms.some(gym => !(view.expansion!.gymCircuit!.badges[view.playerId] ?? []).includes(gym.id))
+    && view.expansion.civilization.sanctuaries.some(site => view.visibleTileIds.includes(hexToIndex(site.position, view.map)!)
+      && !(site.ownerId === view.playerId && site.guardianDefeated)) ? view.round : undefined);
 /** Seat 0 sees its rival's warning (id = the warned tile). */
 export const rivalWarningFixture = () => first('rival-warning', [1, 2], view => view.expansion?.rivals?.pending?.tileIndex);
