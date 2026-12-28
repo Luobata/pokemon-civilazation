@@ -182,7 +182,7 @@ function challengeBattles(view: PlayerView, snapshot: ChallengeSnapshot, payload
     if (!gym) return null;
     const held = payload.victory ? payload.badges - 1 : payload.badges, leader = GYM_LEADERS[gym.leader].name;
     const battle = replayBattle(starters(`challenger-${me}`), leaderTeam(gym, held, view.seed, content).map(item => starterOf(item)), payload.battle,
-      { title: `道馆挑战 · ${leader}`, arena: view.map.tiles[gym.tileIndex] ?? 'grassland', homeName: OWN, awayName: `馆主${leader}` }, content);
+      { title: `道馆挑战 · ${leader}`, arena: ESSENCES[gym.essence].biome, homeName: OWN, awayName: `馆主${leader}` }, content);
     return battle && { key, kind: 'gym', title: `${leader}的${ESSENCES[gym.essence].name}道馆`, battles: [battle], victory: payload.victory,
       outcome: payload.victory ? `赢得${ESSENCES[gym.essence].name}徽章（第 ${payload.badges} 枚）` : '挑战失败：宝可梦恢复后 3 轮可再挑战' };
   }

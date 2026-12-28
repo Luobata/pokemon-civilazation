@@ -5,6 +5,7 @@ import { DEDICATION_IDS, DEDICATIONS } from '../../src/content/dedications.ts';
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 
 test('v22: entering an era, the end-turn button asks for a dedication, the era screen shows the cards, and picking confirms', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
   const fixture = dedicationFixture(), honor = fixture.state.expansion!.eraHonors!.players[0];
@@ -25,6 +26,12 @@ test('v22: entering an era, the end-turn button asks for a dedication, the era s
   await expect(section.locator('.dedication-head')).toContainText(honor.age === 'golden' ? '黄金时代' : '本世代按它的承诺额外得时代分');
   const confirm = section.locator('#confirm-dedication');
   await expect(confirm).toBeDisabled();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  for (const card of await section.locator('button.dedication-card').all()) await expect(card).toBeInViewport({ ratio: 1 });
+  const footerTop = (await confirm.boundingBox())!.y;
+  await page.locator('#era-panel .era-body').evaluate(el => { el.scrollTop = el.scrollHeight; });
+  expect((await confirm.boundingBox())!.y).toBeCloseTo(footerTop, 0);
+  await page.locator('#era-panel .era-body').evaluate(el => { el.scrollTop = 0; });
   // One card to pick: a click on another card moves the mark.
   await section.locator('[data-dedication="ballMaster"]').click();
   await expect(section.locator('[data-dedication="ballMaster"]')).toHaveAttribute('aria-pressed', 'true');
@@ -33,7 +40,7 @@ test('v22: entering an era, the end-turn button asks for a dedication, the era s
   await expect(section.locator('[data-dedication="professorNotes"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(section.locator('.dedication-actions')).toContainText('已选 1 / 1');
   await expect(confirm).toBeEnabled();
-  await section.scrollIntoViewIfNeeded();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${reports}/dedications.png` });
   const redraw = await page.evaluateHandle(() => {
     const root = document.querySelector('#era-panel')!;

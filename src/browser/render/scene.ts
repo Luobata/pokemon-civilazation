@@ -85,7 +85,7 @@ export type SceneCity = { id: number; index: number; ownerId: number | null; sel
   wonders?: number;
 };
 /** `key` is stable across frames ("unit:12") so animation can target it. */
-export type SceneUnit = { key: string; unit: UnitMarkIdentity; index: number; world: Point; actionLeft: number; enraged: boolean; status?: string;
+export type SceneUnit = { selected?: boolean; key: string; unit: UnitMarkIdentity; index: number; world: Point; actionLeft: number; enraged: boolean; status?: string;
   /** At war with the viewer: drawn with a red ring so enemies read at a glance. */
   hostile: boolean;
   /** v13: number of promotion traits (public), and whether an own unit can be promoted now. */
@@ -301,7 +301,7 @@ export function buildScene(input: MapRenderInput): MapScene {
     const index = indexOf(unit.position)!, status = era?.units[unit.id], maxHp = maxUnitHp(unit, content);
     const label = !status ? undefined : status.mega ? 'M' : (status.dynamaxUntilRound ?? 0) >= view.round ? '极' : status.tera ? '晶' : status.zPrimed ? 'Z' : undefined;
     const promotion = view.expansion?.promotions?.units[unit.id];
-    return { key: `unit:${unit.id}`, unit, index, world: world[index], actionLeft: unit.actionLeft, enraged: unit.enraged ?? false,
+    return { key: `unit:${unit.id}`, selected: unit.id === input.selected, unit, index, world: world[index], actionLeft: unit.actionLeft, enraged: unit.enraged ?? false,
       // v24 C: the viewer's own rival is hostile and marked 劲.
       hostile: (unit.ownerId !== null && atWar.has(unit.ownerId)) || viewRivalSighting(view, unit.id)?.targetPlayerId === view.playerId,
       ...(label ?? (viewRivalSighting(view, unit.id) ? '劲' : undefined) ? { status: label ?? '劲' } : {}),

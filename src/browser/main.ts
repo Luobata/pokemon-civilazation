@@ -259,7 +259,11 @@ document.querySelector<HTMLAnchorElement>('#open-audit')!.addEventListener('clic
 const mapCorner = document.createElement('div');
 mapCorner.className = 'map-corner';
 document.querySelector<HTMLElement>('.stage')!.append(mapCorner);
-const lensPicker = createLensPicker(mapCorner, id => { ui.lens = id; requestFrame(); });
+const lensPicker = createLensPicker(mapCorner, id => {
+  if (id === 'yields' && !showYields.checked) showYields.checked = true;
+  else if (ui.lens === 'yields') showYields.checked = storedYields() ?? defaultYields(theme);
+  ui.lens = id; requestFrame();
+});
 const minimap = createMinimap(mapCorner, FACTIONS, world => {
   ui.deferredFocus = null;
   camera.x = canvas.clientWidth / 2 - world.x * camera.zoom;
@@ -506,6 +510,10 @@ function controls() {
   renderOutcome(view, newGame, chronicle.timelineMarkup(chronicle.entries(), true));
   renderLeagueResult(view, openReplay);
   renderBattleLog(view, openReplay);
+  const combat = document.querySelector<HTMLElement>('#recent-combat')!;
+  combat.hidden = !ui.recentCombat.length;
+  combat.innerHTML = '<div class="subpanel-head"><strong>近期战报</strong><span>最近 12 次交战</span></div><ol>'
+    + ui.recentCombat.map(entry => `<li>第 ${entry.round} 轮 · ${escapeAttr(entry.text)}</li>`).join('') + '</ol>';
   renderBallStock(view, openBallShop);
   const shown = ui.activityLog.filter(entry => !ui.activityImportantOnly || !entry.routine);
   document.querySelector('#activity-list')!.innerHTML = shown.length ? shown.map((entry, index) =>
@@ -535,7 +543,7 @@ function controls() {
   const orders = document.querySelector<HTMLButtonElement>('#orders')!;
   orders.hidden = ended || !reminders.length;
   orders.textContent = '待办 ' + reminders.length;
-  document.querySelector('#turn-reminders')!.innerHTML = ended ? '' : reminders.map(item => `<button type="button" data-reminder="${item.target}"${item.tip ? ` title="${escapeAttr(item.tip)}"` : ''}>${item.label}</button>`).join('');
+  document.querySelector('#turn-reminders')!.innerHTML = ended ? '' : '<button type="button" class="panel-dismiss" popovertarget="turn-reminders" popovertargetaction="hide" aria-label="关闭回合待办">×</button>' + reminders.map(item => `<button type="button" data-reminder="${item.target}"${item.tip ? ` title="${escapeAttr(item.tip)}"` : ''}>${item.label}</button>`).join('');
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-reminder]')) button.onclick = () => {
     document.querySelector<HTMLElement>('#turn-reminders')!.hidePopover();
     const kind = button.dataset.reminder!;
@@ -654,7 +662,13 @@ function issue(action: Command['action'], successNotice?: string) {
     chronicle.observe(view, afterView, newEvents, { live: true });
     applyCommandStateEffects(ui, action, afterView);
     if (action.type === 'FoundCity' && ui.selectedCity !== null) ui.notice = `${cityName(afterView, ui.selectedCity)} 已建立。现在可以建造建筑或训练新的单位。`;
-    advanceToNextUnit(action);
+    if (action.type === 'RushProduction') {
+      const paid = view.economy.player.gold - afterView.economy.player.gold;
+      ui.notice = `${cityName(afterView, action.cityId)}加急成功 · 已扣 ${paid} 金，余额 ${afterView.economy.player.gold} 金 · 本轮末完成`;
+    }
+    // Keep both the camera and the selection at the impact until the player cycles.
+    if (action.type === 'Attack') ui.deferredFocus = null;
+    else advanceToNextUnit(action);
   }
   controls(); requestFrame();
 }
@@ -665,20 +679,24 @@ function advanceToNextUnit(action: Command['action']) {
   const current = view.units.find(unit => unit.id === ui.selected);
   if (current?.actionLeft) return;
   const origin = current?.position;
-  const next = view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft && unit.id !== ui.selected && !goToOrders.has(unit.id))
+  const skipped = skippedUnits(view);
+  const next = view.units.filter(unit => unit.ownerId === view.playerId && unit.actionLeft && unit.id !== ui.selected && !skipped.has(unit.id))
     .sort((a, b) => (origin ? hexDistance(origin, a.position, view.map) - hexDistance(origin, b.position, view.map) : 0) || a.id - b.id)[0];
   if (!next) return;
   selectUnit(next.id, false);
   ui.deferredFocus = next.position;
-  ui.notice = `下一个待命单位：${next.kind === 'pokemon' ? contentForView(view).species[next.speciesId].name : '开拓队'}（还有 ${idleUnitIds(view).length} 个单位待命）`;
+  const pending = idleUnitIds(view).filter(id => !skipped.has(id)).length;
+  ui.notice = `下一个待命单位：${unitDefinition(next, contentForView(view)).name}（还有 ${pending} 个单位需要命令）`;
 }
 
 function updateCombatCard(view: PlayerView) {
   const card = ui.actionMode === 'attack' && ui.pendingTarget && ui.selected !== null ? combatCard(view, ui.selected, ui.pendingTarget) : null;
   const anchor = card && ui.pendingTarget ? renderer.anchor(indexToHex(ui.pendingTarget.index, view.map), camera, view.map, canvas.clientWidth) : null;
+  const attacker = card && view.units.find(unit => unit.id === ui.selected);
   renderCombatCard(card, anchor, HEX_RADIUS * camera.zoom, busy() || view.outcome !== null || hasPendingPeace(view), {
     confirm: confirmAction,
     cancel: cancelTarget,
+    attacker: attacker ? renderer.anchor(attacker.position, camera, view.map, canvas.clientWidth) : undefined,
   });
 }
 
@@ -733,6 +751,7 @@ function renderLegends(view: PlayerView) {
   const arrival = document.querySelector<HTMLElement>('#legend-arrival-root')!;
   if (legendArrivals.length && !arrival.childElementCount) {
     arrival.innerHTML = legendCompletionMarkup(legendArrivals[0]);
+    arrival.querySelector('.panel-dismiss')!.addEventListener('click', () => arrival.querySelector<HTMLButtonElement>('#legend-arrival-close')!.click());
     arrival.querySelector('#legend-arrival-close')!.addEventListener('click', () => {
       legendArrivals.shift(); arrival.innerHTML = '';
       if (!legendArrivals.length) presentation.restoreRevealCamera();
@@ -993,12 +1012,13 @@ function activateIndex(index: number | null, confirmSelection = false) {
   }
   ui.neutralCity = null;
   const owns = view.units.filter(unit => unit.ownerId === view.playerId && hexToIndex(unit.position, view.map) === index);
-  const own = owns.find(unit => unit.id !== ui.selected) ?? owns[0];
+  const selectedIndex = owns.findIndex(unit => unit.id === ui.selected);
+  const own = owns[selectedIndex + 1] ?? owns[0];
   const ownCity = city?.ownerId === view.playerId ? city : null;
-  if (!construction && ui.selected !== null && owns.length && !owns.some(unit => unit.id === ui.selected) && reachablePaths(view, ui.selected)[index]) {
+  if (!construction && ui.selected !== null && (ownCity || owns.length) && selectedIndex < 0 && reachablePaths(view, ui.selected)[index]) {
     ui.inspectedTile = null; issue({ type: 'Move', unitId: ui.selected, to: hex }); controls(); requestFrame(); return;
   }
-  if (!construction && ownCity && (!own || ui.selectedCity !== ownCity.id)) { selectCity(ownCity.id, false); return; }
+  if (!construction && ownCity && !(owns.length > 1 && selectedIndex >= 0) && (!own || ui.selectedCity !== ownCity.id)) { selectCity(ownCity.id, false); return; }
   if (!construction && own) { selectUnit(own.id, false); return; }
   if (!construction && ui.selected !== null && reachablePaths(view, ui.selected)[index]) { ui.inspectedTile = null; issue({ type: 'Move', unitId: ui.selected, to: hex }); }
   else {
@@ -1047,8 +1067,14 @@ installMapPointerControls({
     tooltip.resetKey();
     const view = currentView();
     const hit = renderer.mode === 'painted' && !ui.districtPlacement && !ui.goToMode && ui.actionMode !== 'move'
-      ? portraitAt(point, view, camera) : null;
+      ? portraitAt(point, view, camera, ui.selected) : null;
     if (hit?.own && !ui.actionMode) {
+      const here = view.units.filter(unit => unit.ownerId === view.playerId && hexToIndex(unit.position, view.map) === hit.index);
+      const onCity = view.economy.cities.some(city => hexToIndex(city.position, view.map) === hit.index);
+      if ((here.length > 1 && here.some(unit => unit.id === ui.selected)) ||
+          (onCity && ui.selected !== null && !here.some(unit => unit.id === ui.selected))) {
+        activateIndex(hit.index); return;
+      }
       const base = tileToScreen(indexToHex(hit.index, view.map), camera, view.map, point.x * 2);
       // At the exact foot keep the normal city/stack cycle and escort move.
       if (Math.hypot(point.x - base.x, point.y - base.y) > HEX_RADIUS * camera.zoom * .15) {
@@ -1257,7 +1283,10 @@ god.addEventListener('change', skip);
 animate.addEventListener('change', () => { if (!animate.checked) clearAmbientTimer(); if (session) requestFrame(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearAmbientTimer(); else if (session) requestFrame(); });
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => { if (session) requestFrame(); });
-showYields.addEventListener('change', () => { saveYields(showYields.checked); requestFrame(); });
+showYields.addEventListener('change', () => {
+  if (!showYields.checked && ui.lens === 'yields') ui.lens = null;
+  saveYields(showYields.checked); requestFrame();
+});
 if (!import.meta.env.DEV) {
   document.querySelector<HTMLElement>('#god-label')!.hidden = true;
   frameMetricsElement.hidden = true;

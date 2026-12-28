@@ -445,7 +445,7 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
     const host: PresentationHost = {
       canvas: { clientWidth: 1280, clientHeight: 800 } as HTMLCanvasElement,
       renderer: { mode: 'painted', anchor: () => ({ x: 400, y: 400 }) } as unknown as PresentationHost['renderer'],
-      ui: { camera: { x: 0, y: 0, zoom: 1 }, notice: '', activityLog: [] } as unknown as PresentationHost['ui'],
+      ui: { camera: { x: 0, y: 0, zoom: 1 }, notice: '', activityLog: [], recentCombat: [] } as unknown as PresentationHost['ui'],
       rail: { push: () => undefined } as unknown as PresentationHost['rail'],
       getSession: () => undefined,
       currentView: () => activeView,
@@ -498,7 +498,7 @@ describe('v30 dual-type battle presentation (W3 suggestion 4, visual/audio layer
           mode: 'painted',
           anchor: () => (opts.onScreen === false ? { x: 9999, y: 9999 } : { x: 400, y: 400 }),
         } as unknown as PresentationHost['renderer'],
-        ui: { camera: { x: 0, y: 0, zoom: 1 }, notice: '', activityLog: [] } as unknown as PresentationHost['ui'],
+        ui: { camera: { x: 0, y: 0, zoom: 1 }, notice: '', activityLog: [], recentCombat: [] } as unknown as PresentationHost['ui'],
         rail: { push: () => undefined } as unknown as PresentationHost['rail'],
         getSession: () => fakeSession,
         currentView: () => activeView,

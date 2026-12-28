@@ -140,8 +140,9 @@ function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks =
   if (o.max) maxHalo(g, c, m, o.max.phase);
   const relation = unit.ownerId === d.viewer ? 'self' : o.hostile ? 'hostile' : unit.ownerId === null ? 'wild' : 'peace';
   const frame = medallionFrame({ ownerId: unit.ownerId, relation, spent: Boolean(o.spent) }, mb);
-  g.drawImage(frame, c.x - MEDALLION.cx * m, c.y - MEDALLION.cy * m, frame.width * k, frame.height * k);
-  const box = Math.round(m * 1.62), smoothing = g.imageSmoothingEnabled;
+  const rim = o.hostile ? .82 : .92;
+  g.drawImage(frame, c.x - MEDALLION.cx * m * rim, c.y - MEDALLION.cy * m * rim, frame.width * k * rim, frame.height * k * rim);
+  const box = Math.round(m * 1.93), smoothing = g.imageSmoothingEnabled;
   g.imageSmoothingEnabled = false;
   if (unit.kind === 'pokemon') {
     if (o.exhausted) { g.save(); g.filter = 'grayscale(1) brightness(.9)'; }
@@ -154,7 +155,7 @@ function medallion(d: Ctx, unit: UnitMarkIdentity, p: Point, o: MedallionMarks =
   }
   g.imageSmoothingEnabled = smoothing;
   // Badges: type (or logistics role) lower right, done ✓ lower left, status / enraged upper left, rank and promotion on the right.
-  const badge = m * .34;
+  const badge = m * .29;
   if (unit.kind === 'pokemon') {
     const type = d.typeOf(unit);
     if (type) { const rb = bucket(badge * d.dpr), sprite = typeBadge(type, rb), kb = badge / rb; g.drawImage(sprite, c.x + m * .74 - sprite.width * kb / 2, c.y + m * .72 - sprite.height * kb / 2, sprite.width * kb, sprite.height * kb); }
@@ -193,21 +194,38 @@ function flagPoint(d: Ctx, index: number, shared = false): Point {
 
 // The public unit list is immutable for the lifetime of one built scene. Poses
 // stay frame-local, including when the same list crosses the wrap seam.
-const unitLayouts = new WeakMap<SceneUnit[], { ordered: SceneUnit[]; pokemonTiles: Set<number> }>();
+const unitLayouts = new WeakMap<SceneUnit[], { ordered: SceneUnit[]; front: Map<number, SceneUnit>; counts: Map<number, number> }>();
 function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
   const { context: g, radius, scene } = d, posed = new Set(frame.poses.map(pose => pose.unit.id));
   let layout = unitLayouts.get(scene.units);
   if (!layout) {
     const ordered = [...scene.units].sort((a, b) => a.index - b.index);
-    layout = { ordered, pokemonTiles: new Set(ordered.filter(item => item.unit.kind === 'pokemon').map(item => item.index)) };
+    const front = new Map<number, SceneUnit>(), counts = new Map<number, number>();
+    for (const item of ordered) {
+      counts.set(item.index, (counts.get(item.index) ?? 0) + 1);
+      const current = front.get(item.index);
+      if (!current || item.selected || (!current.selected && item.unit.kind === 'pokemon')) front.set(item.index, item);
+    }
+    // The selected token uses the primary slot, including a selected civilian.
+    ordered.sort((a, b) => a.index - b.index || Number(front.get(a.index) === a) - Number(front.get(b.index) === b));
+    layout = { ordered, front, counts };
     unitLayouts.set(scene.units, layout);
   }
-  const { ordered, pokemonTiles } = layout;
+  const { ordered, front, counts } = layout;
   const drawItem = (item: SceneUnit) => {
-    const shared = item.unit.kind !== 'pokemon' && pokemonTiles.has(item.index);
+    const shared = front.get(item.index) !== item;
     const p = flagPoint(d, item.index, shared);
     medallion(d, item.unit, p, { spent: item.actionLeft === 0, hostile: item.hostile, enraged: item.enraged, status: item.status, rank: item.rank, promotable: item.promotable, hp: item.hp,
       max: item.max, exhausted: item.exhausted }, shared ? .6 : item.max ? MAX_MEDALLION_SCALE : 1);
+    const count = counts.get(item.index)!;
+    if (!shared && count > 1 && d.onscreen(p)) {
+      const c = medallionCentre(p, radius), m = medallionRadius(radius);
+      const x = Math.round(c.x + m * .86), y = Math.round(c.y - m * .9);
+      g.save(); g.beginPath(); g.roundRect(x - 12, y - 8, 24, 16, 6);
+      g.fillStyle = '#143b32'; g.fill(); g.strokeStyle = '#f4d18a'; g.lineWidth = 1.5; g.stroke();
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff7d5'; g.font = '800 12px system-ui';
+      g.fillText(`×${count}`, x, y); g.restore();
+    }
   };
   // Back to front, so a nearer flag overlaps the one behind it.
   for (const item of ordered) if (!posed.has(item.unit.id)) drawItem(item);
@@ -228,7 +246,7 @@ function drawUnits(d: Ctx, frame: AnimationFrame, camera: Camera) {
     }
     medallion(d, pose.unit, point, marks, pose.scale ?? (posedItem?.max ? MAX_MEDALLION_SCALE : 1));
     if (pose.evolution && pose.evolution.white > 0 && pose.unit.kind === 'pokemon') {
-      const m = medallionRadius(radius) * (pose.scale ?? 1), c = medallionCentre(point, radius), box = Math.round(m * 1.62);
+      const m = medallionRadius(radius) * (pose.scale ?? 1), c = medallionCentre(point, radius), box = Math.round(m * 1.93);
       g.save(); g.globalAlpha = Math.min(1, pose.evolution.white);
       drawPokemonSilhouette(g, pose.unit.speciesId, Math.round(c.x - box / 2), Math.round(c.y - box * .56), box);
       g.restore();
@@ -316,7 +334,7 @@ function freeLabel(d: Ctx, box: Bounds) {
 }
 
 function healthBar(g: CanvasRenderingContext2D, city: SceneCity, x: number, y: number, width: number) {
-  if (!city.hp || city.hp.current >= city.hp.max) return;
+  if (!city.hp) return;
   drawHealth(g, city.hp, x, y, width);
 }
 
@@ -337,7 +355,7 @@ function drawHealth(g: CanvasRenderingContext2D, hp: { current: number; max: num
 /** Reserve the gap between northern flags first. At the top edge use the shoulders, never the gate. */
 function compactLabel(d: Ctx, city: SceneCity, p: Point, color: string) {
   const g = d.context, radius = d.radius, r = populationRadius(radius);
-  const bar = city.hp && city.hp.current < city.hp.max ? 8 : 0;
+  const bar = city.hp ? 8 : 0;
   const x = Math.max(r + 5, Math.min(d.width - r - 5, p.x));
   const north = p.y - radius * .96 - r - bar - Math.min(2, Math.max(0, radius - 23));
   if (p.x < 0 || p.x > d.width || p.y < 0 || p.y > d.height) return;
@@ -361,16 +379,32 @@ function compactLabel(d: Ctx, city: SceneCity, p: Point, color: string) {
 /** Ribbon banner: civ emblem, population medallion, name in serif, capital star / wonder crown, HP bar when damaged. */
 function cityBanner(d: Ctx, city: SceneCity, p: Point) {
   // The name stays at 12 CSS px or more at every zoom (fidelity pass); the ribbon grows to fit it.
-  const g = d.context, radius = d.radius, h = Math.max(20, Math.min(26, radius * .64)), color = ownerColor(city.ownerId), nameSize = Math.max(12, Math.round(h * .6));
+  const critical = city.hp && city.hp.current < city.hp.max * .3;
+  const g = d.context, radius = d.radius, h = Math.max(20, Math.min(26, radius * .64)), color = critical ? '#f02d29' : ownerColor(city.ownerId), nameSize = Math.max(12, Math.round(h * .6));
   g.font = `700 ${nameSize}px ${SERIF}`;
   const nameWidth = g.measureText(city.name).width, extra = (city.capital ? h * .8 : 0) + (city.wonders ? h * .8 : 0);
   const pop = city.population !== undefined ? h * .95 : 0, width = h * .9 + pop + nameWidth + extra + h * .7;
-  const damaged = city.hp && city.hp.current < city.hp.max;
+  const damaged = !!city.hp;
   const left = p.x - width / 2 + h * .25, top = p.y - radius - h - (damaged ? 8 : 2);
   const box = { x: p.x, y: top + h * .5, halfWidth: width / 2 + h * .6, halfHeight: h * .64 + (damaged ? 5 : 1) };
-  if (!freeLabel(d, box)) {
-    compactLabel(d, city, p, color);
-    return;
+  if (critical || !freeLabel(d, box)) {
+    if (!city.hp) { compactLabel(d, city, p, color); return; }
+    // Own cities always keep a legible name and defense bar. Prefer an empty shoulder.
+    if (p.x < 0 || p.x > d.width || p.y < 0 || p.y > d.height) return;
+    const label = critical ? `⚠ ${city.name} ${city.hp.current}` : city.name;
+    const w = Math.ceil(g.measureText(label).width) + 16;
+    const x = Math.max(w / 2 + 4, Math.min(d.width - w / 2 - 4, p.x));
+    const y = Math.max(18, Math.min(d.height - 20, p.y - radius - 14));
+    const spots = [{ x, y }, { x, y: p.y + radius + 15 }, { x: x - w * .6, y }, { x: x + w * .6, y }];
+    const options = spots.map(point => ({ ...point, halfWidth: w / 2 + 2, halfHeight: 16 }));
+    const pos = options.find(option => freeLabel(d, option)) ?? options[0];
+    d.occupied.push(pos);
+    g.save(); g.beginPath(); g.roundRect(pos.x - w / 2, pos.y - 13, w, 27, 6);
+    g.fillStyle = critical ? '#b51f24' : '#153f35'; g.fill();
+    g.strokeStyle = critical ? '#ffb18a' : '#efd08e'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = '#fff6db'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, pos.x, pos.y - 4);
+    healthBar(g, city, pos.x - w / 2 + 4, pos.y + 5, w - 8);
+    g.restore(); return;
   }
   d.occupied.push(box);
   // Tails behind the body.
@@ -684,7 +718,9 @@ function drawLens(all: readonly Ctx[], lens: SceneLens) {
   g.restore();
 }
 function drawBanners(d: Ctx) {
-  for (const city of d.scene.cities) if (d.onscreen(d.centers[city.index])) cityBanner(d, city, d.centers[city.index]);
+  for (const own of [true, false]) for (const city of d.scene.cities) {
+    if (!!city.hp === own && d.onscreen(d.centers[city.index])) cityBanner(d, city, d.centers[city.index]);
+  }
   // Phase 4: a remembered city's banner, a little faded. Phase 1 (art-gameplay-next.md): the name only — the round it was last seen
   // is in the tooltip and the tile panel.
   if (!d.scene.rememberedCities.length) return;
@@ -934,7 +970,7 @@ export function createPaintedRenderer(canvas: HTMLCanvasElement, options: Render
       for (const item of all) drawCities(item);
       for (const item of all) drawRememberedCities(item);
       // Another lens than 产出 is its own view of the map: the selection's yields wait until it is turned off.
-      if (!far && (!scene.lens || scene.lens.id === 'yields')) for (const item of all) drawYields(item);
+      if (!far && scene.layers.yields && (!scene.lens || scene.lens.id === 'yields')) for (const item of all) drawYields(item);
       for (const item of all) drawWeather(item, frame);
       const night = drawNight(all, frame);
       if (night > 0) for (const item of all) drawTownLights(item, night);

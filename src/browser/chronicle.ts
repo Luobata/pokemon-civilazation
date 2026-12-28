@@ -8,7 +8,7 @@ import { LEGEND_WONDERS } from '../content/legend-wonders.ts';
 import { contentFor, contentForView, unitDefinition } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import { createGame } from '../core/game.ts';
-import { hexToIndex } from '../core/hex.ts';
+import { hexToIndex, neighbors } from '../core/hex.ts';
 import { isMapUnit } from '../core/model.ts';
 import type { Command, GameEvent, GameState, PlayerView, VisibleEvent } from '../core/model.ts';
 import { step } from '../core/step.ts';
@@ -19,6 +19,13 @@ import { chronicleArtUrl } from './chronicle-art.ts';
 import type { ChronicleKind } from './chronicle-art.ts';
 import { CIV_SEAT_COLORS, civName } from './civ-names.ts';
 import { cityName, escapeHtml } from './city-names.ts';
+
+// Snapshot visible terrain at founding, so later exploration never rewrites the postcard.
+function cityLandscape(view: PlayerView, id: number): string {
+  const city = view.economy.cities.find(item => item.id === id);
+  if (!city) return '';
+  return [city.position, ...neighbors(city.position, view.map)].map(hex => view.map.tiles[hexToIndex(hex, view.map)!] ?? '').join(',');
+}
 
 export type ChronicleEntry = {
   id: number;
@@ -113,7 +120,7 @@ export class ChronicleLog {
     const leaderId = view.economy.player.leaderId;
     const leaderName = leaderId ? LEADERS[leaderId].name : civName(view, view.playerId);
     const firstEra = eraDefinitions(view.eraProgression ?? 'simple-v1')[0];
-    this.push(1, { index: 0, name: firstEra.name }, 'cityFounded', `建都「${cityName(view, hqId, view.playerId)}」`, `${leaderName}于原野立邦，开启文明新篇。`);
+    this.push(1, { index: 0, name: firstEra.name }, 'cityFounded', `建都「${cityName(view, hqId, view.playerId)}」`, `${leaderName}于原野立邦，开启文明新篇。`, cityLandscape(view, hqId));
   }
 
   private push(round: number, era: { index: number; name: string }, kind: ChronicleKind, title: string, detail: string, variant?: string): ChronicleEntry {
@@ -148,7 +155,7 @@ export class ChronicleLog {
       const p = event.payload;
       if (p.type === 'CityFounded' && p.playerId === me) {
         const name = cityName(after, p.cityId, me);
-        record('cityFounded', `建立「${name}」`, `开拓队在原野扎根，${name}正式并入版图。`);
+        record('cityFounded', `建立「${name}」`, `开拓队在原野扎根，${name}正式并入版图。`, cityLandscape(after, p.cityId));
       } else if (p.type === 'LegendWonderCompleted' && p.playerId === me) {
         const wonder = LEGEND_WONDERS[p.legendId];
         const builtCityId = after.expansion?.legends?.wonders.find(item => item.legendId === p.legendId)?.cityId;
@@ -372,7 +379,7 @@ export class ChronicleLog {
     root.innerHTML = `<div class="era-review-overlay" id="era-review" role="dialog" aria-modal="true" aria-labelledby="era-review-title">
       <div class="era-review-backdrop" data-era-review-close></div>
       <article class="era-review-card">
-        <header class="era-review-head">
+        <header class="era-review-head"><button type="button" class="panel-dismiss" data-era-review-close aria-label="关闭世代回顾">×</button>
           <p class="eyebrow">世代更替 · 第 ${review.round} 轮</p>
           <h2 id="era-review-title">步入${escapeHtml(review.eraName)}${review.ageLabel ? ` · ${escapeHtml(review.ageLabel)}` : ''}</h2>
           <p class="era-review-sub">回望「${escapeHtml(review.prevEraName)}」留下的足迹：</p>
@@ -383,7 +390,7 @@ export class ChronicleLog {
     </div>`;
     const close = () => { this.dismissEraReview(); onClose?.(); };
     root.querySelector('#era-review-close')?.addEventListener('click', close);
-    root.querySelector('[data-era-review-close]')?.addEventListener('click', close);
+    root.querySelectorAll('[data-era-review-close]').forEach(el => el.addEventListener('click', close));
   }
 }
 

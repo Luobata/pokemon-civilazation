@@ -62,6 +62,13 @@ test('incoming peace is modal, cannot be escaped and blocks ending the turn', as
   await expect(page.locator('#end-turn')).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(page.locator('#peace-response')).toBeVisible();
+  const before = canonicalSerialize(await state(page));
+  await page.locator('#defer-peace').click();
+  await expect(page.locator('#peace-response')).toBeHidden();
+  await expect(page.locator('#end-turn')).toBeDisabled();
+  await page.locator('#reopen-peace').click();
+  await expect(page.locator('#peace-response')).toBeVisible();
+  expect(canonicalSerialize(await state(page))).toBe(before);
   await page.screenshot({ path: `${reports}/m4ui-peace-response.png`, fullPage: true });
   await page.locator('#reject-peace').click();
   await expect(page.locator('#peace-response')).toBeHidden();

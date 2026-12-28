@@ -53,8 +53,8 @@ test('unit and city selection expose only the actions of the selected object', a
   await expect(page.locator('#unit-panel .unit-portrait img')).toHaveAttribute('src', pokemonSpritePath('bulbasaur'));
   await expect.poll(() => page.locator('#unit-panel .unit-portrait img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(64);
   await page.screenshot({ path: 'test-results/screenshots/context-pokemon.png', fullPage: false });
-  // Selecting a city must not accidentally move the selected unit into it.
-  await clickHex(page, city.position);
+  // The city picker always opens the panel without issuing a move, even for a reachable city.
+  await page.locator('#city-select').selectOption(String(city.id));
   await expect(page.locator('#unit-panel')).toBeEmpty();
   await expect(page.locator('#city-select')).toHaveValue(String(city.id));
   await expect(page.locator('#unit-select')).toHaveValue('');
@@ -143,7 +143,7 @@ for (const theme of ['painted', 'pixel']) test(`a completed training ground open
   expect(canonicalSerialize(replay(log))).toBe(canonicalSerialize(queued));
 });
 
-test('explicit movement can enter a friendly city and its occupant can be selected again', async ({ page }) => {
+for (const explicit of [true, false]) test(`${explicit ? 'explicit' : 'direct'} movement can enter a friendly city and its occupant can be selected again`, async ({ page }) => {
   await page.goto('/?seed=12345'); await page.locator('#animate').uncheck();
   const initial = await state(page), city = initial.cities[initial.players[0].headquartersCityId];
   const unit = Object.values(initial.units).find(unit => unit.ownerId === 0 && unit.kind === 'pokemon')!;
@@ -159,7 +159,7 @@ test('explicit movement can enter a friendly city and its occupant can be select
   await page.locator('#unit-select').selectOption(String(departure.id));
   await clickHex(page, departure.position);
   await page.locator('#unit-select').selectOption(String(unit.id));
-  await page.locator('#move-unit').click();
+  if (explicit) await page.locator('#move-unit').click();
   await clickHex(page, city.position);
   expect((await state(page)).units[unit.id].position).toEqual(city.position);
   await clickHex(page, city.position);
@@ -230,4 +230,22 @@ test('PT-14: a zoomed-out painted portrait wins over the ground behind it, outsi
   await expect(page.locator('#tile-info .tile-coords')).toHaveText(expected);
   await page.mouse.click(sample.base.x, sample.base.y);
   await expect(page.locator('#unit-select')).toHaveValue(String(sample.id));
+});
+
+test('repeat clicks cycle the escort and settler on one tile without moving them', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?theme=painted&seed=12345');
+  await page.locator('#animate').uncheck();
+  const initial = await state(page), own = Object.values(initial.units).filter(unit => unit.ownerId === 0);
+  const escort = own.find(unit => unit.kind === 'pokemon')!, settler = own.find(unit => unit.kind === 'logistics')!;
+  if (!settler.position) throw new Error('Expected a deployed settler');
+  await page.locator('#unit-select').selectOption(String(escort.id));
+  await clickHex(page, settler.position);
+  const joined = await state(page);
+  expect(joined.units[escort.id].position).toEqual(settler.position);
+  for (const id of [settler.id, escort.id]) {
+    await clickHex(page, settler.position);
+    await expect(page.locator('#unit-select')).toHaveValue(String(id));
+  }
+  expect(canonicalSerialize(await state(page))).toBe(canonicalSerialize(joined));
 });

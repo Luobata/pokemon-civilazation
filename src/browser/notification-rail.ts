@@ -23,7 +23,7 @@ const MAX_ITEMS = 12;
 export const INFO_MS = 10_000;
 const PEEK_MS = 5_000;
 
-type Entry = { toast: Toast; expiresAt: number | null; fresh: boolean };
+type Entry = { toast: Toast; round: number; expiresAt: number | null; fresh: boolean };
 export type RailFocus = { unitId: number | null; cityId: number | null };
 export type NotificationRail = {
   push(item: Toast | null): void;
@@ -65,7 +65,7 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
     const next = railMarkup(ordered.slice(0, limit), peekId) + (overflow.length ?
       `<button type="button" class="rail-more" popovertarget="rail-log" aria-label="另有 ${overflow.length} 条通知">+${overflow.length}</button>
        <section popover id="rail-log" aria-label="更多通知"><button type="button" data-ignore-routine>忽略普通消息</button>
-       <button type="button" popovertarget="rail-log" popovertargetaction="hide">关闭</button>${railMarkup(overflow, null)}</section>` : '');
+       <button class="panel-dismiss" type="button" popovertarget="rail-log" popovertargetaction="hide" aria-label="关闭更多通知">×</button>${railMarkup(overflow, null)}</section>` : '');
     if (next === markup) return;
     markup = next; host.innerHTML = next;
     host.hidden = entries.length === 0;
@@ -127,7 +127,7 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
   function push(item: Toast | null) {
     if (!item) return;
     if (item.key) remove(entry => entry.toast.key === item.key);
-    entries.unshift({ toast: item, expiresAt: null, fresh: true });
+    entries.unshift({ toast: item, round: lastView?.round ?? 0, expiresAt: null, fresh: true });
     // Overflow: drop the oldest informational item first, then the oldest routine one, then the oldest of any kind.
     while (entries.length > MAX_ITEMS) {
       const informational = entries.map(entry => !entry.toast.persistent && !entry.toast.strategic).lastIndexOf(true);
@@ -142,7 +142,9 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
     dismiss,
     sync(view, busy, focus) {
       lastView = view;
-      remove(entry => entry.toast.persistent && toastResolved(entry.toast, view));
+      // Milestones remain in the chronicle. Never expire an unresolved decision.
+      remove(entry => (entry.toast.persistent && toastResolved(entry.toast, view))
+        || (!entry.toast.resolve && view.round - entry.round >= 4));
       // Visiting a notification's unit or city handles it (when nothing else has to be done there).
       const visitedUnit = focus.unitId !== null && focus.unitId !== lastFocus.unitId ? focus.unitId : null;
       const visitedCity = focus.cityId !== null && focus.cityId !== lastFocus.cityId ? focus.cityId : null;
@@ -180,6 +182,6 @@ export function createNotificationRail(host: HTMLElement, activate: (target: Non
       if (screen === null) return;
       remove(entry => !entry.fresh && !entry.toast.resolve && entry.toast.target?.kind === 'screen' && entry.toast.target.screen === screen);
     },
-    clear() { entries.length = 0; faithWarned.clear(); deficitWarnedKey = null; peekId = null; window.clearTimeout(peekTimer); window.clearTimeout(fadeTimer); render(); },
+    clear() { entries.length = 0; lastView = null; faithWarned.clear(); deficitWarnedKey = null; peekId = null; window.clearTimeout(peekTimer); window.clearTimeout(fadeTimer); render(); },
   };
 }

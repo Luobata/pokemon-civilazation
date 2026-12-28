@@ -147,7 +147,7 @@ function drawCities(d: Draw) {
 function drawYields(d: Draw) {
   const { context, centers, radius, scene } = d;
   const all = scene.layers.yields && radius >= YIELD_MIN_RADIUS;
-  if (all || radius >= 10) {
+  if (scene.layers.yields && (all || radius >= 10)) {
     const yieldSize = Math.max(7, Math.min(16, radius * .4));
     for (const row of scene.yields) {
       if (!d.onscreen(centers[row.index]) || (!all && !row.inFocus)) continue;
@@ -281,8 +281,13 @@ function maxShieldPips(d: Draw, p: Point, max: { shields: number; shieldMax: num
 function drawUnits(d: Draw, frame: AnimationFrame, camera: Camera) {
   const { context, centers, radius, scene } = d;
   const posed = new Set(frame.poses.map(pose => pose.unit.id));
-  const pokemonTiles = new Set(scene.units.filter(item => item.unit.kind === 'pokemon').map(item => item.index));
-  for (const item of scene.units) if (!posed.has(item.unit.id)) {
+  const primary = new Map<number, number>(), counts = new Map<number, number>();
+  for (const item of scene.units) {
+    counts.set(item.index, (counts.get(item.index) ?? 0) + 1);
+    if (!primary.has(item.index) || item.unit.kind === 'pokemon') primary.set(item.index, item.unit.id);
+  }
+  for (const item of scene.units) if (item.selected) primary.set(item.index, item.unit.id);
+  for (const item of [...scene.units].sort((a,b) => Number(!!a.selected) - Number(!!b.selected))) if (!posed.has(item.unit.id)) {
     if (item.hostile && d.onscreen(centers[item.index])) {
       const p = centers[item.index], size = Math.max(26, Math.min(54, radius * 1.75));
       context.beginPath();
@@ -291,7 +296,7 @@ function drawUnits(d: Draw, frame: AnimationFrame, camera: Camera) {
       context.strokeStyle = '#10191B'; context.lineWidth = 5; context.stroke();
       context.strokeStyle = '#E5554A'; context.lineWidth = 2.5; context.stroke();
     }
-    const shared = item.unit.kind !== 'pokemon' && pokemonTiles.has(item.index), base = centers[item.index];
+    const shared = primary.get(item.index) !== item.unit.id, base = centers[item.index];
     const p = shared ? { x: base.x + radius * .48, y: base.y + radius * .42 } : base;
     if (item.max) maxAura(d, p, item.max.phase);
     const scale = shared ? .55 : item.max ? MAX_SCALE : 1;
@@ -310,6 +315,11 @@ function drawUnits(d: Draw, frame: AnimationFrame, camera: Camera) {
     }
     if ((item.rank || item.promotable) && d.onscreen(p)) rankMark(d, p, item.rank ?? 0, item.promotable ?? false);
     if (item.hp) unitHpBar(d, p, item.hp, item.max);
+    if (!shared && counts.get(item.index)! > 1) {
+      const x = p.x + radius * .5, y = p.y - radius * .55;
+      context.fillStyle = '#153f35'; context.fillRect(x - 12, y - 8, 24, 16);
+      centeredText(d, `×${counts.get(item.index)}`, { x, y }, '#fff1c8', 12);
+    }
   }
   for (const pose of frame.poses) {
     const p = toScreen(pose.position, camera), point = { x: p.x + d.shift, y: p.y - d.liftAt(pose.position) };
@@ -365,7 +375,7 @@ function cityBanner(d: Draw, city: SceneCity, p: Point, size: number) {
   const width = height + (city.population !== undefined ? height : 0) + nameWidth + height * .55 + (city.capital ? height * .85 : 0) + (city.wonders ? height * .85 : 0);
   const left = p.x - width / 2, top = p.y - size * .66 - height;
   context.beginPath(); context.roundRect(left, top, width, height, height / 2);
-  context.fillStyle = '#14211FE6'; context.fill();
+  context.fillStyle = city.hp && city.hp.current < city.hp.max * .3 ? '#b51f24' : '#14211FE6'; context.fill();
   context.strokeStyle = ownerColor(city.ownerId); context.lineWidth = 2; context.stroke();
   const square = { x: left + height / 2, y: top + height / 2 };
   factionRect(d, city.ownerId, square, height - 4, (height - 4) / 2);
@@ -383,7 +393,7 @@ function cityBanner(d: Draw, city: SceneCity, p: Point, size: number) {
   cursor += nameWidth + height * .4;
   if (city.capital) { drawIcon(context, 'star', cursor + height * .35, top + height / 2, height * .7); cursor += height * .85; }
   if (city.wonders) drawIcon(context, 'crown', cursor + height * .35, top + height / 2, height * .7);
-  if (city.hp && city.hp.current < city.hp.max) {
+  if (city.hp) {
     const barTop = top + height + 2;
     context.fillStyle = '#14211FD9'; context.fillRect(left + 4, barTop, width - 8, 4);
     context.fillStyle = city.hp.current * 2 < city.hp.max ? '#E07A6D' : '#72C99E';

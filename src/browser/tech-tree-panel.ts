@@ -193,7 +193,8 @@ export function renderTechTree(root: HTMLElement, view: PlayerView, content: Con
   hideTip();
   const all = ids(content);
   if (selected === null || !Object.hasOwn(content.techs, selected)) selected = research.techId ?? all.find(id => stateOf(context, id) === 'available') ?? all[0];
-  const previousScroll = root.querySelector<HTMLElement>('.tech-tree-scroll')?.scrollLeft ?? 0;
+  const previous = root.querySelector<HTMLElement>('.tech-tree-scroll');
+  const previousScroll = previous?.scrollLeft ?? 0, previousTop = previous?.scrollTop ?? 0;
   const topics = all.filter(id => canResearch(player, id, content));
   const current = research.techId, found = view.expansion?.discoveries;
   const rows = new Map<TechId, number>();
@@ -208,7 +209,7 @@ export function renderTechTree(root: HTMLElement, view: PlayerView, content: Con
       ${current ? `<div class="research-progress" aria-hidden="true"><span style="width:${percent}%"></span></div>` : ''}
       ${queueMarkup(context)}
     </section>
-    <p class="tech-tree-help">科技有<strong>指定前置</strong>：连线左端的科技全部完成后才能研究。<strong>点一项可研究的科技即开始研究</strong>（已有进度保留）；<strong>Shift+点击</strong>任意未完成的科技把它（和缺少的前置）排进研究队列；悬停或选中一项会高亮它的前置链。滚轮、触控板或 ←/→ 键左右浏览。</p>
+    <p class="tech-tree-help">科技有<strong>指定前置</strong>：连线左端的科技全部完成后才能研究。<strong>点一项可研究的科技即开始研究</strong>（已有进度保留）；<strong>Shift+点击</strong>任意未完成的科技把它（和缺少的前置）排进研究队列；悬停或选中一项会高亮它的前置链。滚轮或 ←/→ 键横移，拖动右侧滚动条查看底排。</p>
     <ul class="tech-line-legend" aria-label="科技路线">${TECH_LINE_IDS.map(line => `<li style="--line:${TECH_LINES[line].color}">${TECH_LINES[line].name}</li>`).join('')}</ul>
     <ul class="tech-icon-legend" aria-label="图例">${(['done', 'active', 'available', 'locked'] as const).map(state => `<li class="legend-state ${state}"><span class="legend-frame">${STATE_ICON[state] ? uiIcon(STATE_ICON[state]!, { size: 14 }) : ''}</span>${STATE_NAME[state]}</li>`).join('')}
       ${found ? `<li class="legend-gap">${uiIcon('pokedex', { size: 16 })}图鉴发现</li>` : ''}<li>${uiIcon('research', { size: 16 })}科研</li><li>${uiIcon('turns', { size: 16 })}轮数</li>
@@ -265,7 +266,7 @@ export function renderTechTree(root: HTMLElement, view: PlayerView, content: Con
     const pan = button.dataset.treePan;
     scroll.scrollTo({ left: pan === 'first' ? 0 : pan === 'last' ? scroll.scrollWidth : scroll.scrollLeft + (pan === 'left' ? -1 : 1) * Math.max(200, scroll.clientWidth * 0.6) });
   });
-  scroll.scrollLeft = previousScroll;
+  scroll.scrollLeft = previousScroll; scroll.scrollTop = previousTop;
   if (document.documentElement.matches('.theme-painted.layout-phone')) {
     const help = root.querySelector<HTMLElement>('.tech-tree-help')!;
     const notes = document.createElement('details');

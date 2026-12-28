@@ -23,6 +23,7 @@
     <section id="era-panel" class="subpanel" aria-label="世代与领袖战术"></section><div class="multiplayer-panels"><section id="unit-panel" aria-label="单位行动"></section><section id="economy" aria-label="城市与经济"></section><section id="research-panel" class="subpanel" aria-label="文明研究"></section><section id="diplomacy" class="subpanel" aria-label="外交关系"></section><section id="expansion-panel" aria-label="扩展系统"></section></div></section>
 </main>
 <dialog id="war-confirm"><h2>确认宣战</h2><p>将对 <strong id="war-target"></strong> 宣战。战争允许攻击其单位与城市。</p><div class="dialog-actions"><button id="cancel-war">取消</button><button id="confirm-war" class="danger">确认宣战</button></div></dialog>
-<dialog id="peace-response"><h2>停战提议待回应</h2><p><strong id="peace-proposer"></strong> 提出停战。必须接受或拒绝后才能结束当前行动回合。</p><div class="dialog-actions"><button id="reject-peace">拒绝停战</button><button id="accept-peace" class="primary">接受停战</button></div></dialog>
+<button type="button" id="reopen-peace" hidden>回应停战提议 ›</button>
+    <dialog id="peace-response"><button type="button" class="panel-dismiss" id="defer-peace" aria-label="收起停战提议，稍后回应">×</button><h2>停战提议待回应</h2><p><strong id="peace-proposer"></strong> 提出停战。收起后可查看地图，结束回合前必须接受或拒绝。</p><div class="dialog-actions"><button id="reject-peace">拒绝停战</button><button id="accept-peace" class="primary">接受停战</button></div></dialog>
 <script type="module" src="/src/browser/multiplayer.ts"></script>
 </body></html>

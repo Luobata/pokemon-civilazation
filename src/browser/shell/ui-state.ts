@@ -32,6 +32,7 @@ export type UIState = {
   notice: string;
   deferredFocus: Hex | null;
   activityLog: ActivityEntry[];
+  recentCombat: ActivityEntry[];
   activityImportantOnly: boolean;
   frameDurations: number[];
 };
@@ -55,7 +56,7 @@ export function createUIState(): UIState {
     arrivedUnitId: null,
     notice: '',
     deferredFocus: null,
-    activityLog: [],
+    activityLog: [], recentCombat: [],
     activityImportantOnly: false,
     frameDurations: [],
   };

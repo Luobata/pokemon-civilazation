@@ -117,6 +117,11 @@ test('painted desktop: all six production categories retain their own visible li
   });
   await expect(page.locator('.city-alerts')).toContainText('休养');
   await expect(page.locator('#city-faith')).toContainText('100');
+  const purify = page.locator('#purify-city');
+  await expect(purify).toBeInViewport({ ratio: 1 });
+  await purify.click({ trial: true });
+  const box = (await purify.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('.production-tabs').boundingBox())!.y);
   await expect(page.locator('.quick-fill')).toBeVisible();
   for (const kind of ['building', 'pokemon', 'logistics', 'district', 'project', 'legend']) {
     await page.locator('[data-production-kind=' + kind + ']').click();
@@ -141,4 +146,14 @@ test('painted desktop: all six production categories retain their own visible li
     expect(result.overflow, kind).toBe(0);
     expect(result.bottom).toBeLessThanOrEqual(752);
   }
+});
+
+test('desktop first production order leaves all category targets in place', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?theme=painted&seed=12345');
+  const tabs = page.locator('.production-tabs');
+  const before = await tabs.boundingBox();
+  await page.locator('[data-production-option]:enabled').first().click();
+  await expect(page.locator('.queue-summary')).toContainText('1/5');
+  expect(await tabs.boundingBox()).toEqual(before);
 });

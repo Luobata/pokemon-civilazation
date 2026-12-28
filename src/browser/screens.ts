@@ -75,7 +75,25 @@ export function revealPanel(target: HTMLElement): void {
   target.classList.remove('panel-flash'); void target.offsetWidth; target.classList.add('panel-flash');
 }
 
+export function installDialogDismissals(): void {
+  // Use each dialog's existing cancel/defer action. The required peace response has a dedicated minimise button.
+  const cancels: Record<string, string> = {
+    'war-confirm': 'cancel-war', 'gameover-dialog': 'gameover-close', 'peace-reparations-dialog': 'cancel-peace-reparations',
+    'call-to-arms-dialog': 'cta-defer', 'tm-replace-confirm': 'tm-replace-cancel',
+  };
+  document.addEventListener('beforetoggle', event => {
+    const dialog = event.target;
+    if (!(dialog instanceof HTMLDialogElement) || !cancels[dialog.id] || dialog.querySelector('.panel-dismiss')) return;
+    const close = document.createElement('button');
+    close.type = 'button'; close.className = 'panel-dismiss'; close.textContent = '×';
+    close.setAttribute('aria-label', '关闭' + (dialog.querySelector('h2')?.textContent ?? '对话框'));
+    close.onclick = () => dialog.querySelector<HTMLButtonElement>('#' + cancels[dialog.id])!.click();
+    dialog.prepend(close);
+  }, true);
+}
+
 export function installScreens(): void {
+  installDialogDismissals();
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-open-screen]')) button.addEventListener('click', () => {
     const id = button.dataset.openScreen as ScreenId;
     if (currentScreen() === id) closeScreen(); else openScreen(id);

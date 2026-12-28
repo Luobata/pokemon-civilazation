@@ -18,10 +18,13 @@ test('v11: adopt the first government for free from the civics screen, then chan
   await expect(page.locator('[data-government-card="researchSociety"]').getByRole('img', { name: /领袖偏好/ })).toHaveCount(1);
   await expect(page.locator('[data-charter-card="gymCode"] .charter-government').getByRole('img', { name: /道馆联盟/ })).toHaveCount(1);
   await page.screenshot({ path: `${reports}/governments-1280.png` });
+  const treeOffset = () => page.locator('.charter-tree-wrap').evaluate(el => el.getBoundingClientRect().top + el.closest('.screen-body')!.scrollTop);
+  const before = await treeOffset();
   await page.locator('[data-government="researchSociety"]').click();
   await expect.poll(async () => (await policies(page)).government).toBe('researchSociety');
   await expect(page.locator('[data-government-card="researchSociety"]')).toHaveClass(/active/);
   await expect(page.locator('[data-government="ranchCommons"]')).toContainText('60 金');
+  expect(await treeOffset()).toBeCloseTo(before, 0);
   await expect(page.locator('.slot-board').getByRole('img', { name: /经济/ })).not.toHaveCount(0);
   await openScreen(page, 'log');
   await expect(page.locator('#activity-list')).toContainText('采用体制「研究会」');

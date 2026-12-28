@@ -62,6 +62,7 @@ function openReparationsDialog(view: PlayerView, targetId: number, issue: (actio
       <label class="reparations-amount">赔款金额（${min}–${max} 金）
         <input id="reparations-gold" type="number" min="${min}" max="${max}" step="1" value="50">
       </label>
+      <input type="range" id="reparations-slider" aria-label="拖动调整赔款金额" min="${min}" max="${max}" step="1">
       <div class="reparations-presets" aria-label="快捷金额">
         ${[10, 50, 100, 150, 300].map(amount => `<button type="button" data-reparations-preset="${amount}">${amount} 金</button>`).join('')}
       </div>
@@ -88,6 +89,7 @@ function openReparationsDialog(view: PlayerView, targetId: number, issue: (actio
   radios.forEach(radio => { radio.checked = radio.value === 'pay'; });
   goldInput.value = String(Math.min(max, Math.max(min, view.economy.player.gold >= 50 ? 50 : min)));
 
+  const slider = dialog.querySelector<HTMLInputElement>('#reparations-slider')!;
   const currentDir = () => radios.find(radio => radio.checked)?.value === 'demand' ? 'demand' : 'pay';
   const sync = () => {
     const dir = currentDir();
@@ -101,6 +103,7 @@ function openReparationsDialog(view: PlayerView, targetId: number, issue: (actio
       confirmBtn.disabled = true;
       return;
     }
+    slider.value = String(gold);
     if (dir === 'pay') {
       const afterEscrow = view.economy.player.gold - gold;
       const nextRound = projectedNextRoundGold(view, -gold);
@@ -121,6 +124,7 @@ function openReparationsDialog(view: PlayerView, targetId: number, issue: (actio
   };
   for (const radio of radios) radio.onchange = sync;
   goldInput.oninput = sync;
+  slider.oninput = () => { goldInput.value = slider.value; sync(); };
   for (const preset of dialog.querySelectorAll<HTMLButtonElement>('[data-reparations-preset]')) {
     preset.onclick = () => { goldInput.value = preset.dataset.reparationsPreset!; sync(); };
   }
@@ -253,6 +257,12 @@ export function renderDiplomacyPanel(view: PlayerView, busy: boolean,
   const pending = view.diplomacy.find(pair => pair.proposal?.recipientId === view.playerId);
   const response = document.querySelector<HTMLDialogElement>('#peace-response')!;
   response.oncancel = event => event.preventDefault();
+  // Minimise the required decision without sending a response or unlocking the turn.
+  const reopen = document.querySelector<HTMLButtonElement>('#reopen-peace')!;
+  response.querySelector<HTMLButtonElement>('#defer-peace')!.onclick = () => {
+    response.close(); reopen.hidden = false; reopen.focus();
+  };
+  reopen.onclick = () => { reopen.hidden = true; response.showModal(); };
   let repDetail = response.querySelector<HTMLElement>('#peace-reparations-detail');
   let repReason = response.querySelector<HTMLElement>('#peace-reparations-reason');
   if (!repDetail) {
@@ -300,6 +310,7 @@ export function renderDiplomacyPanel(view: PlayerView, busy: boolean,
     rejectBtn.onclick = () => { response.close(); responseOpen = false; issue({ type: 'RespondPeace', targetPlayerId: proposer, accept: false }); };
     if (!responseOpen && !response.open) { response.showModal(); responseOpen = true; }
   } else {
+    reopen.hidden = true;
     if (response.open) response.close();
     responseOpen = false;
   }

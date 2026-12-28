@@ -122,7 +122,7 @@ function sprite(context: CanvasRenderingContext2D, fighter: ReplayFighter, x: nu
   if (options.sink) { context.beginPath(); context.rect(x - size, 0, size * 2, feet + 1); context.clip(); }
   context.globalAlpha = options.alpha ?? 1;
   context.translate(x, top + (options.sink ?? 0));
-  if (fighter.side === 'home') context.scale(-1, 1);
+  // The supplied portraits are front views. Keep their original orientation on both platforms.
   if (!drawPokemonSprite(context, fighter.speciesId, -size / 2, 0, size)) {
     context.fillStyle = TYPE_COLORS[fighter.typeIds[0]!] ?? '#9AA6A0'; context.fillRect(-size * .3, size * .3, size * .6, size * .6);
   }
@@ -230,7 +230,7 @@ function draw(state: Viewer, dt: number): boolean {
       }
     } else if (beat.kind === 'result' && fighter.side !== battle.winner && hp > 0) continue;
     sprite(context, fighter, x, feet, size, { alpha, tint, tintAlpha, sink });
-    if (size === slot.size && !sink) {
+    if (!field && size === slot.size && !sink && fighter !== focusOf(replay, plan, index, battleIndex, fighter.side)) {
       // A compact HP bar above every Pokémon on the field.
       const width = Math.round(slot.size * .7), left = Math.round(slot.x - width / 2), top = Math.round(slot.feet - slot.size * .92 - 5);
       context.fillStyle = '#10191B'; context.fillRect(left - 1, top - 1, width + 2, 4);
@@ -312,7 +312,13 @@ function infoBox(context: CanvasRenderingContext2D, battle: ReplayBattle, side: 
   context.font = '700 7px system-ui, sans-serif'; context.textAlign = 'left'; context.textBaseline = 'top'; context.fillStyle = '#17262A';
   context.fillText(speciesDisplay(fighter.speciesId).name, box.x + 4, box.y + 3, box.w - 40);
   // Type colour chips (the attack type is the first).
-  fighter.typeIds.forEach((type, order) => { context.fillStyle = TYPE_COLORS[type] ?? '#9AA6A0'; context.fillRect(box.x + box.w - 30 + order * 8, box.y + 4, 6, 5); });
+  fighter.typeIds.forEach((type, order) => {
+    const x = box.x + box.w - 4 - (fighter.typeIds.length - order) * 17;
+    context.fillStyle = '#162c28'; context.fillRect(x, box.y + 2, 16, 9);
+    context.fillStyle = TYPE_COLORS[type]; context.fillRect(x, box.y + 2, 3, 9);
+    context.fillStyle = '#fff6dd'; context.font = '700 6px system-ui, sans-serif';
+    context.fillText(TYPE_NAMES[type], x + 4, box.y + 3, 11);
+  });
   const hp = hpOf(fighter), barLeft = box.x + 16, barWidth = box.w - 22, barTop = box.y + 13;
   context.font = '800 5px system-ui, sans-serif'; context.fillStyle = '#C8952C'; context.fillText('HP', box.x + 4, barTop - 1);
   context.fillStyle = '#10191B'; context.fillRect(barLeft - 1, barTop - 1, barWidth + 2, 5);
@@ -398,7 +404,7 @@ function stepListMarkup(replay: BattleReplay, plan: Plan): string {
     const effect = tone === 'super' ? 'matchupUp' : tone === 'weak' ? 'matchupDown' : tone === 'none' ? 'matchupNone' : null;
     return `<li class="bv-step ${attacker.side}${strike.fainted ? ' faint' : ''}" data-beat="${index}"><button type="button" data-seek="${index}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">
       <span class="bv-round" aria-hidden="true">R${strike.round}</span>${artImage(pokemonSpritePath(attacker.speciesId), { size: 28, className: attacker.side === 'home' ? 'bv-mirror' : '' })}
-      <span class="bv-type" style="--type:${TYPE_COLORS[strike.typeId]}" aria-hidden="true"></span>${artImage(pokemonSpritePath(defender.speciesId), { size: 28, className: defender.side === 'home' ? 'bv-mirror' : '' })}
+      <span class="bv-type" style="--type:${TYPE_COLORS[strike.typeId]}" aria-hidden="true">${TYPE_NAMES[strike.typeId]}</span>${artImage(pokemonSpritePath(defender.speciesId), { size: 28, className: defender.side === 'home' ? 'bv-mirror' : '' })}
       <b aria-hidden="true">−${strike.damage}</b>${effect ? uiIcon(effect, { size: 14 }) : ''}${strike.fainted ? uiIcon('damaged', { size: 14 }) : ''}</button></li>`;
   }).join('');
 }

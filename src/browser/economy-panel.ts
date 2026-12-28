@@ -329,6 +329,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     const pokemonBlocked = item.kind === 'pokemon' && bankruptLocked;
     return `<li><button type="button" class="production-option" data-production-option="${item.kind}:${item.defId}" title="${pokemonBlocked ? '破产期间不能新训宝可梦' : `加入队列 · 单独生产${rounds}`}" ${disabled || queueFull || pokemonBlocked ? 'disabled' : ''}>${picture}<span class="production-option-main"><b>${name}</b><small class="production-effect">${optionEffect(item)}</small></span><span class="production-option-cost">${uiIcon('production', { size: 14, label: '生产' })}<b>${cost}</b><small>${uiIcon('turns', { size: 12 })}${rounds}</small></span></button></li>`;
   }).join('');
+  const rushName = city.queue.length ? itemName(city.queue[0].item) : '';
   const queueEtas = queueRounds(city.queue.map(order => order.progress), city.queue.map(order => costOf(order.item)), rate);
   const queueMarkup = city.queue.map((order, i) => {
     const cost = costOf(order.item);
@@ -336,10 +337,11 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
   }).join('');
   const productionHelp = productionKind === 'project' ? PROJECT_HELP : productionKind === 'legend' ? '传说奇观全世界只有一座：先建成的文明得到它，别人在建的同名奇观作废并按一半退还金币。奇观跟着城市走。' : productionKind === 'district' ? '选择设施区类型，再在地图上选格预览；确认后才会加入队列。' : productionKind === 'logistics' ? (view.expansion?.cityNetwork ? `工匠（${ROLE_POKEMON.builder.species}）修建地块改良，每个能建 ${BUILDER_RULES.charges} 处。开拓队（${ROLE_POKEMON.settler.species}）建新城；随行宝可梦的属性决定新城的开局特长（只对开拓队有效）。商队需要本城有友好商店，走到另一座己方城市旁边即可开通商路（目的城 食物 +2、生产 +1，出发城 金币 +3）。${city.buildingIds.includes(CITY_NETWORK_RULES.trader.building) ? '' : '本城还没有友好商店，不能训练商队。'}` : '训练完成后，开拓队出现在城市周围。选中它，前往新的土地建城。') : productionKind === 'pokemon' ? '训练已经登记的宝可梦。完成后在城市周围出场。' : '建筑留在这座城市内，建成后自动提供产出或训练效果。';
   const yieldCell = (key: keyof typeof YIELD_LABEL) => `<div class="yield-item ${key}">${uiIcon(key, { size: 18, label: YIELD_LABEL[key] })}<small aria-hidden="true">${YIELD_LABEL[key]}</small><strong>${city.yields[key]}</strong></div>`;
+  const maxHp = maxCityHp(city, CONTENT), critical = city.hp < maxHp * .3;
   const titleMarkup = `<h2 class="economy-title"><span id="city-display-name">${cityNameHtml(view, city.id)}</span><span class="civ-badge">${civLeaderName(view, view.playerId)}</span>${isHq ? '<span class="civ-badge hq-badge">联盟总部</span>' : ''}</h2>`;
   const tabs = compact ? { building: '建筑', pokemon: '训练', logistics: '后勤', district: '设施区', legend: '奇观', project: '计划' } : productionLabels;
   root.innerHTML = `<div class="economy-head"><div id="city-summary" class="city-summary">${titleMarkup}
-    <p class="city-meta">人口 <b>${city.population}</b> · HP ${city.hp}/${maxCityHp(city, CONTENT)} · 观测者 ${city.population - city.workedTileIds.length} · <span id="city-growth-turns" class="${net > 0 ? '' : 'stalled'}">${growthText}</span>${bondAlert}${faithSection.headerAlert}</p></div>
+    <p class="city-meta">人口 <b>${city.population}</b> · <span class="city-defense${critical ? ' critical' : ''}">${critical ? '⚠ 城防告急 · ' : ''}HP ${city.hp}/${maxHp}</span> · 观测者 ${city.population - city.workedTileIds.length} · <span id="city-growth-turns" class="${net > 0 ? '' : 'stalled'}">${growthText}</span>${bondAlert}${faithSection.headerAlert}</p></div>
     <div class="yield-grid" aria-label="城市产出">${yieldCell('food')}${yieldCell('production')}${yieldCell('gold')}${yieldCell('research')}</div>
     <p id="city-yields">产出：食物 ${city.yields.food} / 生产 ${city.yields.production} / 金币 ${city.yields.gold} / 科研 ${city.yields.research}</p></div>
     <div id="city-panel"><div class="city-content">
@@ -358,7 +360,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
       <section class="production-section" ${citySection !== 'production' ? 'hidden' : ''}>
       <div class="production-current" aria-label="当前生产与队列"><p class="section-label queue-heading"><span>生产队列 ${city.queue.length}/5</span><span>每轮 ${rate} 生产${hallShare ? `（另 ${hallShare} 投入华丽大赛馆）` : ''}</span></p>
       ${hallProgress !== undefined ? `<p class="unit-note contest-hall-note" id="contest-hall-production-note">${uiIcon('ribbon', { size: 14 })}华丽大赛馆建造中（进度 ${hallProgress}/${CONTEST_RULES.hallCost}），占用 50% 产能（每轮 ${hallShare} 生产投入大赛馆，生产队列每轮获得 ${rate} 生产）。</p>` : ''}
-      <ol id="production-queue">${queueMarkup}</ol>${cityGoldSinkMarkup(view, city.id, disabled)}
+      <ol id="production-queue">${queueMarkup}</ol>${cityGoldSinkMarkup(view, city.id, disabled, rushName)}
       ${city.queue.length ? '' : `<p class="empty-note">队列为空。点击下方项目开始生产${quickFill.length ? '，或一键用建议填上' : ''}。</p>${quickFillMarkup(quickFill, disabled || queueFull)}`}
       ${city.pendingDeployments.length ? `<p id="pending-deployments">待出场 ${city.pendingDeployments.length}：${city.pendingDeployments.map(p => itemName(p.item)).join('、')}</p>` : ''}</div>
       <div class="production-tabs" role="group" aria-label="生产类别">${(Object.keys(productionLabels) as ProductionItem['kind'][]).filter(kind => (kind !== 'district' || view.expansion?.districts) && (kind !== 'legend' || view.expansion?.legends)).map(kind => `<button data-production-kind="${kind}" aria-pressed="${kind === productionKind}" ${disabled ? 'disabled' : ''} title="${productionLabels[kind]}">${tabs[kind]}</button>`).join('')}</div>
@@ -370,7 +372,7 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
       ${productionKind === 'legend' ? legendProductionMarkup(view, city) : ''}
       ${cityDistrictMarkup(view, city.id)}${compact ? '</div>' : ''}</section></div>
     <section ${citySection !== 'supplies' ? 'hidden' : ''}><div class="ball-shop"><label>球种<select id="ball-kind"><option value="pokeBall">精灵球 ${ballPrice(CONTENT.balls.pokeBall.goldCost, policy.ballDiscount)}金</option><option value="greatBall">超级球 ${ballPrice(CONTENT.balls.greatBall.goldCost, policy.ballDiscount)}金</option></select></label>
-    <label>数量<input id="ball-quantity" type="number" min="1" value="1"></label><button id="buy-ball">购买球</button></div><p id="shop-requirement" class="production-help"></p>${citySupplyMarkup(view, city.id, disabled)}</section>
+    <label>数量<input id="ball-quantity" type="number" min="1" value="1"></label><button id="buy-ball">购买球</button></div><p id="shop-requirement" class="production-help"></p>${citySupplyMarkup(view, city.id, disabled, rushName)}</section>
     <section class="city-details" ${citySection !== 'details' ? 'hidden' : ''}>
     <p id="resources"><span>金币 <strong>${player.gold}</strong></span><span>精灵球 <strong>${player.ballInventory.pokeBall}</strong></span><span>超级球 <strong>${player.ballInventory.greatBall}</strong></span><span>储备科研 <strong>${player.research.reserve}</strong></span></p>
     <p id="city-growth"><strong>食物消耗 ${city.population * 2} → 盈余 ${net >= 0 ? '+' : ''}${net}</strong><br>库存 ${city.food}/${growthThreshold(city)} · ${growthText}</p>
@@ -394,7 +396,10 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
     summary.setAttribute('aria-expanded', 'false');
     summary.onclick = () => summary.setAttribute('aria-expanded', String(queue.classList.toggle('expanded')));
     heading.replaceWith(summary);
-    for (const note of root.querySelectorAll('#city-faith, .contest-hall-note, .quick-fill, #pending-deployments')) alerts.append(note);
+    // Keep the action outside the scrolling queue/notice strip even with several faiths.
+    const faith = root.querySelector<HTMLElement>('#city-faith');
+    if (faith) queue.after(faith);
+    for (const note of root.querySelectorAll('.contest-hall-note, .quick-fill, #pending-deployments')) alerts.append(note);
     if (recovering.length) {
       const info = document.createElement('span');
       info.textContent = `休养 ${recovering.length} · ${Math.min(...recovering.map(unit => unit.roundsLeft))} 轮后归队`;
@@ -409,11 +414,17 @@ export function renderEconomyPanel(view: PlayerView, selectedCity: number | null
       if (choices) choices.after(wonders);
       else viewport.prepend(wonders);
     }
+    if (head && !alerts.querySelector('.quick-fill')) {
+      const eta = document.createElement('span');
+      eta.className = 'queue-estimate';
+      eta.textContent = `每轮 ${rate} 生产 · ${roundsText(queueEtas[0])}`;
+      alerts.append(eta);
+    }
     if (alerts.childElementCount) {
       const toggle = document.createElement('button');
       toggle.textContent = '提示'; toggle.className = 'alerts-toggle'; toggle.setAttribute('aria-expanded','true');
       toggle.onclick = () => toggle.setAttribute('aria-expanded', String(!alerts.classList.toggle('collapsed')));
-      alerts.prepend(toggle); queue.after(alerts);
+      alerts.prepend(toggle); (faith ?? queue).after(alerts);
     }
   }
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-production-kind]')) button.addEventListener('click', () => {

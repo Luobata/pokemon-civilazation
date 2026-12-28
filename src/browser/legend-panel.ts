@@ -49,7 +49,7 @@ export function legendProductionMarkup(view: PlayerView, city: ViewCity): string
   if (!legends) return '';
   const known = legends.clues.filter(id => !legends.wonders.some(wonder => wonder.legendId === id));
   const content = contentForView(view), favor = `${legendFavorChip(view, content)}${legendTrailNote(view, city.id)}`;
-  if (!known.length) return `${favor}<p class="empty-note">还没有任何传说的线索。打开顶栏「传说」查看每位传说的线索条件。</p>`;
+  if (!known.length) return `${favor}<p class="empty-note">还没有任何传说的线索。打开「图鉴」→「传说」查看每位传说的线索条件。</p>`;
   return `${favor}<ul class="legend-production">${known.map(id => {
     const blocker = legendStartBlocker(view, city, id);
     return `<li class="${blocker ? 'blocked' : 'ready'}"><img src="${legendSprite(id)}" alt="" width="40" height="40"><div><strong>${legendTitle(id)}</strong>
@@ -93,5 +93,5 @@ export function legendCompletionMarkup(id: LegendWonderId): string {
   return `<div class="legend-arrival" role="dialog" aria-label="传说奇观落成"><div class="legend-arrival-card"><p class="eyebrow">传说奇观落成 · 终章</p>
     ${spriteImage(legendSprite(id), 128, { alt: LEGEND_WONDERS[id].name })}<h2>${legendTitle(id)}</h2>
     <p class="legend-arrival-text">${story?.complete ?? ''}</p>${story?.quote ? `<blockquote>${story.quote}</blockquote>` : ''}
-    <p class="legend-effect">${legendEffectText(id)}</p><button type="button" id="legend-arrival-close" class="primary">继续</button></div></div>`;
+    <p class="legend-effect">${legendEffectText(id)}</p><button type="button" class="panel-dismiss" aria-label="关闭奇观落成">×</button><button type="button" id="legend-arrival-close" class="primary">继续</button></div></div>`;
 }

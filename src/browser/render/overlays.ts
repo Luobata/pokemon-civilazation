@@ -686,6 +686,7 @@ function drawPillar(d: Draw, p: Point, effect: Extract<MapEffect, { kind: 'pilla
 
 export function drawEffects(d: Draw, frame: AnimationFrame, indexOf: (hex: Hex) => number | null, camera: Camera) {
   const { context, centers, radius } = d;
+  const labels: { x: number; y: number; w: number; h: number }[] = [];
   for (const effect of frame.effects) if (effect.kind === 'sweep') drawSweep(d, effect, indexOf);
   for (const effect of frame.effects) {
     if (effect.kind === 'sweep') continue;
@@ -713,7 +714,17 @@ export function drawEffects(d: Draw, frame: AnimationFrame, indexOf: (hex: Hex) 
       const pop = effect.tone !== 'tag' && t < .15 ? 1.4 - (t / .15) * .4 : 1, size = Math.min(style.max, radius * style.scale) * pop;
       context.save();
       context.globalAlpha = t > .6 ? Math.max(0, 1 - (t - .6) / .4) : 1;
-      outlinedText(d, effect.text, { x: p.x, y: p.y - radius * (.55 + (effect.lift ?? 0) + t * .55) }, style.color, size);
+      context.font = `800 ${Math.max(11, size)}px ${FONT_UI}`;
+      const w = context.measureText(effect.text).width / 2 + 4, h = Math.max(11, size) * .6 + 3;
+      const x = p.x;
+      let y = p.y - radius * (.55 + (effect.lift ?? 0) + t * .55);
+      // Resolve collisions in screen space, including adjacent strikes at overview zoom.
+      for (const other of labels) {
+        if (Math.abs(x - other.x) < w + other.w && Math.abs(y - other.y) < h + other.h) y = other.y - other.h - h;
+      }
+      labels.push({ x, y, w, h });
+      labels.sort((a, b) => b.y - a.y);
+      outlinedText(d, effect.text, { x, y }, style.color, size);
       context.restore();
     } else if (effect.kind === 'capture') {
       const offset = effect.progress < .45 ? (1 - effect.progress / .45) * radius * 1.5 : 0;

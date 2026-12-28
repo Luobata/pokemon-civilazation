@@ -25,8 +25,10 @@
 .bv-step-head button { color: var(--gold); font-weight: 700; }
 .bv-step-head small { color: var(--ink-muted); font-weight: 400; }
 .bv-round { min-width: 2.4em; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.bv-type { width: 10px; height: 4px; border: 1px solid #10191B; background: var(--type); }
-.bv-mirror { transform: scaleX(-1); }
+.bv-type { min-width: 30px; border-left: 4px solid var(--type); color: #fff4cd; line-height: 18px; padding-inline: 3px; }
+body:has(> #battle-viewer)::after { content: ""; position: fixed; inset: 0; z-index: 27; background: rgb(7 16 16 / 79%); }
+#battle-viewer { box-shadow: 0 16px 50px #080e0c; border-color: #bd9a5d; }
+#battle-viewer .bv-close { min-width: 40px; min-height: 40px; border-radius: 50%; }
 .bv-steps b { min-width: 3em; color: #FFF3C4; font-variant-numeric: tabular-nums; }
 /* Replay entry buttons (toasts, league card, challenge cards). */
 .replay-button { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: 12px; }

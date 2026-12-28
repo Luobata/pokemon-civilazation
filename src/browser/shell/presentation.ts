@@ -295,7 +295,9 @@ export class PresentationController {
       case 'BattleResolved': {
         const view = this.host.currentView(), sides = battleSides(payload, view, this.knownUnitLabels, this.knownCityNames);
         const own = (label: string) => label.replace(`${civName(view, view.playerId)} 的 `, '你的');
-        return `${own(sides.attacker)} 攻击 ${own(sides.target)}：造成 ${payload.damage} 伤害${payload.counterDamage ? `，反击 ${payload.counterDamage}` : ''}${payload.knockedDownUnitIds.length ? '，有单位被击倒/回城休养' : ''}。`;
+        const hp = payload.target.kind === 'unit' ? view.units.find(unit => unit.id === payload.target.id)?.hp : view.combat.cities[payload.target.id]?.hp;
+        const remaining = hp === undefined ? '' : ` · 目标剩余 HP ${hp}`;
+        return `${own(sides.attacker)} 攻击 ${own(sides.target)}：造成 ${payload.damage} 伤害${payload.counterDamage ? `，反击 ${payload.counterDamage}` : ''}${payload.knockedDownUnitIds.length ? '，有单位被击倒/回城休养' : ''}${remaining}。`;
       }
       case 'Captured': return payload.success ? `捕捉成功（${payload.probability}%）。` : `捕捉失败（${payload.probability}%），目标激怒。`;
       case 'Evolved': case 'WorldStoneEvolution': {
@@ -475,6 +477,11 @@ export class PresentationController {
     }
     this.host.rail.push(toastFor(payload, view, { ownCityIds: this.knownOwnCityIds, unitName: id => this.knownUnitLabels.get(id)?.replace(/^(野生 |.+? 的 )/, '') }));
     const text = this.activityText(payload);
+    if (text && payload.type === 'BattleResolved') {
+      const history = this.host.ui.recentCombat;
+      history.unshift({ text, round: view.round, routine: false });
+      history.splice(12);
+    }
     if (!text || this.host.ui.activityLog[0]?.text === text) return;
     this.host.ui.activityLog.unshift({ text, round: view.round, routine: payload.type === 'TurnChanged' || payload.type === 'Moved' });
     this.host.ui.activityLog.splice(40);
@@ -625,6 +632,7 @@ export class PresentationController {
     closeChallengeCard();
     if (clearSessionLog) {
       this.host.ui.activityLog.length = 0;
+      this.host.ui.recentCombat.length = 0;
       this.knownUnitLabels.clear();
       this.knownUnits.clear();
       this.knownCityOwners.clear();

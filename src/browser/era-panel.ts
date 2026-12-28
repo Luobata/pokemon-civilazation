@@ -144,7 +144,7 @@ function dedicationMarkup(view: PlayerView): string {
   if (ledger.pending) {
     const picked = draftIds(view, honor);
     return `<section class="dedications pending" aria-label="时代献礼">
-      <div class="dedication-head"><strong>选择时代献礼</strong><span>${ledger.heroic ? '英雄时代：选 3 张，3 张的黄金效果都生效。' : golden ? '黄金时代：选 1 张，获得它的黄金效果。' : `${ERA_AGES[honor.age].name}：选 1 张，本世代按它的承诺额外得时代分。`}</span></div>
+      <div class="dedication-head"><strong>选择时代献礼 · ${DEDICATION_IDS.length} 张</strong><span>${ledger.heroic ? '英雄时代：选 3 张，3 张的黄金效果都生效。' : golden ? '黄金时代：选 1 张，获得它的黄金效果。' : `${ERA_AGES[honor.age].name}：选 1 张，本世代按它的承诺额外得时代分。`}</span></div>
       <div class="dedication-cards" role="group" aria-label="献礼卡">${DEDICATION_IDS.map(id => cardMarkup(id, { picked: picked.includes(id), button: true, golden })).join('')}</div>
       <div class="dedication-actions"><span>已选 ${picked.length} / ${ledger.pending}</span><button type="button" id="confirm-dedication"${picked.length === ledger.pending ? '' : ' disabled'}>确认献礼</button></div>
     </section>`;
@@ -163,7 +163,9 @@ export function bindEraPanel(root: HTMLElement, view: PlayerView, issue: (action
     button.addEventListener('click', () => {
       const id = button.dataset.dedication as DedicationId, ids = draftIds(view, honor);
       draft.ids = ids.includes(id) ? ids.filter(item => item !== id) : ledger.pending === 1 ? [id] : ids.length < ledger.pending ? [...ids, id] : ids;
+      const offset = root.querySelector('.era-body')?.scrollTop ?? 0;
       root.innerHTML = renderEraPanel(view);
+      root.querySelector('.era-body')!.scrollTop = offset;
       bindEraPanel(root, view, issue, disabled);
       root.querySelector<HTMLButtonElement>(`[data-dedication="${id}"]`)?.focus();
     });

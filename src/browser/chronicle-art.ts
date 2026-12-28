@@ -119,10 +119,36 @@ function drawSmokePlume(ctx: CanvasRenderingContext2D, x: number, y: number, col
   }
 }
 
-function paintVignette(ctx: CanvasRenderingContext2D, kind: ChronicleKind, accent: string): void {
+function paintVignette(ctx: CanvasRenderingContext2D, kind: ChronicleKind, accent: string, variant: string): void {
   switch (kind) {
     case 'cityFounded': {
-      drawParchmentBase(ctx, '#f6e4b8', '#f3ead0', '#8fa870');
+      const tiles = variant.split(',');
+      const coast = tiles.includes('ocean'), snow = tiles.includes('snow'), desert = tiles.includes('desert');
+      drawParchmentBase(ctx, coast || snow ? '#9ecdd4' : '#f6e4b8', '#f3ead0', snow ? '#dae2de' : desert ? '#d9ae71' : '#8fa870');
+      // Six skyline positions correspond to the six visible neighbours.
+      tiles.forEach((biome, i) => {
+        const x = [144, 35, 71, 107, 181, 217, 253][i], y = 109 + (i % 3) * 5;
+        const peak = (w: number, h: number, color: string) => {
+          ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(x - w, y); ctx.lineTo(x, y - h); ctx.lineTo(x + w, y); ctx.fill();
+        };
+        if (biome === 'mountain' || biome === 'volcano' || biome === 'snow') {
+          peak(44, 65 + i * 3, biome === 'volcano' ? '#99543e' : '#768583');
+          ctx.fillStyle = biome === 'volcano' ? '#f69952' : '#fcf3df';
+          ctx.beginPath(); ctx.moveTo(x - 10, y - 48 - i * 3); ctx.lineTo(x, y - 65 - i * 3); ctx.lineTo(x + 10, y - 48 - i * 3); ctx.fill();
+        } else if (biome === 'forest') {
+          for (let j = -1; j <= 1; j++) {
+            ctx.save(); ctx.translate(j * 13, j * j * 8); peak(17, 56 - j * j * 12, j ? '#527f62' : '#305d4d'); ctx.restore();
+          }
+        } else if (biome === 'grassland' || biome === 'desert') {
+          ctx.fillStyle = biome === 'desert' ? '#c18c49' : '#77975c';
+          ctx.beginPath(); ctx.ellipse(x, y, 33, 9 + i * 2, 0, Math.PI, 2 * Math.PI); ctx.fill();
+        }
+      });
+      if (coast) {
+        ctx.fillStyle = '#589caa'; ctx.beginPath(); ctx.moveTo(0, 150); ctx.quadraticCurveTo(180, 165, W, 96);
+        ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+        ctx.fillStyle = '#e0f3e5'; for (let j = 0; j < 5; j++) ctx.fillRect(55 + j * 40, 161 - j * j, 23, 2);
+      }
       // Warm morning sun
       const sun = ctx.createRadialGradient(84, 52, 4, 84, 52, 54);
       sun.addColorStop(0, 'rgba(248, 200, 96, 0.85)');
@@ -293,7 +319,7 @@ export function chronicleArtUrl(kind: ChronicleKind, variant = '', accent = '#3a
     cache.set(key, url);
     return url;
   }
-  paintVignette(ctx, kind, accent);
+  paintVignette(ctx, kind, accent, variant);
   const url = canvas.toDataURL('image/png');
   cache.set(key, url);
   return url;

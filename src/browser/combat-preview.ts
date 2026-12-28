@@ -14,7 +14,7 @@ import type { AttackPreview } from '../core/preview.ts';
 import type { StrengthBreakdown } from '../core/strength.ts';
 import { cityName } from './city-names.ts';
 
-type Rect = { left: number; top: number; width: number; height: number };
+type Rect = { priority?: number; left: number; top: number; width: number; height: number };
 type Side = { name: string; owner: string; sprite: string; hp: number; maxHp: number };
 export type CombatCard = { attacker: Side; defender: Side; city: boolean; preview: AttackPreview };
 
@@ -100,13 +100,13 @@ export function placeCard(size: { width: number; height: number }, anchor: { x: 
   // Covering the target or an overlay costs far more than distance, so the nearest free spot wins; beside-the-target spots win ties.
   const score = (spot: { left: number; top: number }) => {
     const rect = { ...spot, width, height };
-    const covered = overlap(rect, target) * 50 + obstacles.reduce((sum, obstacle) => sum + overlap(rect, obstacle), 0);
+    const covered = overlap(rect, target) * 50 + obstacles.reduce((sum, obstacle) => sum + overlap(rect, obstacle) * (obstacle.priority ?? 1), 0);
     return covered * 1000 + Math.hypot(spot.left + width / 2 - anchor.x, spot.top + height / 2 - anchor.y);
   };
   return spots.reduce((best, spot) => score(spot) < score(best) ? spot : best);
 }
 
-export type CombatCardCallbacks = { confirm: () => void; cancel: () => void };
+export type CombatCardCallbacks = { attacker?: { x: number; y: number }; confirm: () => void; cancel: () => void };
 let host: HTMLElement | null = null, lastMarkup = '', callbacks: CombatCardCallbacks | null = null;
 function ensureHost(): HTMLElement | null {
   if (host?.isConnected) return host;
@@ -129,7 +129,7 @@ function ensureHost(): HTMLElement | null {
 const RESERVED_CORNER = { width: 340, height: 170 };
 function obstacles(frame: DOMRect, area: { width: number; height: number }): Rect[] {
   const rects: Rect[] = area.width >= 720 ? [{ left: area.width - RESERVED_CORNER.width, top: area.height - RESERVED_CORNER.height, ...RESERVED_CORNER }] : [];
-  for (const element of document.querySelectorAll<HTMLElement>('.topbar, .map-toolbar, .hud-notices, .turn-block, #unit-action-bar, #opening-goals, .map-legend, #toast-host, html.theme-painted #context-drawer')) {
+  for (const element of document.querySelectorAll<HTMLElement>('.topbar, .topbar > *, .map-toolbar, .hud-notices, .turn-block, #unit-action-bar, #opening-goals, .map-legend, #toast-host, html.theme-painted #context-drawer')) {
     const box = element.getBoundingClientRect();
     if (box.width && box.height) rects.push({ left: box.left - frame.left, top: box.top - frame.top, width: box.width, height: box.height });
   }
@@ -146,7 +146,16 @@ export function renderCombatCard(card: CombatCard | null, anchor: { x: number; y
   element.hidden = false;
   const canvas = element.parentElement!.querySelector<HTMLCanvasElement>('#map'), frame = element.parentElement!.getBoundingClientRect();
   const area = { width: canvas?.clientWidth ?? frame.width, height: canvas?.clientHeight ?? frame.height };
-  element.style.maxHeight = `${Math.max(120, area.height - 16)}px`;
-  const spot = placeCard({ width: element.offsetWidth, height: element.offsetHeight }, anchor, area, obstacles(frame, area), radius);
+  // The floating toolbar's parent has zero height. Reserve the actual resource band.
+  const hud = document.querySelector('.hud-stats')?.getBoundingClientRect();
+  const inset = area.width >= 960 && hud ? Math.max(0, hud.bottom - frame.top) : 0;
+  const blocked = obstacles(frame, area);
+  if (inset) blocked.push({ left: 0, top: 0, width: area.width, height: inset + 6, priority: 100 });
+  const clearance = Math.max(30, radius * 1.12);
+  for (const p of [anchor, handlers.attacker]) {
+    if (p) blocked.push({ left: p.x - clearance, top: p.y - clearance, width: clearance * 2, height: clearance * 2, priority: 100 });
+  }
+  element.style.maxHeight = `${Math.max(120, area.height - inset - 24)}px`;
+  const spot = placeCard({ width: element.offsetWidth, height: element.offsetHeight }, anchor, area, blocked, clearance);
   element.style.transform = `translate(${spot.left}px, ${spot.top}px)`;
 }

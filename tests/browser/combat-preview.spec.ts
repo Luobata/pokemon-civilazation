@@ -143,7 +143,18 @@ test('P0-4: the card button attacks too; pre-v20 games show only the damage rang
   await page.locator('#unit-select').selectOption(String(action.unitId));
   await page.locator('#attack-unit').click();
   await clickUnit(page, action.target.id);
+  const cameraState = () => page.evaluate(async () => {
+    const { camera } = await import('/src/browser/main.ts' as string);
+    return { ...camera };
+  });
+  const before = await cameraState();
+  const hud = (await page.locator('.hud-stats').boundingBox())!;
+  expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(hud.y + hud.height);
   await card.locator('#combat-card-attack').click();
+  await expect(card).toBeHidden();
+  await expect(page.locator('#unit-select')).toHaveValue(String(action.unitId));
+  expect(await cameraState()).toEqual(before);
+  await expect(page.locator('#recent-combat')).toContainText('伤害');
   await expect(page.locator('#action-notice')).toContainText(/^你的.+ 攻击 .+：造成 \d+ 伤害/); // N10: names the attacker and target
 });
 

@@ -374,3 +374,87 @@ html.theme-painted .play-shell .expedition button { background: var(--lacquer); 
   html.layout-phone.theme-painted :is(.diplomacy-actions,.diplomacy-row,.diplomacy-buttons) { flex-wrap: wrap; }
   html.layout-phone.theme-painted .screen-body button { white-space: normal; word-break: keep-all; }
 }
+
+/* Desktop sheets: scroll the reading area and leave the decision in reach. */
+@media (min-width: 960px) {
+  html:not(.layout-phone) #screen-era:has(.dedications.pending) { width: min(1120px, 96vw); }
+  #screen-era:has(.dedications.pending) .screen-body { overflow: hidden; grid-template-rows: minmax(0,1fr); }
+  #era-panel:has(.dedications.pending) { display: grid; grid-template-rows: auto minmax(0,1fr); }
+  #era-panel:has(.dedications.pending) .era-body {
+    display: flex; flex-direction: column; overflow-y: scroll; max-height: calc(100dvh - 210px);
+    padding: 12px 16px 0; scrollbar-gutter: stable; scroll-padding-bottom: 72px;
+  }
+  #era-panel .era-body > * { flex: none; }
+  #era-panel .dedications.pending { display: contents; }
+  #era-panel .pending .dedication-head { order: -2; }
+  #era-panel .pending .dedication-cards { order: -1; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 5px; }
+  #era-panel .pending .dedication-card { line-height: 1.4; white-space: normal; font-size: 13px; }
+  #era-panel .pending .dedication-art { height: 50px; }
+  #era-panel .pending .dedication-actions {
+    order: 1; position: sticky; bottom: 0; z-index: 2; margin-inline: -16px; padding: 9px 20px;
+    background: #172e28; border-top: 2px solid #c8a564; color: #f6e4c1; box-shadow: 0 -5px 14px #07130f80;
+  }
+  #era-panel .pending .dedication-actions::before { content: "↓ 滚动查看世代详情"; margin-right: auto; }
+  #era-panel #confirm-dedication { min-height: 44px; }
+  #era-panel #confirm-dedication:disabled { color: #e1d5b9; border: 1px solid #958467; background: #37453f; }
+  #screen-research { width: min(1320px, 96vw); }
+  #screen-research .tech-tree-main { grid-template-columns: minmax(0,1fr); }
+  #screen-research .tech-tree-scroll { overflow-x: scroll; overflow-y: hidden; }
+  #screen-research .tech-tree-nav { position: sticky; bottom: 0; z-index: 2; align-items: center; padding: 5px; background: #193a31; border: 1px solid #b6965d; border-radius: 8px; }
+  #screen-research .tech-tree-nav::before { content: "↔ 浏览 6 列　↕ 查看底排"; color: #f4dfaf; font-size: 13px; }
+  .government-card :is(.government-current,.government-locked,button) { min-height: 44px; display: inline-flex; align-items: center; }
+  .government-head { min-height: 30px; }
+  html:not(.layout-phone) .play-shell .stage .hud-notices { left: 100px; bottom: 10px; max-height: 50px; }
+  html:not(.layout-phone) .play-shell .stage .hud-notices:has(#action-notice:not(:empty)) #selection { display: none; }
+  html:not(.layout-phone) .hud-notices :is(#action-notice,#selection) { font-size: 13px; line-height: 18px; max-height: 50px; overflow: auto; pointer-events: auto; }
+  html:not(.layout-phone) .play-shell .stage .hud-notices { max-width: min(680px, calc(100% - 480px)); }
+  html.theme-painted .production-current:has(.queue-summary):not(.expanded) { height: 44px; }
+  html.theme-painted .production-section .city-alerts:not(.collapsed) { height: 48px; max-height: 48px; }
+  html.theme-painted .city-alerts:not(.collapsed) { display: flex; align-items: center; gap: 4px; }
+  html.theme-painted .city-alerts > span { flex: none; font-size: 12px; }
+  html.theme-painted .city-alerts .quick-fill { flex: 1 1 auto; min-width: 0; }
+  .city-alerts .queue-estimate { display: inline-block; padding: 12px 3px; font-size: 13px; }
+  html.theme-painted #economy .production-section #city-faith {
+    flex: none; grid-template-columns: minmax(0,1fr) 130px; grid-template-rows: auto auto;
+    align-items: center; gap: 3px 6px; margin: 0; padding: 4px 6px;
+  }
+  .production-section .city-faith-head { font-size: 12px; line-height: 17px; gap: 0; }
+  .production-section .city-faith-head .section-label { font-size: 12px; line-height: 17px; }
+  .production-section .city-faith .faith-pressure-list { grid-column: 1; max-height: 68px; overflow: auto; }
+  .production-section .city-faith .faith-pressure-row { line-height: 16px; font-size: 12px; gap: 2px; }
+  .production-section .city-faith-actions { grid-area: 1 / 2 / 3 / 3; }
+  html.theme-painted #economy .production-section #purify-city { width: 100%; white-space: normal; padding: 4px; font-size: 13px; line-height: 18px; }
+  .production-section #city-faith > .unit-note { display: none; }
+  .production-section #city-faith .faith-warn-badge { font-size: 12px; padding: 0 3px; }
+  .city-defense.critical { padding: 2px 5px; color: white; background: #ae2224; border: 1px solid #ffad83; border-radius: 5px; font-weight: 800; white-space: nowrap; }
+  #economy .gold-sink-btn { white-space: normal; line-height: 1.4; }
+  html:not(.layout-phone) .play-shell :is(.screen-body,.era-body,.tech-tree-scroll,.production-viewport,.faith-pressure-list) {
+    scrollbar-width: auto; scrollbar-color: #dfb96c #312922;
+  }
+  .play-shell :is(.screen-body,.era-body,.tech-tree-scroll)::-webkit-scrollbar { width: 13px; height: 13px; }
+  .play-shell :is(.screen-body,.era-body,.tech-tree-scroll)::-webkit-scrollbar-thumb { border: 2px solid #312922; border-radius: 8px; background: #dfb96c; }
+  .play-shell :is(.screen-body,.era-body,.tech-tree-scroll)::-webkit-scrollbar-track { background: #312922; }
+  html body :is(#screen-menu,#peace-reparations-dialog) input:is([type=range],[type=radio]) { accent-color: #256350; cursor: pointer; }
+  html body :is(#screen-menu,#peace-reparations-dialog) input[type=radio]:not([name=leader]) {
+    appearance: none; width: 18px; height: 18px; border: 2px solid #ccaa66; border-radius: 50%; background: #f3e2bc; vertical-align: middle;
+  }
+  html body :is(#screen-menu,#peace-reparations-dialog) input[type=radio]:checked { background: #226450; box-shadow: inset 0 0 0 3px #f3e2bc; }
+  html body :is(#screen-menu,#peace-reparations-dialog) input[type=range] { appearance: none; height: 10px; background: #183e34; border: 1px solid #d5b36c; border-radius: 8px; }
+  :is(#screen-menu,#peace-reparations-dialog) input[type=range]::-webkit-slider-thumb { appearance: none; width: 19px; height: 19px; border-radius: 50%; background: #f7dfaa; border: 3px solid #ae8847; box-shadow: 0 1px 4px #15160e; }
+  :is(#screen-menu,#peace-reparations-dialog) input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #f7dfaa; border: 3px solid #ae8847; }
+}
+html body .play-shell #launcher button.panel-dismiss, html body button.panel-dismiss {
+  position: absolute; top: 6px; right: 8px; display: grid; place-items: center; z-index: 1;
+  width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border: 1px solid #cead6c;
+  background: #203d34; border-radius: 50%; color: #fff1cd; font-size: 23px; line-height: 1;
+}
+html body #rail-log button.panel-dismiss, html body .play-shell .stage #turn-reminders button.panel-dismiss { position: static; }
+.era-review-head, .legend-arrival > div { position: relative; }
+dialog:has(.panel-dismiss) h2 { padding-right: 44px; }
+#recent-combat ol { padding: 0 20px 0 36px; max-height: 220px; overflow: auto; }
+#recent-combat li { margin-block: 7px; font-size: 14px; }
+#reparations-slider { width: 100%; margin: 8px 0; }
+#reopen-peace:not([hidden]) {
+  position: fixed; top: 92px; left: 50%; transform: translateX(-50%); z-index: 18;
+  padding: 10px 22px; border: 2px solid #e4bb72; color: #ffedc4; background: #183e34; border-radius: 8px;
+}

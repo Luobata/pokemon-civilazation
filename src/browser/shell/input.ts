@@ -18,7 +18,7 @@ export function localCanvasPoint(canvas: HTMLCanvasElement, event: { clientX: nu
  * medallion geometry here, in CSS pixels. Never change the ground inverse projection.
  * Only live, visible units participate. The last painted row wins overlapping disks.
  */
-export function portraitAt(point: Point, view: PlayerView, camera: Camera) {
+export function portraitAt(point: Point, view: PlayerView, camera: Camera, selected?: number | null) {
   const r = HEX_RADIUS * camera.zoom, radius = Math.max(11, Math.min(25, r * .5));
   const north = new Map<number, number>();
   for (const city of view.economy.cities) {
@@ -27,6 +27,8 @@ export function portraitAt(point: Point, view: PlayerView, camera: Camera) {
     north.set(neighbourIndexOf(view.map, index, 1), 1);
   }
   const pokemon = new Set(view.units.filter(u => u.kind === 'pokemon').map(u => hexToIndex(u.position, view.map)));
+  const selectedUnit = view.units.find(unit => unit.id === selected);
+  const selectedIndex = selectedUnit && hexToIndex(selectedUnit.position, view.map);
   const raid = view.expansion?.raids?.active;
   let hit: { index: number; id: number; own: boolean } | null = null;
   for (const unit of view.units) {
@@ -34,7 +36,7 @@ export function portraitAt(point: Point, view: PlayerView, camera: Camera) {
     if (hit && hit.index > index) continue;
     // Use the copy nearest the pointer, including at either end of the wrap seam.
     const p = tileToScreen(unit.position, camera, view.map, point.x * 2);
-    const side = north.get(index), shared = unit.kind !== 'pokemon' && pokemon.has(index);
+    const side = north.get(index), shared = selectedIndex === index ? unit.id !== selected : unit.kind !== 'pokemon' && pokemon.has(index);
     const scale = shared ? .6 : raid?.unitId === unit.id && raid.max?.shields != null ? 1.35 : 1;
     const clearance = Math.max(7, Math.min(12, r * .26)) + 2 + radius * 1.12;
     const offset = Math.min(r * .21, Math.max(0, clearance - Math.sqrt(3) * r / 2));

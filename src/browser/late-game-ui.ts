@@ -215,11 +215,11 @@ export function unitGoldSinkMarkup(view: PlayerView, unitId: number, disabled: b
   return `<section class="unit-gold-sinks" aria-label="训练与学习器"><p class="section-label">${uiIcon('training', { size: 16 })}训练与学习器</p>${pokemonGoldSinkButtons(view, unit, disabled)}</section>`;
 }
 /** 物资采购: this city's rush and recoveries, and training / TMs for own Pokémon in or beside it. */
-export function citySupplyMarkup(view: PlayerView, cityId: number, disabled: boolean): string {
+export function citySupplyMarkup(view: PlayerView, cityId: number, disabled: boolean, rushName = ''): string {
   const content = contentForView(view), city = view.economy.cities.find(item => item.id === cityId);
   if (!city || !view.expansion?.goldSinks) return '';
   const near = ownPokemon(view).filter(unit => hexDistance(unit.position, city.position, view.map) <= 1);
-  return `<section class="city-supply-sinks" aria-label="金币采购"><p class="section-label">${uiIcon('rush', { size: 16 })}金币采购</p>${cityGoldSinkMarkup(view, cityId, disabled)}`
+  return `<section class="city-supply-sinks" aria-label="金币采购"><p class="section-label">${uiIcon('rush', { size: 16 })}金币采购</p>${cityGoldSinkMarkup(view, cityId, disabled, rushName)}`
     + `<p class="unit-note">特训要站在有宝可梦中心的己方城市里或旁边；学习器的属性要属于你有徽章的精华。</p>`
     + (near.length ? `<ul class="supply-units">${near.map(unit => `<li>${artImage(pokemonSpritePath(unit.speciesId), { size: 28, label: `${unitDefinition(unit, content).name}#${unit.id}` })}${pokemonGoldSinkButtons(view, unit, disabled, content)}</li>`).join('')}</ul>`
       : '<p class="unit-note">城里和城旁没有你的宝可梦。</p>') + '</section>';
@@ -228,14 +228,14 @@ const SINK_NAMES: Record<GoldSinkAction['type'], string> = { RushProduction: '�
 
 // ---------- city panel: rush buttons (§5.1) ----------
 /** Rush the current item and bring this city's recovering Pokémon back; buttons carry `data-gold-sink` (see `bindGoldSinkButtons`). */
-export function cityGoldSinkMarkup(view: PlayerView, cityId: number, disabled: boolean): string {
+export function cityGoldSinkMarkup(view: PlayerView, cityId: number, disabled: boolean, rushName = ''): string {
   const content = contentForView(view);
   if (!view.expansion?.goldSinks) return '';
   const rush: GoldSinkAction = { type: 'RushProduction', cityId }, quote = viewGoldSinkQuote(view, rush, content);
   const sinkButton = (action: GoldSinkAction, label: string, icon: UiIconName, ok: boolean, why: string) =>
     `<button type="button" class="gold-sink-btn" data-gold-sink="${esc(JSON.stringify(action))}" aria-label="${esc(`${label}：${why}`)}" title="${esc(why)}"${disabled || !ok ? ' disabled' : ''}>${uiIcon(icon, { size: 16 })}${esc(label)}</button>`;
   const recovering = view.recoveringUnits.filter(unit => unit.ownerId === view.playerId && unit.cityId === cityId && unit.kind === 'pokemon');
-  return `<div class="gold-sinks" role="group" aria-label="金币加急">${sinkButton(rush, `加急 · ${quote.ok ? `${quote.gold} 金` : '—'}`, 'rush', quote.ok,
+  return `<div class="gold-sinks" role="group" aria-label="金币加急">${sinkButton(rush, rushName ? `加急「${rushName}」 · ${quote.ok ? `${quote.gold} 金` : '—'} · 本轮末完成` : '加急 · 暂无生产项目', 'rush', quote.ok,
     quote.ok ? `花 ${quote.gold} 金立即买下当前生产项剩余的生产，本轮末完成（每城每轮 1 次）` : quoteText(quote))}`
     + recovering.map(unit => {
       const action: GoldSinkAction = { type: 'RushRecovery', unitId: unit.id }, item = viewGoldSinkQuote(view, action, content), name = unitDefinition(unit, content).name;
