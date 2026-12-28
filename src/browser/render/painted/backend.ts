@@ -397,7 +397,23 @@ function cityBanner(d: Ctx, city: SceneCity, p: Point) {
     const y = Math.max(18, Math.min(d.height - 20, p.y - radius - 14));
     const spots = [{ x, y }, { x, y: p.y + radius + 15 }, { x: x - w * .6, y }, { x: x + w * .6, y }];
     const options = spots.map(point => ({ ...point, halfWidth: w / 2 + 2, halfHeight: 16 }));
-    const pos = options.find(option => freeLabel(d, option)) ?? options[0];
+    let pos = options.find(option => freeLabel(d, option));
+    // When both rows of neighbours are occupied, clear the actual medal and HP bounds.
+    // Prefer the closest free edge in the city's column, including at the map seam.
+    if (!pos) {
+      const { halfWidth, halfHeight } = options[0];
+      for (const other of d.occupied) {
+        if (Math.abs(other.x - x) >= halfWidth + other.halfWidth) continue;
+        for (const side of [-1, 1]) {
+          const edge = other.y + side * (other.halfHeight + halfHeight + 1);
+          const distance = Math.abs(edge - p.y);
+          if (distance < radius + halfHeight || (pos && distance >= Math.abs(pos.y - p.y))) continue;
+          const candidate = { x, y: edge, halfWidth, halfHeight };
+          if (freeLabel(d, candidate)) pos = candidate;
+        }
+      }
+    }
+    pos ??= options[0];
     d.occupied.push(pos);
     g.save(); g.beginPath(); g.roundRect(pos.x - w / 2, pos.y - 13, w, 27, 6);
     g.fillStyle = critical ? '#b51f24' : '#153f35'; g.fill();
