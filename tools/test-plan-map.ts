@@ -125,7 +125,7 @@ export const PROD_TRIGGERS = ['src/*.css', '*.html', 'src/browser/screens.ts', '
 
 /** Any of these changed → the whole full gate (build, lint, every vitest file, every spec, prod e2e, v30 smoke). */
 export const FULL_TRIGGERS = ['package.json', 'package-lock.json', 'tsconfig*.json', 'eslint.config.js', 'vite.config.ts', 'vitest.config.*', 'playwright*.config.ts',
-  'tools/test-plan.ts', 'tools/test-plan-map.ts', 'tools/smoke-parallel.ts', '.npmrc', '.nvmrc'];
+  'tools/test-plan.ts', 'tools/test-plan-map.ts', 'tools/smoke-parallel.ts', 'tools/remote-sim.ts', 'tools/remote-shard.ts', '.npmrc', '.nvmrc'];
 
 /** Documentation: no checks (no markdown linter is configured). Files a test or the page reads (public/**) are not docs. */
 export const DOC_FILES = ['docs/**', '**/*.md', 'LICENSE*', '.gitignore', '.claude/**'];
@@ -165,7 +165,10 @@ export const COST = {
     'tests/core/v30-skeleton.test.ts': 14, 'tests/core/phase3-world.test.ts': 11, 'tests/tools/agent-arena.test.ts': 11,
     'tests/core/team-battle.test.ts': 9,
   } as Record<string, number>,
-  playwrightStartup: 25, playwrightTest: 16, playwrightWorkers: 4,
+  playwrightStartup: 25, playwrightTest: 16, playwrightWorkers: 3,
   prodE2e: 150,
   smokeGame: 60, smokeGamesPerVersion: 48, smokeRuns: 2, smokeWorkers: 16,
 };
+
+// Playwright matches file + describe + test title. Keep rotated/landscape and mixed desktop tests.
+export const MOBILE_LEGACY = /\b(?:360|375|381|390)px\b|\b390x844\b|painted portrait (?:360|390)\b|map-citadel\.spec\.ts (?:touch comparison changes|the final painted menu)/;

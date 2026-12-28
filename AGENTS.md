@@ -10,3 +10,11 @@
 - A new browser spec or client module needs a row in `tools/test-plan-map.ts` (`SPEC_RULES`). `tests/tools/test-plan.test.ts` fails on orphaned specs.
 - When local `main` is stale, pass `--base origin/main` after fetching and verifying the base. The v30 smoke compares the engine directly, including on the initial v30 base whose smoke CLI predates v30.
 - This machine is shared, so keep worker counts modest (`--pw-workers`, `--smoke-workers`), and stop every process you start.
+
+## Shared-host scheduling
+
+- 未改 `src/core/`、`src/ai/`、`src/content/` 时严禁手传 `--smoke-versions 30`。Let the runtime closure and full-gate triggers decide. A full gate already includes v30.
+- Do not wrap a review in `/tmp/pokemon-civ-review.lock`. Use isolated worktrees. Type checks, lint, Vitest and build run concurrently without a lock. Browser steps alone take one of two per-user Linux flock slots and allocate loopback ports (overrides `E2E_PORT`, `E2E_PROD_PORT`). Keep one gate per worktree because build outputs and screenshots are shared within it.
+- `check`, `check:merge` and `test:e2e` use the desktop suite (3 workers), retaining landscape and rotation. Run `npm run test:e2e:mobile-legacy` for portrait-only checks. Explicit full and release include both. Keep the filter in `tools/test-plan-map.ts` aligned with test titles.
+- Smoke has its own CPU budget. On the 64-core host use `--smoke-workers 12` under normal load, or lower it when busy. Prewarm once with `npm run smoke:warm-base`. Use only trusted, byte-verified SSH aliases via `--remote-hosts` or `CIV_REMOTE_SIM_HOSTS`, with optional `--fallback-local`. No host means local execution. Revalidate after changing the engine or Node. See `docs/tech/testing.md`.
+- Changes to `tools/remote-sim.ts` or `tools/remote-shard.ts` also require the full gate. Remote execution grants no authorization to start balance runs.

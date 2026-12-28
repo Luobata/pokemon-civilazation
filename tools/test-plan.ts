@@ -13,10 +13,12 @@
  * Smoke tiers: by default (npm run check) smoke runs the 8-case QUICK sample of v30 — QUICK, not merge-proof;
  * --merge / --full / --release run all 48 cases.
  *
- * Other flags: --keep-going, --smoke-versions 30, --pw-workers N (default 4), --smoke-workers N.
+ * Other flags: --keep-going, --smoke-versions 30, --pw-workers N (default 3), --smoke-workers N.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { closeSync, openSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -211,7 +213,7 @@ export type Plan = {
   classes: Record<string, string>;
   lint: { tsc: boolean; eslint: 'all' | string[]; build: boolean; why: string[] };
   vitest: { files: 'all' | string[]; total: number; why: Record<string, string> };
-  playwright: { specs: 'all' | string[]; total: number; why: Record<string, string> };
+  playwright: { suite: 'desktop' | 'all'; specs: 'all' | string[]; total: number; why: Record<string, string> };
   prod: { run: boolean; why: string };
   smoke: { run: boolean; tier: 'quick' | 'merge'; cases: number[]; versions: number[]; supported: number[]; ruleFiles: string[]; why: string; proven: boolean;
     byVersion: Record<number, string>; baseCached: number[]; merge: SmokeSelection; mergeSeconds: number };
@@ -246,18 +248,17 @@ export function extraSimulations(files: string[], integration: boolean) {
     'src/content/eras.ts', 'src/ai/plan.ts', 'src/ai/thresholds.ts']));
   const level = !files.length ? 'none' : integration || shared || domains.length > 1 ? 'specialist' : 'local';
   const tests = [...new Set([...domains.map(d => d.test), 'tests/core/snapshot.test.ts', 'tests/core/battle-replay.test.ts', 'tests/core/eliminated-diplomacy.test.ts'])];
-  const legacy = 'flock --no-fork /tmp/poketactics-review-20261220.lock';
+  const workers = '"${CIV_BALANCE_WORKERS:-8}"';
   const version = '--gameplay "${GAMEPLAY:?choose an approved gameplay version}"';
-  const sample = `${legacy} node tools/balance-batch.ts --preset sweep ${version} --size 24x16 --rounds 100 --seeds 31-32`
-    + ' --cases s31-expansion-r0,s31-aggressive-r4,s32-conservative-r8 --workers 1 --batch 2 --out "${OUT:?set an external directory}/sample-v$GAMEPLAY"';
+  const sample = `node tools/balance-batch.ts --preset sweep ${version} --size 24x16 --rounds 100 --seeds 31-32`
+    + ' --cases s31-expansion-r0,s31-aggressive-r4,s32-conservative-r8 --workers 2 --batch 2 --out "${OUT:?set an external directory}/sample-v$GAMEPLAY"';
   const actions = files.length ? [
     'Reproduce the changed boundary and its opposite first. Check v30 replay and rejection of unsupported saves.',
     `npx vitest run --maxWorkers=1 ${tests.join(' ')}`,
     'Set GAMEPLAY=30 and use a separate output for each run.',
-    'Choose ONE path. Legacy standalone: exclusive flock per batch. After exit 2 check remaining and first error, then resubmit separately with --resume yes.',
+    'Standalone: no review lock. After exit 2 check remaining and first error, then resubmit separately with --resume yes.',
     sample,
-    'Factory simulation: reviewed fixed adapter only, one CPU, --workers 1, --batch 1 or 2. No outer flock or nesting. Direct argv stays exclusive.',
-    'Whole runs, parameter sweeps and leader-balance stay exclusive. Record external wait, per-batch elapsedMs and idle gaps separately.',
+    'Limit simulation CPU separately. Record external wait, per-batch elapsedMs and idle gaps separately.',
     ...(level === 'specialist' ? [`Check paired outcomes and affected metrics for ${domains.map(d => d.name).join(', ') || list(files)} across the approved versions and modes.`] : []),
     'Exceptions, defects, unexpected differences or borderline metrics: keep first failure, diagnose, then widen seeds and rotations on both sides.',
     'For intended balance changes run the relevant sweep. Preserve every signed matrix and release gate. See docs/tech/testing.md.',
@@ -265,7 +266,7 @@ export function extraSimulations(files: string[], integration: boolean) {
   const concrete = params.find(param => !/[<…]/.test(param));
   return { level, recommend: files.length > 0, params, actions, domains: domains.map(d => d.name),
     why: files.length ? `affected rules/AI: ${list(files)}` : 'no extra large-map games',
-    command: concrete ? `${legacy} node tools/balance-sweep.ts --param ${concrete} ${version} --workers 1 --out "\${OUT:?set an external directory}/sweep-v$GAMEPLAY"   # only for intended tuning, 54 games PER cell` : null };
+    command: concrete ? `node tools/balance-sweep.ts --param ${concrete} ${version} --workers ${workers} --out "\${OUT:?set an external directory}/sweep-v$GAMEPLAY"   # only for intended tuning, 54 games PER cell` : null };
 }
 
 export function planFor(context: Context, source: ChangeSource, options: PlanOptions = {}): Plan {
@@ -381,6 +382,7 @@ export function planFor(context: Context, source: ChangeSource, options: PlanOpt
     versions: chosen.versions, supported, ruleFiles, why: chosen.why, proven: chosen.proven, byVersion: chosen.byVersion, baseCached: chosen.baseCached,
     merge, mergeSeconds: 0 };
   if (options.smokeVersions) {
+    if (!chosen.versions.length) throw new Error('--smoke-versions cannot force smoke outside the rule closure');
     if (options.smokeVersions.length !== 1 || options.smokeVersions[0] !== 30) throw new Error('Only gameplay 30 is supported');
     smoke = { ...smoke, run: true, versions: [30], why: 'v30 explicitly requested' };
   }
@@ -395,7 +397,7 @@ export function planFor(context: Context, source: ChangeSource, options: PlanOpt
   const plan: Plan = {
     source: source.label, base: source.base, head: source.head ?? null, files, tier, full: { on: full, why: fullWhy }, classes,
     lint, vitest: { files: vitestFiles, total: vitestAll.length, why: vitestWhy },
-    playwright: { specs, total: specsAll.length, why: specWhy }, prod, smoke, balance, notes,
+    playwright: { suite: options.full || release ? 'all' : 'desktop', specs, total: specsAll.length, why: specWhy }, prod, smoke, balance, notes,
     estimate: { selectedSeconds: 0, fullSeconds: 0 },
   };
   if (tier === 'docs' || tier === 'none') {
@@ -429,10 +431,12 @@ export function estimate(context: Context, plan: Plan, vitestSeconds: Record<str
   const specCost = (specs: string[]) => specs.length
     ? COST.playwrightStartup + specs.reduce((sum, spec) => sum + testCount(root, spec) * COST.playwrightTest, 0) / Math.min(COST.playwrightWorkers, specs.length) : 0;
   const lintCost = (eslint: 'all' | string[]) => eslint === 'all' ? COST.eslintAll : eslint.length * COST.eslintFile + (eslint.length ? 8 : 0);
-  const fullSeconds = COST.tsc + COST.eslintAll + COST.viteBuild + vitestCost(vitestAll) + specCost(specsAll) + COST.prodE2e + smokeSeconds(context.supported, SMOKE_CASES, []);
-  const selectedSeconds = (plan.lint.tsc ? COST.tsc : 0) + lintCost(plan.lint.eslint) + (plan.lint.build ? COST.viteBuild : 0)
-    + vitestCost(plan.vitest.files === 'all' ? vitestAll : plan.vitest.files) + specCost(plan.playwright.specs === 'all' ? specsAll : plan.playwright.specs)
-    + (plan.prod.run ? COST.prodE2e : 0) + (plan.smoke.run ? smokeSeconds(plan.smoke.versions, plan.smoke.cases.length, plan.smoke.baseCached) : 0);
+  const fullSeconds = Math.max(COST.tsc, COST.eslintAll, COST.viteBuild, vitestCost(vitestAll))
+    + Math.max(specCost(specsAll) + COST.prodE2e, smokeSeconds(context.supported, SMOKE_CASES, []));
+  const selectedSeconds = Math.max(plan.lint.tsc ? COST.tsc : 0, lintCost(plan.lint.eslint), plan.lint.build ? COST.viteBuild : 0,
+    vitestCost(plan.vitest.files === 'all' ? vitestAll : plan.vitest.files))
+    + Math.max(specCost(plan.playwright.specs === 'all' ? specsAll : plan.playwright.specs) + (plan.prod.run ? COST.prodE2e : 0),
+      plan.smoke.run ? smokeSeconds(plan.smoke.versions, plan.smoke.cases.length, plan.smoke.baseCached) : 0);
   return { selectedSeconds: Math.round(selectedSeconds), fullSeconds: Math.round(fullSeconds) };
 }
 
@@ -471,7 +475,7 @@ export function formatPlan(plan: Plan): string {
   for (const why of plan.lint.why) out.push(`              ${why}`);
   out.push(`vitest      ${count(plan.vitest.files, plan.vitest.total)} files`);
   if (plan.vitest.files !== 'all') for (const file of plan.vitest.files) out.push(`              ${file.padEnd(48)} ${plan.vitest.why[file]}`);
-  out.push(`playwright  ${count(plan.playwright.specs, plan.playwright.total)} specs`);
+  out.push(`playwright  ${count(plan.playwright.specs, plan.playwright.total)} specs (${plan.playwright.suite})`);
   if (plan.playwright.specs !== 'all') for (const spec of plan.playwright.specs) out.push(`              ${spec.replace('tests/browser/', '').padEnd(36)} ${plan.playwright.why[spec]}`);
   out.push(`prod e2e    ${plan.prod.run ? 'run' : 'skip'}: ${plan.prod.why}`);
   const smoke = plan.smoke, quick = smoke.tier === 'quick';
@@ -514,7 +518,7 @@ export function orderByWeight(files: readonly string[], weights: Readonly<Record
 }
 
 export function planSteps(plan: Plan, options: {
-  pwWorkers?: number; vitestWorkers?: number; smokeWorkers?: number;
+  pwWorkers?: number; vitestWorkers?: number; smokeWorkers?: number; remoteHosts?: string; fallbackLocal?: boolean;
   allVitestFiles?: readonly string[];
 } = {}): Step[] {
   const steps: Step[] = [];
@@ -530,9 +534,11 @@ export function planSteps(plan: Plan, options: {
     steps.push(npx(`vitest (${plan.vitest.files.length})`, 'vitest', 'run', vitestMaxWorkers, ...orderByWeight(plan.vitest.files, COST.vitestHeavy)));
   }
   if (plan.lint.build) steps.push(npx('vite build', 'vite', 'build'));
-  const workers = `--workers=${options.pwWorkers ?? 4}`;
+  const workers = `--workers=${options.pwWorkers ?? COST.playwrightWorkers}`;
   if (plan.playwright.specs === 'all') steps.push(npx('playwright', 'playwright', 'test', workers));
   else if (plan.playwright.specs.length) steps.push(npx(`playwright (${plan.playwright.specs.length})`, 'playwright', 'test', workers, ...plan.playwright.specs));
+  const browser = steps.find(step => step.args[0] === 'playwright');
+  if (browser) browser.env = { CIV_E2E_SUITE: plan.playwright.suite };
   if (plan.prod.run) steps.push(npx('prod e2e', 'playwright', 'test', '-c', 'playwright.prod.config.ts'));
   if (plan.smoke.run && plan.smoke.versions.length) {
     const quick = plan.smoke.tier === 'quick', workers = options.smokeWorkers ?? COST.smokeWorkers;
@@ -540,32 +546,103 @@ export function planSteps(plan: Plan, options: {
     steps.push({ name: `smoke ${quick ? 'QUICK ' : ''}v${ranges(plan.smoke.versions).replace(/ /g, '')}`, command: process.execPath,
       args: ['tools/smoke-parallel.ts', '--versions', plan.smoke.versions.join(','), ...(quick ? ['--cases', 'quick'] : []),
         ...(plan.base ? ['--base', plan.base] : []), ...(plan.head ? ['--head', plan.head] : []),
-        '--chunk', String(smokeChunk(games, workers)), ...(options.smokeWorkers ? ['--workers', String(options.smokeWorkers)] : [])] });
+        '--chunk', String(smokeChunk(games, workers)), ...(options.smokeWorkers ? ['--workers', String(options.smokeWorkers)] : []),
+        ...(options.remoteHosts ? ['--remote-hosts', options.remoteHosts] : []), ...(options.fallbackLocal ? ['--fallback-local'] : [])] });
   }
   return steps;
 }
 
-function runSteps(root: string, steps: Step[], keepGoing: boolean): number {
-  const results: { name: string; status: string; seconds: number }[] = [];
-  let failed = 0;
-  for (const step of steps) {
-    console.log(`\n▶ ${step.name}: ${step.command === process.execPath ? 'node' : step.command} ${step.args.join(' ')}`);
-    const started = Date.now();
-    const result = spawnSync(step.command, step.args, { cwd: root, stdio: 'inherit', env: { ...process.env, ...step.env } });
-    const ok = result.status === 0;
-    results.push({ name: step.name, status: ok ? 'ok' : `FAILED (${result.status ?? result.signal})`, seconds: (Date.now() - started) / 1000 });
-    if (!ok) { failed++; if (!keepGoing) break; }
+// The parent holds the open file description across Playwright. Closing it releases the
+// kernel lock even on failure. Never enqueue on just one busy slot.
+async function browserSlot(signal: AbortSignal): Promise<number> {
+  for (;;) {
+    for (let slot = 0; slot < 2; slot++) {
+      const fd = openSync(`/tmp/pokemon-civ-pw-${process.getuid?.()}-${slot}.lock`, 'a', 0o600);
+      const lock = spawnSync('flock', ['-n', '3'], { stdio: ['ignore', 'ignore', 'inherit', fd] });
+      if (lock.status === 0) return fd;
+      closeSync(fd);
+      if (lock.status !== 1) throw lock.error ?? new Error('cannot acquire Playwright slot');
+    }
+    await delay(350, undefined, { signal });
+  }
+}
+
+async function freePort(): Promise<string> {
+  const server = createServer();
+  await new Promise<void>((ready, reject) => server.once('error', reject).listen(0, '127.0.0.1', ready));
+  const address = server.address();
+  await new Promise<void>(done => server.close(() => done()));
+  if (!address || typeof address === 'string') throw new Error('no loopback port');
+  return String(address.port);
+}
+
+async function runSteps(root: string, steps: Step[], keepGoing: boolean): Promise<number> {
+  const results = new Map<Step, { status: string; seconds: number }>();
+  const abort = new AbortController();
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  const cancel = () => abort.abort();
+  for (const signal of signals) process.on(signal, cancel);
+  let failed = false;
+  const run = async (step: Step) => {
+    if (abort.signal.aborted || (failed && !keepGoing)) return;
+    const start = Date.now();
+    let slot: number | undefined;
+    let status = 'FAILED';
+    try {
+      const env = { ...process.env, ...step.env };
+      if (step.args[0] === 'playwright') {
+        slot = await browserSlot(abort.signal);
+        const key = step.args.includes('playwright.prod.config.ts') ? 'E2E_PROD_PORT' : 'E2E_PORT';
+        env[key] ||= await freePort();
+        if (!/^\d+$/.test(env[key]) || +env[key] < 1 || +env[key] > 65535) throw new Error(`invalid ${key}`);
+        console.log(`Playwright ${env.CIV_E2E_SUITE ?? 'prod'} ${key}=${env[key]} waited ${Date.now() - start} ms`);
+      }
+      abort.signal.throwIfAborted();
+      console.log(`\n▶ ${step.name}: ${step.command === process.execPath ? 'node' : step.command} ${step.args.join(' ')}`);
+      status = await new Promise<string>((done, reject) => {
+        const child = spawn(step.command, step.args, { cwd: root, stdio: 'inherit', env, detached: true });
+        const stop = () => {
+          if (!child.pid || child.exitCode !== null) return;
+          try { process.kill(-child.pid, 'SIGTERM'); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error(error); }
+        };
+        abort.signal.addEventListener('abort', stop, { once: true });
+        child.on('error', reject);
+        child.on('close', (code, signal) => {
+          abort.signal.removeEventListener('abort', stop);
+          done(code === 0 ? 'ok' : `FAILED (${code ?? signal})`);
+        });
+      });
+    } catch (error) {
+      console.error(step.name, error);
+    } finally {
+      if (slot !== undefined) closeSync(slot);
+    }
+    if (status !== 'ok') failed = true;
+    results.set(step, { status, seconds: (Date.now() - start) / 1000 });
+  };
+  // Independent checks can overlap. Keep dev/prod sequential in one tree (shared screenshots).
+  const browser = steps.filter(step => step.args[0] === 'playwright');
+  const simulation = steps.filter(step => step.command === process.execPath);
+  try {
+    await Promise.all(steps.filter(step => !browser.includes(step) && !simulation.includes(step)).map(run));
+    const runBrowsers = async () => { for (const step of browser) await run(step); };
+    await Promise.all([...simulation.map(run), runBrowsers()]);
+  } finally {
+    for (const signal of signals) process.off(signal, cancel);
   }
   console.log('\nsummary');
-  for (const result of results) console.log(`  ${result.name.padEnd(28)} ${result.status.padEnd(14)} ${formatDuration(result.seconds)}`);
-  for (const step of steps.slice(results.length)) console.log(`  ${step.name.padEnd(28)} not run`);
-  return failed ? 1 : 0;
+  for (const step of steps) {
+    const result = results.get(step);
+    console.log(`  ${step.name.padEnd(28)} ${result ? result.status.padEnd(14) + result.seconds.toFixed(1) + ' s' : 'not run'}`);
+  }
+  return failed || abort.signal.aborted ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- CLI
 
 export type CliOptions = { base?: string; range?: string; commit?: string; files?: string[]; json: boolean; run: boolean; full: boolean; release: boolean; merge: boolean;
-  keepGoing: boolean; smokeVersions?: number[]; pwWorkers?: number; vitestWorkers?: number; smokeWorkers?: number };
+  keepGoing: boolean; remoteHosts?: string; fallbackLocal?: boolean; smokeVersions?: number[]; pwWorkers?: number; vitestWorkers?: number; smokeWorkers?: number };
 
 export function parseVersions(text: string): number[] {
   if (text !== '30') throw new Error('Only gameplay 30 is supported');
@@ -583,6 +660,8 @@ export function parseCli(args: string[]): CliOptions {
     else if (arg === '--release') options.release = true;
     else if (arg === '--merge') options.merge = true;
     else if (arg === '--keep-going') options.keepGoing = true;
+    else if (arg === '--remote-hosts') options.remoteHosts = value();
+    else if (arg === '--fallback-local') options.fallbackLocal = true;
     else if (arg === '--base') options.base = value();
     else if (arg === '--range') options.range = value();
     else if (arg === '--commit') options.commit = value();
@@ -596,11 +675,21 @@ export function parseCli(args: string[]): CliOptions {
     else if (arg === '--files') { options.files = []; while (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) options.files.push(args[++i]); }
     else throw new Error(`unknown argument ${arg}`);
   }
+  for (const n of [options.smokeWorkers, options.pwWorkers]) {
+    if (n !== undefined && (!Number.isSafeInteger(n) || n < 1)) throw new Error('workers: positive integer required');
+  }
   if ([options.base, options.range, options.commit, options.files].filter(Boolean).length > 1) throw new Error('use one of --base, --range, --commit, --files');
   return options;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv[2] === '--browser') {
+    const suite = process.argv[3];
+    if (!['desktop', 'mobile', 'prod'].includes(suite)) throw new Error('expected desktop, mobile or prod');
+    const args = ['playwright', 'test', ...(suite === 'prod' ? ['-c', 'playwright.prod.config.ts'] : []),
+      ...(process.argv.slice(4).some(arg => /^--workers(?:=|$)/.test(arg)) ? [] : [`--workers=${COST.playwrightWorkers}`]), ...process.argv.slice(4)];
+    process.exit(await runSteps(REPO_ROOT, [{ name: suite, command: 'npx', args, env: { CIV_E2E_SUITE: suite } }], false));
+  }
   const options = parseCli(process.argv.slice(2));
   const context = loadContext(REPO_ROOT);
   const source = collectChanges(REPO_ROOT, options);
@@ -618,6 +707,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (options.run) {
     const steps = planSteps(plan, stepOptions);
     if (!steps.length) console.log('\nnothing to run');
-    else process.exitCode = runSteps(REPO_ROOT, steps, options.keepGoing);
+    else process.exitCode = await runSteps(REPO_ROOT, steps, options.keepGoing);
   }
 }
