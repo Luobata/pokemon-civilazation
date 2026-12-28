@@ -4,7 +4,7 @@ import { canonicalSerialize, type JsonValue } from '../core/snapshot.ts';
 import { parseAuditAction } from '../audit/commands.ts';
 import { GAME_CONTENT } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
-import type { Command, PlayerView } from '../core/model.ts';
+import type { Command, GameEvent, PlayerView } from '../core/model.ts';
 
 export type RoomCreateRequest = {
   seed: number;
@@ -40,25 +40,49 @@ export type JoinRequest = {
 };
 
 export type JoinResponse = {
+  roomEpoch: number;
   roomId: string;
   seatId: number;
   seatToken: string;
   view: PlayerView;
 };
 
-export type StateResponse = {
+/** A seat-local index never reveals gaps from hidden events. Only the losing
+ * seat is named for a hidden city loss. Hidden neutral captures stay silent. */
+export type NetworkEvent = {
+  seq: number;
+  index: number;
+  payload: GameEvent['payload'] | { type: 'CityLost'; previousOwnerId: number };
+};
+
+/** Ordered by authoritative commandSeq. A private step can have no visible events. */
+export type EventStep = { seq: number; events: NetworkEvent[] };
+
+export type RoomSnapshot = {
   seq: number;
   you: number;
   view: PlayerView;
   serverTime: number;
 };
 
+export type StateResponse = RoomSnapshot & {
+  roomEpoch: number;
+  events: EventStep[];
+  eventsTruncated: boolean;
+  /** First available step when the requested history has been evicted. */
+  eventsFromSeq?: number;
+};
+
 export type CommandRequest = {
+  /** Optional for legacy clients. Prevents same-sequence commands crossing a load. */
+  expectedEpoch?: number;
   expectedSeq?: number;
   action?: Command['action'];
 };
 
 export type CommandAccepted = {
+  roomEpoch: number;
+  events: NetworkEvent[];
   ok: true;
   seq: number;
   view: PlayerView;
@@ -95,7 +119,7 @@ export type SaveSlotSummary = {
 export type SaveListResponse = { slots: SaveSlotSummary[] };
 export type SaveRequest = { slot?: string };
 export type SaveResponse = { slot: string; savedAt: number; commandSeq: number };
-export type LoadResponse = { slot: string; view: PlayerView; seq: number };
+export type LoadResponse = { roomEpoch: number; slot: string; view: PlayerView; seq: number };
 export type InviteResponse = { seatId: number; joinToken: string };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -128,11 +152,13 @@ export function validateJoinRequest(value: unknown, authorization: string | null
   return { seatId, ...(value.name === undefined ? {} : { name: value.name }), joinToken: supplied };
 }
 
-export function validateCommandRequest(value: unknown, content: Content = GAME_CONTENT): { expectedSeq: number; action: Command['action'] } | null {
-  if (!isRecord(value) || Object.keys(value).length !== 2) return null;
+export function validateCommandRequest(value: unknown, content: Content = GAME_CONTENT): { expectedSeq: number; expectedEpoch?: number; action: Command['action'] } | null {
+  if (!isRecord(value) || Object.keys(value).some(key => !['expectedSeq', 'expectedEpoch', 'action'].includes(key))) return null;
+  const expectedEpoch = value.expectedEpoch;
+  if (expectedEpoch !== undefined && (typeof expectedEpoch !== 'number' || !Number.isSafeInteger(expectedEpoch) || expectedEpoch < 1)) return null;
   const expectedSeq = value.expectedSeq;
   if (typeof expectedSeq !== 'number' || !Number.isSafeInteger(expectedSeq) || expectedSeq < 0 || !isCommandAction(value.action, content)) return null;
-  return { expectedSeq, action: value.action };
+  return { expectedSeq, ...(expectedEpoch === undefined ? {} : { expectedEpoch }), action: value.action };
 }
 
 export type ValidRoomCreateRequest = Required<Pick<RoomCreateRequest, 'seed' | 'seats' | 'expansionVersion' | 'eraProgression' | 'gameplayVersion' | 'leaderIds'>>

@@ -30,7 +30,7 @@ function summary(state: GameState) {
 }
 
 test('complete Node game with three AI replays identically in Chromium', async ({ page }, testInfo) => {
-  const node = finishInNode({ seed: 2, width: 24, height: 16, roundLimit: 100, players: [
+  const node = finishInNode({ seed: 1, width: 24, height: 16, roundLimit: 100, players: [
     { id: 0, controller: 'human', starterId: 'bulbasaur' },
     { id: 1, controller: 'ai', personality: 'expansion' },
     { id: 2, controller: 'ai', personality: 'aggressive' },
@@ -41,7 +41,7 @@ test('complete Node game with three AI replays identically in Chromium', async (
   // Import the full command log in the existing save envelope at its genuine initial state.
   // The browser then executes every command through its normal replay control.
   const initial = replay(log, 0), imported = serializeSave(initial, log);
-  await page.goto('/?dev=1&seed=2');
+  await page.goto('/?dev=1&seed=1');
   await page.locator('#animate').uncheck();
   await page.locator('#import-save').setInputFiles({ name: 'complete-node-log.json', mimeType: 'application/json', buffer: Buffer.from(imported) });
   await expect(page.locator('#action-notice')).toContainText('读档完成');

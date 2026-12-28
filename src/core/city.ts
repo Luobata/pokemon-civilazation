@@ -1,3 +1,5 @@
+import { defaultCityName } from '../content/city-names.ts';
+import type { Hex } from './hex.ts';
 import { OPENING_RULES } from '../content/opening.ts';
 import { cityNetworkYield } from './city-network.ts';
 import { legendCityYield } from './legend-effects.ts';
@@ -20,6 +22,17 @@ import { hexDistance, hexToIndex, indexToHex } from './hex.ts';
 import type { CityState, GameState, PlayerState } from './model.ts';
 import { cityCounterAttack, createCity, growthThreshold, maxCityHp, productionCost, tileYield, workRadius } from './city-query.ts';
 export { cityCounterAttack, createCity, growthThreshold, maxCityHp, productionCost, tileYield, workRadius };
+/** Reserve a name once, including names of lost and neutral cities. No RNG or player-view ordering. */
+export function foundCity(state: GameState, id: number, ownerId: number, position: Hex, headquarters: boolean, content: Content): CityState {
+  const used = new Set(Object.values(state.cities).map(city => city.name));
+  const leader = state.players[ownerId].leaderId;
+  let ordinal = headquarters ? 0 : 1;
+  while (used.has(defaultCityName(leader, ordinal))) ordinal++;
+  const city = { ...createCity(id, ownerId, position, headquarters, content), name: defaultCityName(leader, ordinal) };
+  state.cities[id] = city;
+  return city;
+}
+
 /** Biome yield, terrain features (deep water, hills, rivers) and any completed improvement. */
 export function workedTileYield(state: GameState, index: number, player: PlayerState, content: Content = GAME_CONTENT): Yield {
   const result = applyLandmarkYield(state.map, index, applyFeatureYield(state.map, index, tileYield(state.map.tiles[index], player, content))), bonus = tileImprovementYield(state, index, player);

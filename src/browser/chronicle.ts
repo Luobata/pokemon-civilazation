@@ -13,7 +13,7 @@ import { isMapUnit } from '../core/model.ts';
 import type { Command, GameEvent, GameState, PlayerView, VisibleEvent } from '../core/model.ts';
 import { step } from '../core/step.ts';
 import { observe, projectEvents, visibleTiles } from '../core/vision.ts';
-import type { ReplayStepObserver } from '../app/save.ts';
+import { replayContent, type ReplayStepObserver } from '../app/save.ts';
 import type { CommandLog } from '../app/session.ts';
 import { chronicleArtUrl } from './chronicle-art.ts';
 import type { ChronicleKind } from './chronicle-art.ts';
@@ -315,7 +315,7 @@ export class ChronicleLog {
     for (let i = 0; i < limit; i += 1) {
       const command = log.commands[i]!;
       const prevState = state;
-      const result = step(prevState, command, content);
+      const result = step(prevState, command, replayContent(log, i, content));
       if (!result.ok) break;
       state = result.state;
       observer.onStep?.(prevState, state, command, result.events, i, limit, content);

@@ -8,7 +8,7 @@ import { LEADER_IDS } from '../src/content/leaders.ts';
 import { COMBAT_ROLES } from './telemetry.ts';
 import type { CombatRole } from './telemetry.ts';
 import { wilson95 } from './statistics.ts';
-import type { BalanceGameRecord, CurveSeat } from './balance-run.ts';
+import type { BalanceGameRecord, BalanceManifest, CurveSeat, Diagnostics, OpeningSeat, Siege } from './balance-run.ts';
 
 export type OutcomeKind = GameOutcome['kind'];
 export const OUTCOME_KINDS: readonly OutcomeKind[] = ['conquest', 'score', 'pokedex', 'contest', 'faith', 'championship', 'origin', 'playerDefeat'];
@@ -45,6 +45,8 @@ export type SeatMetrics = {
   explored40?: number | null;
   firstContact?: number | null;
   unitLosses?: number;
+  opening?: Omit<OpeningSeat, 'settlements'>;
+  gold?: ReturnType<typeof goldMetrics>;
 };
 /** v25: the game's regional Pokédex and how much of it was used (any seat trained, captured or evolved into it = registered). */
 export type RosterMetrics = { dex: string[]; pokedexTarget: number; emptySlots: number; fallbackSlots: number; unused: number; appealTotal: number; appealSpecies: number };
@@ -74,6 +76,7 @@ export type GameMetrics = {
   /** v24+: each seat's rival visit outcomes ('defeated' / 'departed'). */
   rivals?: string[][];
   roster?: RosterMetrics;
+  diagnostics?: ReturnType<typeof gameDiagnostics>;
 };
 
 /** Only samples where the civ is still alive count (an eliminated civ's score, cities and techs are frozen). */
@@ -97,7 +100,12 @@ export function gini(values: readonly number[]): number {
 }
 /** One `metrics.jsonl` row, derived only from the record (case, `simulateLeaderCase` result, round samples). */
 export function gameMetrics(record: BalanceGameRecord): GameMetrics {
-  const roster = record.roster25;
+  const roster = record.roster25, data = record.diagnostics;
+  // Historical metrics.jsonl is independently verified byte for byte by verifiedRows.
+  // Preserve its shape, including when recomputed from old game files.
+  const diagnostics = data?.version && data.seats?.length === record.case.setup.players.length && data.sieges && data.skippedKills
+    && data.seats.every((row, index) => row.seat === index && Array.isArray(row.settlements) && row.cities
+      && [row.bankruptcies, row.deficitRounds, row.disbands].every(Number.isFinite)) ? data : null;
   const { result, samples } = record, seats = Object.keys(record.case.leaderBySeat).map(Number).sort((a, b) => a - b);
   const civEvents = result.cityEvents.filter(event => event.defenderId >= 0 && event.attackerId >= 0);
   const minimum = (values: number[]) => values.length ? Math.min(...values) : null;
@@ -122,6 +130,7 @@ export function gameMetrics(record: BalanceGameRecord): GameMetrics {
     id: record.case.id, seed: record.case.seed, group: record.case.group, rotation: record.case.rotation, roundLimit: record.case.setup.roundLimit ?? 100,
     status: result.status, exception: result.exception !== null, outcome: result.outcomeKind, winners: result.winners, endRound: result.round,
     eliminated: result.eliminatedSeats.length,
+    ...(diagnostics ? { diagnostics: gameDiagnostics(record, diagnostics) } : {}),
     firstWar: minimum(result.warEpisodes.map(episode => episode.startRound)),
     firstCityAttack: minimum(civEvents.map(event => event.round)),
     firstCityLost: minimum(civEvents.filter(event => event.captured).map(event => event.round)),
@@ -129,11 +138,14 @@ export function gameMetrics(record: BalanceGameRecord): GameMetrics {
     seats: seats.map((seat, index) => {
       const leaderId = record.case.leaderBySeat[seat], activity = result.activityByLeader[leaderId], score = result.scoreByLeader[leaderId];
       const progression = result.progressionBySeat.find(row => row.seat === seat);
+      const eliminatedRound = result.eliminations.find(item => item.playerId === seat)?.round ?? null;
+      const row = diagnostics?.seats[index];
       const cityRound = (count: number) => firstRoundWhere(record, index, sample => sample.c[index] >= count);
       return {
         seat, leaderId, personality: record.case.personalityBySeat[seat], credit: score?.winCredit ?? 0, rank: score?.rank ?? seats.length,
         score: score?.total ?? 0, cities: score?.cities ?? 0, peakCities: activity?.peakCities ?? 0,
-        eliminatedRound: result.eliminations.find(item => item.playerId === seat)?.round ?? null,
+        eliminatedRound,
+        ...(row ? { opening: openingMetrics(row), gold: goldMetrics(row, eliminatedRound) } : {}),
         secondCity: cityRound(2), thirdCity: cityRound(3), fourthCity: cityRound(4),
         firstTech: firstRoundWhere(record, index, sample => sample.t[index] >= 1),
         eras: { ...(progression?.eraArrivalRounds ?? {}) },
@@ -148,6 +160,10 @@ export function gameMetrics(record: BalanceGameRecord): GameMetrics {
     ...(record.world24 ? { rivals: record.world24.rivalOutcomes.map(row => [...row]) } : {}),
     ...(roster ? { roster: rosterMetrics(roster) } : {}),
   };
+}
+function openingMetrics({ settlements, ...opening }: OpeningSeat) {
+  void settlements;
+  return opening;
 }
 function rosterMetrics(roster: NonNullable<BalanceGameRecord['roster25']>): RosterMetrics {
   const registered = new Set(roster.registered.flat()), levels = roster.recruits.map(item => Number(item.split(':')[2]));
@@ -240,6 +256,7 @@ export type Measure = {
   share?: (games: GameMetrics[]) => { successes: number; n: number };
   /** Everything else: a statistic with a seed-cluster bootstrap interval. */
   value?: (games: GameMetrics[]) => number | null;
+  sample?: (games: GameMetrics[]) => number[];
   note?: string;
 };
 export type Estimate = { id: string; value: number | null; interval: [number, number] | null; n: number; successes?: number; method: 'wilson' | 'bootstrap' };
@@ -295,7 +312,149 @@ export function starterWinSpread(games: GameMetrics[]): number | null {
   return spreads.length ? spreads.reduce((sum, value) => sum + value, 0) / spreads.length : null;
 }
 
+function scoreAt40(record: BalanceGameRecord) {
+  const sample = record.samples.find(row => row.r === 40), n = record.case.setup.players.length;
+  if (record.result.status !== 'completed') return { reason: 'failed', ratio: null };
+  if (record.result.round < 40) return { reason: 'endedBefore40', ratio: null };
+  if (record.result.round === 40 || sample?.final) return { reason: 'endedAt40', ratio: null };
+  if (!sample || sample.e?.length !== n || sample.s?.length !== n || sample.e.some(e => e !== 0 && e !== 1)) return { reason: 'missing', ratio: null };
+  const scores = sample.s.filter((_, i) => sample.e[i] === 0);
+  if (scores.length < 2) return { reason: 'tooFewAlive', ratio: null };
+  if (!scores.every(Number.isFinite)) return { reason: 'missing', ratio: null };
+  const low = Math.min(...scores);
+  if (low <= 0) return { reason: low === 0 ? 'zero' : 'negative', ratio: null };
+  return { reason: 'valid', ratio: Math.max(...scores) / low };
+}
+
+function goldMetrics(row: OpeningSeat, eliminated: number | null) {
+  let zero = 0, negative = 0, streak = 0, longest = 0, previous = 0;
+  for (const { round, income, upkeep } of row.settlements) {
+    if (income === upkeep) zero++;
+    if (income < upkeep) negative++;
+    streak = income > upkeep ? 0 : round === previous + 1 ? streak + 1 : 1;
+    previous = round;
+    longest = Math.max(streak, longest);
+  }
+  const rounds = row.settlements.length, earlyDeath = eliminated !== null && eliminated <= 30;
+  const complete = !earlyDeath && rounds === 30 && row.settlements.every((item, i) => item.round === i + 1);
+  return { rounds, complete, earlyDeath, zero, negative, nonPositive: zero + negative, longest,
+    bankruptcies: row.bankruptcies, deficitRounds: row.deficitRounds, disbands: row.disbands };
+}
+
+function gameDiagnostics(record: BalanceGameRecord, data: Diagnostics) {
+  const { version, sieges, skippedKills } = data;
+  return { version, score40: scoreAt40(record), sieges, skippedKills: skippedKills.length,
+    guardrails: record.curves.filter(point => point.round === 60 || point.round === 100)
+      .map(point => ({ round: point.round, alive: point.seats.filter(seat => seat.alive).map(({ treasury, army }) => ({ treasury, army })) })) };
+}
+
+const distribution = (values: number[]) => ({ n: values.length, median: median(values), p90: quantile(values, 0.9) });
+const rate = (count: number, n: number) => ({ count, n, rate: n ? count / n : null });
+function counts<T extends string>(keys: readonly T[], values: readonly T[]) {
+  return Object.fromEntries(keys.map(key => [key, values.filter(value => value === key).length])) as Record<T, number>;
+}
+function seatDiagnostics(seats: SeatMetrics[]) {
+  const rows = seats.flatMap(seat => seat.opening ? [seat.opening] : []);
+  if (!rows.length) return null;
+  const elimination = (round: number) => rate(seats.filter(seat => seat.opening && seat.eliminatedRound !== null && seat.eliminatedRound < round).length, rows.length);
+  const buckets = (subset: typeof rows) => counts(['unseenSite', 'waterBlocked', 'settlerBlockedOrKilled', 'resourceShortage'] as const,
+    subset.flatMap(row => row.bucket ? [row.bucket] : []));
+  const never = rows.filter(row => row.secondCity === null), slow = rows.filter(row => row.secondCity !== null && row.secondCity > 15);
+  return { n: rows.length, eliminatedBefore40: elimination(40), eliminatedBefore80: elimination(80),
+    neverSecondCity: rate(never.length, rows.length), slowSecondCity: rate(slow.length, rows.length),
+    never: buckets(never), slow: buckets(slow),
+    cities: Object.fromEntries([10, 20, 40].map(round => [round, distribution(rows.flatMap(row => row.cities[round] == null ? [] : [row.cities[round]]))])),
+    firstSettler: counts(['active', 'founded', 'killed', 'disbanded', 'eliminated', 'lost', 'absent'], rows.map(row => row.firstSettler?.fate ?? 'absent')) };
+}
+const observed = (games: GameMetrics[]) => completed(games).flatMap(game => game.diagnostics ? [game.diagnostics] : []);
+const ratios = (games: GameMetrics[]) => observed(games).flatMap(row => row.score40.ratio === null ? [] : [row.score40.ratio]);
+const goldRows = (games: GameMetrics[]) => civs(games).flatMap(seat => seat.gold ? [seat.gold] : []);
+const fullGold = (games: GameMetrics[]) => goldRows(games).flatMap(row => row.complete ? [row.nonPositive] : []);
+function siegeShare(games: GameMetrics[], perGame: boolean) {
+  const rows = observed(games);
+  if (perGame) return { successes: rows.filter(row => row.sieges.some(s => s.outcome === 'stalled')).length, n: rows.length };
+  const segments = rows.flatMap(row => row.sieges).filter(s => s.outcome !== 'censored');
+  return { successes: segments.filter(s => s.outcome === 'stalled').length, n: segments.length };
+}
+function siegeBreakdown(rows: Siege[]) {
+  const outcomes = counts(['stalled', 'captured', 'thirdParty', 'peace', 'disengaged', 'relieved', 'censored'], rows.map(row => row.outcome));
+  return { ...outcomes, total: rows.length, ...rate(outcomes.stalled, rows.length - outcomes.censored) };
+}
+
+/** Descriptive only. No new acceptance thresholds. A legacy row contributes to no new denominator. */
+export function diagnosticSummary(games: GameMetrics[]) {
+  const rows = observed(games);
+  if (!rows.length) return null;
+  const seats = civs(games), gold = goldRows(games), dead = gold.filter(row => row.earlyDeath);
+  const sum = (key: 'zero' | 'negative' | 'rounds' | 'nonPositive' | 'bankruptcies' | 'deficitRounds' | 'disbands', subset = gold) =>
+    subset.reduce((total, row) => total + row[key], 0);
+  const sieges = rows.flatMap(row => row.sieges), perGame = siegeShare(games, true);
+  const exposed = rows.filter(row => row.sieges.some(s => s.outcome !== 'censored')).length;
+  const score40 = distribution(ratios(games)), earlyGold = distribution(fullGold(games)), siege = siegeBreakdown(sieges);
+  return {
+    observerVersions: [...new Set(rows.map(row => row.version))],
+    round40TopToBottomScoreP90: score40.p90, siege1HpStallRate: siege.rate, earlyZeroGoldRoundsMedian: earlyGold.median,
+    games: rows.length, missing: completed(games).length - rows.length, failed: games.filter(game => game.status !== 'completed').map(game => game.id),
+    score40: { ...score40, ...counts(['endedBefore40', 'endedAt40', 'missing', 'tooFewAlive', 'zero', 'negative', 'valid'], rows.map(row => row.score40.reason)) },
+    siege: { ...siege, hp1: siegeBreakdown(sieges.filter(row => row.hp === 1)), hp2to6: siegeBreakdown(sieges.filter(row => row.hp > 1)),
+      perGame: rate(perGame.successes, perGame.n), perExposedGame: rate(perGame.successes, exposed),
+      skippedKills: rows.reduce((total, row) => total + row.skippedKills, 0) },
+    gold: { ...earlyGold, rounds: sum('rounds'), zero: sum('zero'), negative: sum('negative'),
+      earlyDeath: { seats: dead.length, ...rate(sum('nonPositive', dead), sum('rounds', dead)), zero: sum('zero', dead), negative: sum('negative', dead) },
+      incomplete: gold.filter(row => !row.complete && !row.earlyDeath).length, longest: gold.length ? Math.max(...gold.map(row => row.longest)) : null,
+      bankruptcies: sum('bankruptcies'), deficitRounds: sum('deficitRounds'), disbands: sum('disbands') },
+    guardrails: Object.fromEntries([60, 100].map(round => {
+      const points = rows.flatMap(row => row.guardrails.filter(point => point.round === round)), alive = points.flatMap(point => point.alive);
+      return [round, { games: points.length, seats: alive.length, treasuryMedian: median(alive.map(item => item.treasury)),
+        totalArmy: alive.length ? alive.reduce((total, item) => total + item.army, 0) : null }];
+    })),
+    overall: seatDiagnostics(seats),
+    bySeat: Object.fromEntries([...new Set(seats.map(row => row.seat))].map(id => [id, seatDiagnostics(seats.filter(row => row.seat === id))])),
+    byLeader: Object.fromEntries(leaderTable(games).map(row => [row.key, row.diagnostics])),
+  };
+}
+
+type Run = { manifest: BalanceManifest; games: GameMetrics[] };
+/** Report every changed dimension. Sweep callers may explicitly name the intended treatment. */
+export function comparable(a: Run, b: Run, treatments: ('patch' | 'visionOcclusion')[] = []) {
+  const differences: string[] = [];
+  const left = a.manifest, right = b.manifest;
+  for (const key of ['width', 'height', 'players', 'rounds', 'eras', 'gameplay', 'mix', 'dexMode', 'visionOcclusion', 'seeds'] as const) {
+    const fallback = key === 'dexMode' ? 'map' : key === 'visionOcclusion' ? 'off' : null;
+    if (JSON.stringify(left.config[key] ?? fallback) !== JSON.stringify(right.config[key] ?? fallback)) differences.push(key);
+  }
+  for (const key of ['observerVersion', 'rulesVersion', 'contentVersion'] as const) if (!left[key] || left[key] !== right[key]) differences.push(key);
+  if (left.patch?.sha256 !== right.patch?.sha256) differences.push('patch');
+  // An occlusion sweep intentionally changes the setup hash. Check every other seat
+  // and scenario field below even when that treatment was requested.
+  if (left.scheduleSha256 !== right.scheduleSha256 && !differences.includes('visionOcclusion')) differences.push('schedule');
+  if ([left, right].some(run => run.statuses && run.statuses.completed !== run.games)) differences.push('statuses');
+  const identity = (game: GameMetrics) => JSON.stringify([game.id, game.seed, game.group, game.rotation, game.roundLimit,
+    game.seats.map(row => [row.seat, row.leaderId, row.personality])]);
+  const cases = (run: Run) => run.games.map(identity).sort();
+  if (JSON.stringify(cases(a)) !== JSON.stringify(cases(b)) || [a, b].some(run =>
+    run.games.length !== run.manifest.games || new Set(run.games.map(game => game.id)).size !== run.games.length)) differences.push('cases');
+  const failed = (run: Run) => run.games.filter(game => game.status !== 'completed' || game.exception).map(game => game.id);
+  if (failed(a).length || failed(b).length) differences.push('failed');
+  if ([a, b].some(run => run.games.some(game => !game.diagnostics || game.diagnostics.version !== run.manifest.observerVersion))) differences.push('records');
+  const compatible = differences.every(key => treatments.some(treatment => treatment === key));
+  const other = new Map(b.games.map(game => [game.id, game]));
+  const pairs = compatible ? a.games.flatMap(game => {
+    const candidate = game.diagnostics?.score40.ratio, reference = other.get(game.id)?.diagnostics?.score40.ratio;
+    return candidate == null || reference == null ? [] : [{ id: game.id, candidate, reference }];
+  }) : [];
+  return { compatible, differences, failed: { candidate: failed(a), reference: failed(b) },
+    paired40: compatible ? { ids: pairs.map(pair => pair.id), candidate: distribution(pairs.map(pair => pair.candidate)),
+      reference: distribution(pairs.map(pair => pair.reference)) } : null };
+}
+
 export const MEASURES: Measure[] = [
+  { id: 'round40TopToBottomScoreMedian', label: 'T40 存活席分比中位', unit: 'number', value: games => median(ratios(games)), sample: ratios },
+  { id: 'round40TopToBottomScoreP90', label: 'T40 存活席分比 P90', unit: 'number', value: games => quantile(ratios(games), 0.9), sample: ratios },
+  { id: 'siege1HpStallRate', label: '残血围城滞留率（有效段）', unit: 'share', share: games => siegeShare(games, false) },
+  { id: 'siege1HpStallGameRate', label: '残血围城滞留率（每局）', unit: 'share', share: games => siegeShare(games, true) },
+  { id: 'earlyZeroGoldRoundsMedian', label: '前30轮非正收入轮数中位', unit: 'round', value: games => median(fullGold(games)), sample: fullGold },
+  { id: 'earlyZeroGoldRoundsP90', label: '前30轮非正收入轮数 P90', unit: 'round', value: games => quantile(fullGold(games), 0.9), sample: fullGold },
   { id: 'firstTechMedian', label: '第一项科技（每个文明，中位）', unit: 'round', value: civMedian(seat => seat.firstTech), note: '全部文明；从未研究出科技记为 ∞' },
   { id: 'secondCityMedian', label: '第二座城（每个文明，中位）', unit: 'round', value: civMedian(seat => seat.secondCity), note: '全部文明；从未达到记为 ∞' },
   { id: 'explored20Median', label: '第 20 轮探索覆盖率（每个文明，中位）', unit: 'number', value: reachedMedian(seat => seat.explored20 ?? null), note: '已探索格 / 全图格' },
@@ -366,7 +525,7 @@ export function estimate(games: GameMetrics[], id: string): Estimate {
     const { successes, n } = item.share(games);
     return { id, value: n ? successes / n : null, interval: wilson95(successes, n), n, successes, method: 'wilson' };
   }
-  return { id, value: item.value!(games), interval: bootstrapInterval(games, item.value!), n: completed(games).length, method: 'bootstrap' };
+  return { id, value: item.value!(games), interval: bootstrapInterval(games, item.value!), n: item.sample ? item.sample(games).length : completed(games).length, method: 'bootstrap' };
 }
 export type Delta = { value: number | null; interval: [number, number] | null };
 /** Candidate − reference with a 95% interval (Newcombe for shares, seed-cluster bootstrap otherwise; paired when the seeds match). */
@@ -426,11 +585,11 @@ function groupRow(key: string, seats: SeatMetrics[]): GroupRow {
     thirdCity: median(seats.map(seat => orNever(seat.thirdCity))), firstTech: median(seats.map(seat => orNever(seat.firstTech))),
     eliminated: seats.filter(seat => seat.eliminatedRound !== null).length };
 }
-export function leaderTable(games: GameMetrics[]): (GroupRow & { byPersonality: Record<string, { appearances: number; rate: number | null }> })[] {
+export function leaderTable(games: GameMetrics[]): (GroupRow & { diagnostics: ReturnType<typeof seatDiagnostics>; byPersonality: Record<string, { appearances: number; rate: number | null }> })[] {
   const seats = civs(games);
   return LEADER_IDS.map(leaderId => {
     const rows = seats.filter(seat => seat.leaderId === leaderId);
-    return { ...groupRow(leaderId, rows), byPersonality: Object.fromEntries((['expansion', 'aggressive', 'conservative'] as const).map(personality => {
+    return { ...groupRow(leaderId, rows), diagnostics: seatDiagnostics(rows), byPersonality: Object.fromEntries((['expansion', 'aggressive', 'conservative'] as const).map(personality => {
       const subset = rows.filter(seat => seat.personality === personality);
       return [personality, { appearances: subset.length, rate: subset.length ? subset.reduce((sum, seat) => sum + seat.credit, 0) / subset.length : null }];
     })) };

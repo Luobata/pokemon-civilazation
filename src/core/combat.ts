@@ -1,3 +1,4 @@
+import { inCounterRange } from './combat-query.ts';
 import { wallBonus } from './opening.ts';
 import { bankruptAttackPermille, cityCounterBreakdown, cityFactors, cityStrengthBreakdown, strengthDamage, strikeFactors, unitStrengthBreakdown } from './strength.ts';
 import { affinityPermille, candyGold, classCounterPermille } from './unit-classes.ts';
@@ -187,8 +188,8 @@ export function resolveAttack(state: GameState, unitId: number, target: CombatTa
   if (target.kind === 'unit') {
     const defendingUnit = state.units[target.id] as MapUnit;
     hit = unitStrike(state, attacker, defendingUnit, false, wildPhase, content, events, knockdowns);
-    if (state.units[defendingUnit.id] && isMapUnit(state.units[defendingUnit.id]) && defendingUnit.kind === 'pokemon'
-      && hexDistance(attacker.position, defendingUnit.position, state.map) <= content.species[defendingUnit.speciesId].range) {
+    if (state.units[defendingUnit.id] && isMapUnit(state.units[defendingUnit.id])
+      && inCounterRange(defendingUnit, hexDistance(attacker.position, defendingUnit.position, state.map), content)) {
       counterDamage = unitStrike(state, defendingUnit, attacker, true, wildPhase, content, events, knockdowns);
     }
   } else {
@@ -239,7 +240,8 @@ export function resolveAttack(state: GameState, unitId: number, target: CombatTa
   }
   const knockedDownUnitIds = [unitId, ...(target.kind === 'unit' ? [target.id] : []), ...displacedKnockedIds]
     .filter(id => !state.units[id] || !isMapUnit(state.units[id]));
-  events.unshift({ type: 'BattleResolved', attackerId: unitId, target: { ...target }, positions, damage: hit, counterDamage, capturedCity, knockedDownUnitIds, knockdowns });
+  events.unshift({ type: 'BattleResolved', attackerId: unitId, target: { ...target }, positions, damage: hit, counterDamage, capturedCity,
+    ...(capturedCity && attacker.ownerId !== null ? { capturedBy: attacker.ownerId } : {}), knockedDownUnitIds, knockdowns });
   return events;
 }
 export function applyCombatAction(state: GameState, actor: number, action: CombatAction, content: Content = contentFor(state.setup)): EventPayload[] {

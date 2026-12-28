@@ -22,7 +22,8 @@ describe('Attack transactions', () => {
     expect(issue(state, attack)).toMatchObject({ ok: false, reason: 'attack-unavailable' }); expect(random).not.toHaveBeenCalled();
     state.diplomacy[0].status = 'war';
     const next = accepted(state, attack);
-    expect(next.units[11].hp).toBe(90); expect(next.units[10].hp).toBe(89);
+    // Wartortle is an amphibious ranged target: +5 for Charmeleon, unchanged return fire.
+    expect(next.units[11].hp).toBe(87); expect(next.units[10].hp).toBe(89);
     expect(next.units[10].xp).toBe(10); expect(next.units[11].xp).toBe(10);
     expect(next.units[10].actionLeft).toBe(0); expect(next.units[11].actionLeft).toBe(1);
     expect(random.mock.calls.map(call => call[1])).toEqual([16]);

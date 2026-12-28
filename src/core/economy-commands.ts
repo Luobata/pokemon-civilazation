@@ -17,7 +17,7 @@ import { GAME_CONTENT, contentFor, techOf } from '../content/units.ts';
 import type { Content } from '../content/units.ts';
 import type { TechId } from '../content/economy.ts';
 import { hexDistance, hexToIndex } from './hex.ts';
-import { assignNewWorkers, cleanWork, createCity, workCandidates } from './city.ts';
+import { assignNewWorkers, cleanWork, foundCity, workCandidates } from './city.ts';
 import type { EconomyAction, EconomyEvent, GameState, PlayerState, PlayerView, StepResult } from './model.ts';
 
 /** v30 (§2.8): active nests and sanctuaries block founding a city on their tile. */
@@ -116,7 +116,7 @@ export function applyEconomyAction(state: GameState, actor: number, action: Econ
   if (action.type === 'FoundCity') {
     const unit = state.units[action.unitId], id = state.nextEntityId++;
     if (!isMapUnit(unit)) throw new Error('Expected deployed settler');
-    const city = createCity(id, actor, unit.position, false, content); state.cities[id] = city; delete state.units[unit.id];
+    const city = foundCity(state, id, actor, unit.position, false, content); delete state.units[unit.id];
     for (const existing of Object.values(state.cities)) cleanWork(state, existing, content);
     assignNewWorkers(state, city, city.population, content);
     return [{ type: 'CityFounded', playerId: actor, cityId: id, unitId: unit.id, position: { ...city.position } },

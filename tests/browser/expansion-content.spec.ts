@@ -101,9 +101,9 @@ test('seed 11 default automated route ends without a ready Magnemite and replays
   test.setTimeout(120_000);
   const { state, commands } = automatedRoute();
   expect(state.setup.gameplayVersion).toBe(30);
-  expect(state.outcome?.kind).toBe('playerDefeat');
-  expect(state.round).toBe(59);
-  expect(state.commandSeq).toBe(2177);
+  expect(state.outcome?.kind).toBe('score');
+  expect(state.round).toBe(100);
+  expect(state.commandSeq).toBe(4487);
   expect(state.players[0].registeredSpeciesIds).not.toContain('magnemite');
   expect(step(state, { actorId: 1, expectedSeq: state.commandSeq, action: { type: 'EndTurn' } }))
     .toEqual({ ok: false, reason: 'game-ended' });

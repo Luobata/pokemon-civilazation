@@ -4,18 +4,22 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createGame } from '../src/core/game.ts';
 import { step } from '../src/core/step.ts';
-import { observe } from '../src/core/vision.ts';
+import { hexToIndex, type Hex } from '../src/core/hex.ts';
+import { relationFor } from '../src/core/diplomacy.ts';
+import { faithCityEventReaches } from '../src/core/faith-legends.ts';
+import { isMapUnit } from '../src/core/model.ts';
+import { observe, visibleTiles } from '../src/core/vision.ts';
 import { canonicalSerialize } from '../src/core/snapshot.ts';
 import { replay } from '../src/app/session.ts';
 import { serializeSave, supportsSaveRules, UNSUPPORTED_SAVE_MESSAGE, type SaveFile } from '../src/app/save.ts';
 import type { CommandLog } from '../src/app/session.ts';
 import { contentFor } from '../src/content/units.ts';
 import type { Content } from '../src/content/units.ts';
-import type { Command, GameSetup, GameState, PlayerView } from '../src/core/model.ts';
+import type { Command, GameEvent, GameSetup, GameState, PlayerView } from '../src/core/model.ts';
 import {
   validateCommandRequest,
   validateJoinRequest,
-  type ValidRoomCreateRequest,
+  type EventStep, type NetworkEvent, type StateResponse, type ValidRoomCreateRequest,
   validateRoomCreateRequest,
 } from '../src/network/contract.ts';
 
@@ -44,10 +48,176 @@ type Room = {
   seats: Seat[];
   state: GameState;
   commands: Command[];
+  roomEpoch: number;
+  historyBase: number;
+  history: BufferedStep[];
   createdAt: number;
   updatedAt: number;
   pending: Promise<void>;
 };
+
+const EVENT_CAPACITY = 256;
+type BufferedStep = { seq: number; bySeat: NetworkEvent[][] };
+
+/**
+ * Freeze each seat's entitlement at commit time. Reprojecting old actions with the
+ * latest vision would both reveal past secrets and lose transient encounters.
+ * Keep only projected payloads in the ring, never whole historical game states.
+ */
+export function projectRoomEvents(before: GameState, after: GameState, events: readonly GameEvent[],
+  seat: number, content: Content): NetworkEvent[] {
+  const visible = visibleTiles(after, seat, content);
+  const sees = (position: Hex) => visible.has(hexToIndex(position, after.map) ?? -1);
+  const ownsUnit = (id: number) => before.units[id]?.ownerId === seat || after.units[id]?.ownerId === seat;
+  const ownsCity = (id: number) => before.cities[id]?.ownerId === seat || after.cities[id]?.ownerId === seat;
+  const result: NetworkEvent[] = [];
+  const emit = (payload: NetworkEvent['payload']) => {
+    result.push({ seq: after.commandSeq, index: result.length, payload });
+  };
+  for (const { payload: event } of events) {
+    switch (event.type) {
+      // Public outcomes, announcements and turn boundaries. No blanket "public"
+      // bypass: some core events carry a private battle trace or a hidden location.
+      case 'CivilizationEliminated': case 'GameEnded': case 'WorldVictoryAchieved':
+      case 'ChampionshipLineupAnnounced': case 'ChampionshipResolved':
+      case 'CivilizationVictoryAchieved': case 'WeatherSummoned': case 'BerryGifted':
+      case 'ContestHeld': case 'FaithFounded':
+      case 'LegendWonderCompleted': case 'ContestSeasonEntered': case 'ContestSeasonJudged':
+      case 'ContestCircuitPrizes': case 'RaidDefeated': case 'RaidEnded':
+      case 'RaidCaptureRolled': case 'VictoryWatchAlarm': case 'RoundEnded':
+      case 'TurnChanged':
+        emit(event);
+        break;
+
+      // Negotiations are private even when the projected proposal would be null.
+      case 'DiplomacyChanged': {
+        const pair = event.relation;
+        const involved = pair.a === seat || pair.b === seat;
+        const previous = relationFor(before.diplomacy, pair.a, pair.b);
+        if (!involved && (!previous || previous.status === pair.status || pair.proposal)) break;
+        emit({ type: event.type, relation: {
+          a: pair.a, b: pair.b, status: pair.status, changedAtRound: pair.changedAtRound,
+          declaredBy: pair.declaredBy, cooldownUntilRound: pair.cooldownUntilRound,
+          proposal: involved ? pair.proposal : null,
+          rejectedAtRound: involved && pair.rejectedAtRound[seat] !== undefined ? { [seat]: pair.rejectedAtRound[seat] } : {},
+          citiesLostSinceWar: involved ? { [pair.a]: pair.citiesLostSinceWar[pair.a] ?? 0, [pair.b]: pair.citiesLostSinceWar[pair.b] ?? 0 } : {},
+        } });
+        break;
+      }
+      case 'CallToArmsResponded':
+        if (event.playerId === seat || event.defenderId === seat || event.aggressorId === seat) emit(event);
+        break;
+      case 'ReparationsPaid':
+        if (event.payerId === seat || event.payeeId === seat) emit(event);
+        break;
+      case 'AllianceChanged': case 'TradeChanged':
+        if (event.public || event.playerIds.includes(seat)) emit(event);
+        break;
+
+      // Own actions survive loss of sight or destruction. Split observed paths
+      // at fog boundaries so even a path's hidden intermediate tiles stay hidden.
+      case 'Moved': {
+        if (ownsUnit(event.unitId)) { emit(event); break; }
+        let path: Hex[] = [];
+        for (const position of event.path) {
+          if (sees(position)) path.push(position);
+          else if (path.length) { emit({ ...event, path }); path = []; }
+        }
+        if (path.length) emit({ ...event, path });
+        break;
+      }
+      case 'BattleResolved': {
+        const target = event.target;
+        const involved = ownsUnit(event.attackerId) || (target.kind === 'city' ? ownsCity(target.id) : ownsUnit(target.id))
+          || event.knockedDownUnitIds.some(ownsUnit)
+          || event.knockdowns?.some(hit => hit.source.ownerId === seat || hit.target.ownerId === seat);
+        if (involved || (event.positions.length > 0 && event.positions.every(sees))) emit(event);
+        else if (event.capturedCity && target.kind === 'city') {
+          // A neutral capture has no losing seat. Never identify a hidden conqueror.
+          const previousOwnerId = before.cities[target.id]?.ownerId;
+          if (previousOwnerId != null) emit({ type: 'CityLost', previousOwnerId });
+        }
+        break;
+      }
+      case 'CityDefected':
+        if (event.playerId === seat || ownsCity(event.cityId) || sees(event.position)) emit(event);
+        else emit({ type: 'CityLost', previousOwnerId: event.playerId });
+        break;
+      case 'CityConverted': case 'CityPurified':
+        if (faithCityEventReaches(after, seat, visible, event.cityId)) emit(event);
+        break;
+      case 'WorldRampageStruckCity':
+        if (ownsCity(event.cityId) || sees(event.position)) emit(event);
+        break;
+      case 'WildSpawned': case 'WorldNestSpawned': case 'WorldNestGrew': case 'WorldNestSpread': case 'WorldBerryRegrown':
+        if (sees(event.position)) emit(event);
+        break;
+      case 'ImprovementPillaged': case 'ImprovementRepaired':
+        if (event.playerId === seat || (event.type === 'ImprovementPillaged' && event.ownerId === seat) || visible.has(event.tileIndex)) emit(event);
+        break;
+      case 'EraAbilityUsed': case 'RaidDynamaxed': {
+        // observeEraAbilities hides zPrimed even on fully visible enemy units.
+        if (event.type === 'EraAbilityUsed' && event.ability === 'zMove' && event.playerId !== seat) break;
+        const unit = after.units[event.unitId];
+        if (event.playerId === seat || (unit && isMapUnit(unit) && sees(unit.position))) emit(event);
+        break;
+      }
+
+      // Personal ledgers, escrow refunds, captures, evolutions, gym traces and
+      // messages already addressed by the engine (including raid/legend notices).
+      case 'CityFounded': case 'ProductionQueueChanged': case 'WorkAssigned':
+      case 'ResearchSelected': case 'BallsPurchased': case 'CityFoodSettled':
+      case 'DistrictCompleted': case 'BuildingCompleted': case 'ProductionWaiting':
+      case 'UnitTrained': case 'UnitRemoved': case 'GoldDeficit':
+      case 'GoldSettled': case 'ResearchProgressed': case 'TechCompleted':
+      case 'Captured': case 'WildExhausted': case 'Evolved':
+      case 'UnitRecovering': case 'UnitRecovered': case 'ReparationsRefunded':
+      case 'WorldNestStruck': case 'WorldNestCleared': case 'WorldOverlordOffered':
+      case 'WorldResourceHarvested': case 'WorldSatisfactionSettled': case 'WorldStoneEvolution':
+      case 'WorldPokedexUpdated': case 'LeagueNemesisBeaten': case 'OfferingMade':
+      case 'PhantomSummoned': case 'PhantomActivated': case 'PhantomResearchCompleted':
+      case 'SanctuaryEstablished': case 'GuardianChallenged': case 'ChampionshipTeamRegistered':
+      case 'TradeSettled': case 'CallToArmsIssued': case 'CivilizationProductionConsumed':
+      case 'LeaderAbilityUsed': case 'LeaderUnitRecruited': case 'LeaderBuildingBuilt':
+      case 'TileWorked': case 'StoneQuarried': case 'CrewClearing':
+      case 'DiscoveryMade': case 'CharterSelected': case 'CharterAdopted':
+      case 'PoliciesChanged': case 'LeaguePointsSettled': case 'GovernmentChanged':
+      case 'GymBuilt': case 'EssencesSettled': case 'EssenceTrainingBoost':
+      case 'CityBondChanged': case 'ContestHallBuilt': case 'UnitPromoted':
+      case 'EraAgeBegan': case 'RivalStruckCity':
+      case 'LegendClueFound': case 'LegendWonderLost': case 'TradeRouteEstablished':
+      case 'TradeRouteLost': case 'EscortBonus': case 'ObjectiveCompleted':
+      case 'ItemBallClaimed': case 'DedicationChosen': case 'LandmarkDiscovered':
+      case 'GymChallenged': case 'EliteFourChallenged': case 'RivalAnnounced':
+      case 'RivalArrived': case 'RivalDefeated': case 'RivalDeparted':
+      case 'RivalSkipped': case 'ResearchTaskCompleted': case 'GoldSinkUsed':
+      case 'RaidAnnounced': case 'RaidAppeared': case 'RaidShieldsBroken':
+      case 'RivalDuel': case 'RivalConferenceBeaten': case 'LegendWonderStarted':
+      case 'OpeningGiftReceived': case 'CivilianFled': case 'CityProjectCompleted':
+        if (event.playerId === seat) emit(event);
+        break;
+      default:
+        // New core events require an explicit policy. Drop unknown types at runtime.
+        event satisfies never;
+    }
+  }
+  return result;
+}
+
+function eventWindow(room: Room, seat: number, seq: number | undefined, epoch: number | undefined):
+  Pick<StateResponse, 'events' | 'eventsTruncated' | 'eventsFromSeq'> {
+  const changed = epoch !== undefined && epoch !== room.roomEpoch;
+  if (seq === undefined || changed) return { events: [], eventsTruncated: changed };
+  const latest = room.state.commandSeq;
+  const first = latest - room.history.length + 1;
+  const events: EventStep[] = [];
+  for (let n = Math.max(first, seq + 1); n <= latest; n++) {
+    const step = room.history[(n - 1 - room.historyBase) % EVENT_CAPACITY];
+    events.push({ seq: step.seq, events: step.bySeat[seat] });
+  }
+  const eventsTruncated = seq < first - 1;
+  return { events, eventsTruncated, ...(eventsTruncated && events.length ? { eventsFromSeq: first } : {}) };
+}
 
 const SLOT_PATTERN = /^slot-(?:[1-9]|0[1-9]|10)$/;
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -165,7 +335,7 @@ export class NetworkGameServer {
     if (tail === 'commands' && request.method === 'POST') {
       return this.enqueue(room, async () => this.command(room, request, await readJson(request)));
     }
-    if (tail === 'state' && request.method === 'GET') return this.state(room, url.searchParams.get('seq'), bearer(request));
+    if (tail === 'state' && request.method === 'GET') return this.state(room, url.searchParams, bearer(request));
     if (tail.startsWith('owner/')) {
       return this.enqueue(room, async () => this.ownerControl(room, request, tail.slice(6), await readMaybe(request)));
     }
@@ -200,6 +370,7 @@ export class NetworkGameServer {
       seats: Array.from({ length: parsed.seats }, (_, seatId) => ({ seatId, joinToken: token(), seatToken: null, name: null })),
       state,
       commands: [],
+      roomEpoch: 1, historyBase: state.commandSeq, history: [],
       createdAt: now,
       updatedAt: now,
       pending: Promise.resolve(),
@@ -224,14 +395,22 @@ export class NetworkGameServer {
     seat.name = sanitizeName(request.name);
     seat.joinToken = null;
     room.updatedAt = this.now();
-    return json({ roomId: room.id, seatId: seat.seatId, seatToken: seat.seatToken, view: this.view(room, seat.seatId) });
+    return json({ roomId: room.id, roomEpoch: room.roomEpoch, seatId: seat.seatId, seatToken: seat.seatToken, view: this.view(room, seat.seatId) });
   }
 
-  private state(room: Room, seq: unknown, supplied: string | null): Response {
+  private state(room: Room, params: URLSearchParams, supplied: string | null): Response {
     const seat = this.authenticatedSeat(room, supplied);
     if (!seat) return json({ code: 'unauthorized', reason: 'A valid seat token is required.' }, 401);
-    if (seq !== null && (!Number.isSafeInteger(Number(seq)) || Number(seq) < 0)) return json({ code: 'invalid-sequence', reason: 'Sequence must be a nonnegative integer.' }, 400);
-    return json({ seq: room.state.commandSeq, you: seat.seatId, view: this.view(room, seat.seatId), serverTime: this.now() });
+    const seq = params.get('seq'), epoch = params.get('epoch');
+    if (seq !== null && (params.getAll('seq').length !== 1 || !/^\d+$/.test(seq) || !Number.isSafeInteger(Number(seq)))) {
+      return json({ code: 'invalid-sequence', reason: 'Sequence must be a nonnegative integer.' }, 400);
+    }
+    if (epoch !== null && (params.getAll('epoch').length !== 1 || !/^\d+$/.test(epoch) || !Number.isSafeInteger(Number(epoch)) || Number(epoch) < 1)) {
+      return json({ code: 'invalid-epoch', reason: 'Epoch must be a positive integer.' }, 400);
+    }
+    return json({ seq: room.state.commandSeq, you: seat.seatId, view: this.view(room, seat.seatId), serverTime: this.now(),
+      roomEpoch: room.roomEpoch, ...eventWindow(room, seat.seatId, seq === null ? undefined : Number(seq), epoch === null ? undefined : Number(epoch)),
+    } satisfies StateResponse);
   }
 
   private command(room: Room, request: Request, body: unknown): Response {
@@ -240,6 +419,9 @@ export class NetworkGameServer {
     const parsed = validateCommandRequest(body, room.content);
     if (!parsed) return json({ ok: false, code: 'invalid-command', reason: 'Malformed command.', view: this.view(room, seat.seatId) }, 400);
     const view = this.view(room, seat.seatId);
+    if (parsed.expectedEpoch !== undefined && parsed.expectedEpoch !== room.roomEpoch) {
+      return json({ ok: false, code: 'stale-epoch', reason: 'The room was reloaded. Refresh before submitting again.', view }, 409);
+    }
     if (room.state.outcome) return json({ ok: false, code: 'game-ended', reason: 'The game has ended.', view }, 409);
     if (seat.seatId !== room.state.activePlayerId) return json({ ok: false, code: 'wrong-seat', reason: `It is seat ${room.state.activePlayerId}'s turn.`, view }, 409);
     if (parsed.expectedSeq < room.state.commandSeq) return json({ ok: false, code: 'stale-command', reason: `Expected sequence ${room.state.commandSeq}.`, view }, 409);
@@ -247,11 +429,14 @@ export class NetworkGameServer {
     const command: Command = { actorId: seat.seatId, expectedSeq: parsed.expectedSeq, action: parsed.action };
     const result = step(room.state, command, room.content);
     if (!result.ok) return json({ ok: false, code: result.reason, reason: result.reason, view }, 409);
+    const seq = result.state.commandSeq;
+    const bySeat = room.seats.map(({ seatId }) => projectRoomEvents(room.state, result.state, result.events, seatId, room.content));
+    room.history[(seq - 1 - room.historyBase) % EVENT_CAPACITY] = { seq, bySeat };
     room.state = result.state;
     room.commands = room.commands.slice(0, result.state.commandSeq - 1);
     room.commands.push(command);
     room.updatedAt = this.now();
-    return json({ ok: true, seq: room.state.commandSeq, view: this.view(room, seat.seatId) });
+    return json({ ok: true, seq, roomEpoch: room.roomEpoch, events: bySeat[seat.seatId], view: this.view(room, seat.seatId) });
   }
 
   private async ownerControl(room: Room, request: Request, action: string, body: unknown): Promise<Response> {
@@ -413,9 +598,12 @@ export class NetworkGameServer {
     catch { return json({ code: 'save-invalid', reason: 'Save command log does not replay.' }, 400); }
     if (canonicalSerialize(replayed) !== canonicalSerialize(save.state)) return json({ code: 'save-invalid', reason: 'Save state does not match its command log.' }, 400);
     room.state = replayed;
+    room.roomEpoch++;
+    room.historyBase = replayed.commandSeq;
+    room.history = [];
     room.commands = JSON.parse(JSON.stringify(save.log.commands)) as Command[];
     room.updatedAt = this.now();
-    return json({ slot, view: this.view(room, 0), seq: room.state.commandSeq });
+    return json({ slot, roomEpoch: room.roomEpoch, view: this.view(room, 0), seq: room.state.commandSeq });
   }
 
   private async deleteRoomSaves(roomId: string): Promise<void> {

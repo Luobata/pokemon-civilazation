@@ -16,6 +16,9 @@ test('v19: the unit panel names the class, its counters and affinity; training i
   await page.locator('#unit-select').selectOption(String(starter.id));
   await expect(page.locator('#class-note')).toContainText('兵种「远程」');
   await expect(page.locator('#class-note')).toContainText('克制飞行、水面');
+  await expect(page.locator('#class-note')).toContainText('含能自行跨海的飞行系、水系');
+  await expect(page.locator('#class-note')).toContainText('战斗力 +5');
+  await expect(page.locator('#class-note')).toContainText('守方宝可梦存活且能打到你时会反击');
   await expect(page.locator('#class-note')).not.toContainText('契合属性：');
   await expect(page.locator('#selection')).toContainText(await page.locator('.unit-ap').innerText());
   await expect(page.locator('#zoc-note')).toContainText('过河');

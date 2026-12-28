@@ -14,11 +14,21 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { contentFor } from '../src/content/units.ts';
 import type { Content } from '../src/content/units.ts';
-import { cityYield } from '../src/core/city.ts';
+import { isCitySite } from '../src/ai/query.ts';
+import { observe } from '../src/core/vision.ts';
+import { hexDistance, hexToIndex, indexToHex, neighbors } from '../src/core/hex.ts';
+import type { Hex } from '../src/core/hex.ts';
+import { canEnterTile, waterAccess } from '../src/core/movement.ts';
+import { atWar, validateCombatAction } from '../src/core/combat.ts';
+import { relationFor } from '../src/core/diplomacy.ts';
+import { previewAttack } from '../src/core/preview.ts';
+import { gameVersions } from '../src/core/versions.ts';
+import { leaderEffects } from '../src/content/leaders.ts';
+import { cityYield, productionCost } from '../src/core/city.ts';
 import { scorePlayer } from '../src/core/victory.ts';
 import { canonicalSerialize } from '../src/core/snapshot.ts';
 import type { JsonValue } from '../src/core/snapshot.ts';
-import type { AiPersonality, GameEvent, GameState } from '../src/core/model.ts';
+import type { AiPersonality, GameEvent, GameState, PlayerView } from '../src/core/model.ts';
 import { isMapUnit } from '../src/core/model.ts';
 import { isEmbarked } from '../src/core/terrain.ts';
 import { stableSeed } from '../src/core/civilization-systems.ts';
@@ -31,7 +41,7 @@ import type { LeaderBalanceCase, LeaderCaseOverrides, LeaderGameResult, RoundLim
 import { parsePatch } from './patch.ts';
 import { roundSnapshot } from './telemetry.ts';
 import type { CombatRole } from './telemetry.ts';
-import { gameCurveRows, gameMetrics } from './balance-metrics.ts';
+import { diagnosticSummary, gameCurveRows, gameMetrics } from './balance-metrics.ts';
 
 export type BalanceConfig = {
   gameplay: GameplayVersion;
@@ -232,7 +242,7 @@ export type Pace27Record = { projects: Record<string, number>[]; sinks: Record<s
  */
 export type VisionRecord = { explored: Record<string, number[]>; firstContact: (number | null)[]; unitLosses: number[] };
 export type BalanceGameRecord = { schemaVersion: 1; case: BalanceCase; result: LeaderGameResult; samples: RoundSample[]; curves: CurvePoint[]; world24?: World24Record;
-  roster25?: Roster25Record; world26?: World26Record; pace27?: Pace27Record; vision?: VisionRecord };
+  roster25?: Roster25Record; world26?: World26Record; pace27?: Pace27Record; vision?: VisionRecord; diagnostics?: Diagnostics };
 const PRODUCTION_BANDS: readonly [string, number, number][] = [['40-59', 40, 59], ['60-89', 60, 89], ['90-119', 90, 119], ['120-149', 120, 149], ['150+', 150, Infinity]];
 /** The balance record's read-only step observer. */
 export function createPace27Observer(content: Content) {
@@ -283,6 +293,216 @@ export function createPace27Observer(content: Content) {
     },
   };
 }
+export const OBSERVER_VERSION = 'step0-v1';
+export type SiegeOutcome = 'stalled' | 'captured' | 'thirdParty' | 'peace' | 'disengaged' | 'relieved' | 'censored';
+export type Siege = {
+  cityId: number; originalOwner: number; attacker: number; warSegment: number;
+  round: number; seq: number; hp: number; turns: number; outcome: SiegeOutcome; endRound: number | null;
+};
+export type SecondCityBucket = 'unseenSite' | 'waterBlocked' | 'settlerBlockedOrKilled' | 'resourceShortage';
+type Settler = { id: number; round: number; fate: 'active' | 'founded' | 'killed' | 'disbanded' | 'eliminated' | 'lost'; endRound: number | null };
+export type OpeningSeat = {
+  seat: number; cities: Record<number, number | null>; firstSettler: Settler | null;
+  firstSiteRound: number | null; diagnosisRound: number | null; knownSites: number; productionMissing: number;
+  bucket: SecondCityBucket | null; secondCity: number | null;
+  settlements: { round: number; income: number; upkeep: number }[];
+  bankruptcies: number; deficitRounds: number; disbands: number;
+};
+export type Diagnostics = {
+  version: string; seats: OpeningSeat[]; sieges: Siege[];
+  skippedKills: { round: number; attacker: number; cityId: number; unitId: number; seq: number }[];
+};
+
+// Compare the same explored terrain with and without the water restriction. Fog, peaks,
+// temporary occupancy and escort policy are not evidence of a missing navigation tech.
+function waterBlocked(view: PlayerView, origins: Hex[], sites: Set<number>, content: Content): boolean {
+  const { map } = view, access = waterAccess(view.economy.player);
+  const reaches = (level: 0 | 1 | 2) => {
+    const queue = new Set(origins.map(position => hexToIndex(position, map)!));
+    for (const tile of queue) {
+      if (sites.has(tile)) return true;
+      for (const hex of neighbors(indexToHex(tile, map), map)) {
+        const index = hexToIndex(hex, map);
+        if (index !== null && !queue.has(index) && canEnterTile({ kind: 'logistics', role: 'settler' }, map, index, content, level)) queue.add(index);
+      }
+    }
+    return false;
+  };
+  return access < 2 && sites.size > 0 && !reaches(access) && reaches(2);
+}
+
+// Freeze the explanation at the existing T15 expansion target (or the last live observation).
+// A later success must not erase the evidence for a slow start.
+function diagnoseOpening(row: OpeningSeat, state: GameState, round: number, content: Content) {
+  const player = state.players[row.seat], view = observe(state, row.seat, content);
+  const sites = new Set(view.map.tiles.flatMap((tile, i) => tile && isCitySite(view, indexToHex(i, view.map), content) ? [i] : []));
+  const settlers = view.units.filter(unit => unit.ownerId === row.seat && unit.kind === 'logistics' && unit.role === 'settler');
+  const cities = Object.values(state.cities).filter(city => city.ownerId === row.seat);
+  const origins = (settlers.length ? settlers : cities).map(item => item.position);
+  const orders = cities.flatMap(city => city.queue.filter(order => order.item.kind === 'logistics' && order.item.defId === 'settler'));
+  const waiting = cities.some(city => city.pendingDeployments.some(order => order.item.kind === 'logistics' && order.item.defId === 'settler'));
+  const costs = orders.map(order => productionCost(order.item, content, 0, leaderEffects(player.leaderId).settlerDiscountPercent) - order.progress);
+  row.productionMissing = costs.length ? Math.max(0, Math.min(...costs)) : 0;
+  row.diagnosisRound = round;
+  row.knownSites = sites.size;
+  if (sites.size) row.firstSiteRound ??= round;
+  // An unfinished replacement can be the binding constraint even after a loss.
+  if (sites.size && !settlers.length && !waiting && row.productionMissing > 0) row.bucket = 'resourceShortage';
+  else if (row.firstSettler?.fate === 'killed' || row.firstSettler?.fate === 'disbanded') row.bucket = 'settlerBlockedOrKilled';
+  else if (row.firstSiteRound === null) row.bucket = 'unseenSite';
+  else if (waterBlocked(view, origins, sites, content)) row.bucket = 'waterBlocked';
+  else row.bucket = 'settlerBlockedOrKilled';
+}
+
+function createSiegeObserver(content: Content) {
+  const sieges: Siege[] = [], skippedKills: Diagnostics['skippedKills'] = [];
+  const seen = new Set<string>(), open = new Set<Siege>();
+  const opportunities = new Map<number, Diagnostics['skippedKills'][number]>();
+  // Record one guaranteed opportunity per city and attacking turn. Waiting to spend a
+  // different action is not a skip if the city is actually taken before the turn ends.
+  function checkKills(state: GameState) {
+    const attacker = state.activePlayerId;
+    if (!state.diplomacy.some(pair => pair.status === 'war' && (pair.a === attacker || pair.b === attacker))) return;
+    let view: PlayerView | undefined;
+    const ready = Object.values(state.units).filter(isMapUnit).filter(unit => unit.kind === 'pokemon' && unit.ownerId === attacker && unit.actionLeft);
+    for (const city of Object.values(state.cities)) {
+      if (city.ownerId === null || !atWar(state, attacker, city.ownerId) || opportunities.has(city.id)) continue;
+      for (const unit of ready) {
+        if (hexDistance(unit.position, city.position, state.map) !== 1) continue;
+        const target = { kind: 'city', id: city.id } as const;
+        if (validateCombatAction(state, attacker, { type: 'Attack', unitId: unit.id, target }, content)) continue;
+        const preview = previewAttack(view ??= observe(state, attacker, content), unit.id, target, content);
+        if (preview.ok && preview.knockdown === 'guaranteed') {
+          opportunities.set(city.id, { round: state.round, attacker, cityId: city.id, unitId: unit.id, seq: state.commandSeq });
+          break;
+        }
+      }
+    }
+  }
+  // Keep range-three siege units in contact. A defender must actually remove
+  // the last local attacker or fill the last usable adjacent tile to earn relief.
+  function pressure(state: GameState, row: Siege) {
+    const city = state.cities[row.cityId];
+    return Object.values(state.units).filter(isMapUnit).filter(unit => unit.ownerId === row.attacker && unit.kind === 'pokemon'
+      && hexDistance(unit.position, city.position, state.map) <= Math.max(2, content.species[unit.speciesId].range));
+  }
+  function sealed(state: GameState, row: Siege) {
+    const attackers = pressure(state, row), access = waterAccess(state.players[row.attacker]);
+    const defenders = new Set(Object.values(state.units).filter(isMapUnit)
+      .filter(unit => unit.ownerId === row.originalOwner && unit.kind === 'pokemon').map(unit => hexToIndex(unit.position, state.map)));
+    const approaches = neighbors(state.cities[row.cityId].position, state.map).map(hex => hexToIndex(hex, state.map))
+      .filter(index => index !== null && attackers.some(unit => canEnterTile(unit, state.map, index, content, access)
+        && !isEmbarked({ ...unit, position: indexToHex(index, state.map) }, state.map, content)));
+    return approaches.length > 0 && approaches.every(index => defenders.has(index));
+  }
+  function close(row: Siege, outcome: SiegeOutcome, round: number) {
+    row.outcome = outcome;
+    row.endRound = round;
+    open.delete(row);
+  }
+  function onStep(before: GameState, after: GameState, events: readonly GameEvent[], turnEnd: boolean) {
+    checkKills(before);
+    const round = before.round;
+    for (const { payload } of events) {
+      if (payload.type !== 'BattleResolved' || payload.target.kind !== 'city') continue;
+      const cityId = payload.target.id, city = before.cities[cityId], originalOwner = city.ownerId;
+      if (payload.capturedCity) { opportunities.delete(cityId); continue; }
+      const attacker = before.units[payload.attackerId]?.ownerId;
+      if (attacker == null || originalOwner === null || attacker === originalOwner || city.hp <= 6) continue;
+      const war = relationFor(before.diplomacy, attacker, originalOwner);
+      if (war?.status !== 'war') continue;
+      // resolveAttack clamps ranged damage to a floor of 1. Never use a healed round-end state.
+      const hp = Math.max(1, city.hp - payload.damage), warSegment = war.changedAtRound;
+      const key = [cityId, originalOwner, attacker, warSegment].join('/');
+      if (hp > 6 || seen.has(key)) continue;
+      seen.add(key);
+      const row: Siege = { cityId, originalOwner, attacker, warSegment, round, seq: after.commandSeq, hp, turns: 0, outcome: 'censored', endRound: null };
+      sieges.push(row);
+      open.add(row);
+    }
+    if (turnEnd) {
+      for (const kill of opportunities.values()) {
+        const owner = before.cities[kill.cityId]?.ownerId;
+        if (owner != null && atWar(before, kill.attacker, owner)) skippedKills.push(kill);
+      }
+      opportunities.clear();
+    }
+    for (const row of open) {
+      const { attacker, originalOwner, cityId } = row, city = after.cities[cityId];
+      if (city?.ownerId !== originalOwner) {
+        close(row, city?.ownerId === attacker ? 'captured' : city?.ownerId == null ? 'disengaged' : 'thirdParty', round);
+      } else if (after.players[attacker].eliminated || after.players[originalOwner].eliminated) close(row, 'disengaged', round);
+      else if (!atWar(after, attacker, originalOwner)) close(row, 'peace', round);
+      else {
+        const defense = before.activePlayerId === originalOwner && !turnEnd;
+        if (defense && pressure(before, row).length && (!pressure(after, row).length || (sealed(after, row) && !sealed(before, row)))) {
+          close(row, 'relieved', round);
+        } else if (turnEnd && before.activePlayerId === attacker && round > row.round) {
+          row.turns++;
+          if (!pressure(before, row).length) close(row, 'disengaged', round);
+          else if (row.turns === 3) close(row, 'stalled', round);
+        }
+      }
+    }
+  }
+  return { onStep, sieges, skippedKills };
+}
+
+export function createDiagnosticObserver(content: Content) {
+  const siege = createSiegeObserver(content), seats: OpeningSeat[] = [];
+  function onState(state: GameState) {
+    if (seats.length) return;
+    for (const { id: seat } of Object.values(state.players)) {
+      const first = Object.values(state.units).find(unit => unit.ownerId === seat && unit.kind === 'logistics' && unit.role === 'settler');
+      const row: OpeningSeat = { seat, cities: { 10: null, 20: null, 40: null }, secondCity: null, bucket: null,
+        firstSettler: first ? { id: first.id, round: state.round, fate: 'active', endRound: null } : null,
+        firstSiteRound: null, diagnosisRound: null, knownSites: 0, productionMissing: 0,
+        settlements: [], bankruptcies: 0, deficitRounds: 0, disbands: 0 };
+      seats.push(row);
+      diagnoseOpening(row, state, state.round, content);
+    }
+  }
+  function onStep(before: GameState, after: GameState, events: readonly GameEvent[]) {
+    const round = before.round, roundEnd = events.some(event => event.payload.type === 'RoundEnded');
+    siege.onStep(before, after, events, roundEnd || events.some(event => event.payload.type === 'TurnChanged'));
+    for (const { payload } of events) {
+      if (payload.type === 'UnitTrained' && payload.unit.kind === 'logistics' && payload.unit.role === 'settler') {
+        seats[payload.playerId].firstSettler ??= { id: payload.unit.id, round, fate: 'active', endRound: null };
+      }
+      if (round < 1 || round > 30 || (payload.type !== 'GoldSettled' && payload.type !== 'GoldDeficit' && payload.type !== 'UnitRemoved')) continue;
+      if (before.players[payload.playerId].eliminated) continue;
+      const row = seats[payload.playerId];
+      if (payload.type === 'GoldSettled') row.settlements.push({ round, income: payload.income, upkeep: payload.upkeep });
+      if (payload.type === 'GoldDeficit') {
+        row.deficitRounds++;
+        if (!before.players[payload.playerId].bankrupt) row.bankruptcies++;
+      }
+      if (payload.type === 'UnitRemoved' && payload.reason === 'deficitDisbanded') row.disbands++;
+    }
+    for (const row of seats) {
+      const { seat, firstSettler: first } = row;
+      if (first?.fate === 'active' && !after.units[first.id]) {
+        first.endRound = round;
+        first.fate = events.some(({ payload: p }) => p.type === 'CityFounded' && p.unitId === first.id) ? 'founded'
+          : events.some(({ payload: p }) => p.type === 'UnitRemoved' && p.unitId === first.id) ? 'disbanded'
+          : events.some(({ payload: p }) => p.type === 'BattleResolved' && p.knockedDownUnitIds.includes(first.id)) ? 'killed'
+          : after.players[seat].eliminated ? 'eliminated' : 'lost';
+      }
+      if (before.players[seat].eliminated || (round > 40 && row.secondCity !== null)) continue;
+      if (after.players[seat].eliminated && round <= 15 && row.secondCity === null) diagnoseOpening(row, before, round, content);
+      if ((!roundEnd && !after.outcome) || after.players[seat].eliminated) continue;
+      const count = Object.values(after.cities).filter(city => city.ownerId === seat).length;
+      if (Object.hasOwn(row.cities, round)) row.cities[round] = count;
+      if (row.secondCity !== null) continue;
+      if (count >= 2) {
+        row.secondCity = round;
+        if (round <= 15) row.bucket = null;
+      } else if (round <= 15) diagnoseOpening(row, after, round, content);
+    }
+  }
+  return { onState, onStep, record: (): Diagnostics => ({ version: OBSERVER_VERSION, seats, sieges: siege.sieges, skippedKills: siege.skippedKills }) };
+}
+
 export const CURVE_INTERVAL = 10;
 
 /** Read-only observer for `simulateLeaderCase`: samples every end of round, snapshots every 10 rounds (on a copy of the state). */
@@ -438,13 +658,20 @@ function overridesFor(job: BalanceJob): LeaderCaseOverrides {
 }
 /** Plays one game and writes its record (no timing inside, so the file only depends on the case and the patch). */
 export function playJob(job: BalanceJob): { status: LeaderGameResult['status'] } {
-  const overrides = overridesFor(job), observer = createObserver(overrides.content ?? contentFor(job.case.setup));
-  const pace = createPace27Observer(overrides.content ?? contentFor(job.case.setup));
-  const result = simulateLeaderCase(job.case, observer.onState, overrides, pace ? pace.onStep : undefined);
+  const overrides = overridesFor(job), content = overrides.content ?? contentFor(job.case.setup);
+  const observer = createObserver(content);
+  const pace = createPace27Observer(content), diagnostics = createDiagnosticObserver(content);
+  const result = simulateLeaderCase(job.case, state => {
+    observer.onState(state);
+    diagnostics.onState(state);
+  }, overrides, (before, after, events) => {
+    pace.onStep(before, after, events);
+    diagnostics.onStep(before, after, events);
+  });
   const world24 = observer.world24(), roster25 = observer.roster25(), world26 = observer.world26(), vision = observer.vision();
-  const pace27 = pace?.record(Array.from({ length: job.case.setup.players.length }, (_, seat) => seat));
-  const record: BalanceGameRecord = { schemaVersion: 1, case: job.case, result, samples: observer.samples, curves: observer.curves, ...(world24 ? { world24 } : {}),
-    ...(roster25 ? { roster25 } : {}), ...(world26 ? { world26 } : {}), ...(pace27 ? { pace27 } : {}), ...(vision ? { vision } : {}) };
+  const pace27 = pace.record(Array.from({ length: job.case.setup.players.length }, (_, seat) => seat));
+  const record: BalanceGameRecord = { schemaVersion: 1, case: job.case, result, diagnostics: diagnostics.record(), samples: observer.samples, curves: observer.curves, ...(world24 ? { world24 } : {}),
+    ...(roster25 ? { roster25 } : {}), ...(world26 ? { world26 } : {}), pace27, ...(vision ? { vision } : {}) };
   writeFileSync(job.file, JSON.stringify(record) + '\n');
   return { status: result.status };
 }
@@ -546,6 +773,8 @@ export type BalanceManifest = {
   config: BalanceConfig;
   seedsText: string;
   patch: { file: string | null; sha256: string; value: Record<string, JsonValue> } | null;
+  observerVersion?: string;
+  rulesVersion?: string;
   contentVersion: string;
   games: number;
   scheduleSha256: string;
@@ -581,7 +810,7 @@ export function describeRun(out: string, input: RunInput, selection?: string[]):
     schemaVersion: 1, tool: 'tools/balance-run.ts', command: input.command, gitHead: head, gitDirty: status === null ? null : status.length > 0,
     node: process.version, preset: input.preset, config: input.config, seedsText: formatSeeds(input.config.seeds),
     patch: input.patch && parsed ? { file: input.patch.file, sha256: parsed.sha256, value: parsed.patch } : null,
-    contentVersion: stock.version, games: cases.length,
+    observerVersion: OBSERVER_VERSION, rulesVersion: gameVersions().rulesVersion, contentVersion: stock.version, games: cases.length,
     scheduleSha256: createHash('sha256').update(canonicalSerialize(JSON.parse(JSON.stringify(cases)) as JsonValue)).digest('hex'),
     workers: input.workers, started: new Date().toISOString(), finished: null, wallSeconds: null, cpuSeconds: null, statuses: null, gameMs: null,
   };
@@ -604,13 +833,14 @@ export function readGameRecord(file: string): BalanceGameRecord {
 }
 /** Derives `metrics.jsonl` and `curves.jsonl` from the game files (case order) and completes the manifest. */
 export function finalizeRun(out: string, manifest: BalanceManifest, jobs: readonly BalanceJob[], timings: readonly { status: string; ms: number }[], wallMs: number): BalanceManifest {
-  const directory = resolve(out), metrics: string[] = [], curves: string[] = [];
+  const directory = resolve(out), metrics: ReturnType<typeof gameMetrics>[] = [], curves: string[] = [];
   for (const job of jobs) {
     const record = readGameRecord(job.file);
-    metrics.push(JSON.stringify(gameMetrics(record)));
+    metrics.push(gameMetrics(record));
     for (const row of gameCurveRows(record)) curves.push(JSON.stringify(row));
   }
-  writeFileSync(resolve(directory, 'metrics.jsonl'), metrics.map(line => line + '\n').join(''));
+  if (!manifest.checkpoint) writeFileSync(resolve(directory, 'diagnostics.json'), JSON.stringify(diagnosticSummary(metrics), null, 2) + '\n');
+  writeFileSync(resolve(directory, 'metrics.jsonl'), metrics.map(row => JSON.stringify(row) + '\n').join(''));
   writeFileSync(resolve(directory, 'curves.jsonl'), curves.map(line => line + '\n').join(''));
   const statuses: Record<string, number> = {};
   for (const timing of timings) statuses[timing.status] = (statuses[timing.status] ?? 0) + 1;

@@ -22,11 +22,11 @@ export const CLASS_RULES = {
 export const CLASS_COUNTERS: Record<UnitClass, { beats: readonly UnitClass[]; note: string }> = {
   melee: { beats: ['fast'], note: '挡住冲锋' },
   fast: { beats: ['ranged', 'siege'], note: '近身冲击' },
-  ranged: { beats: ['air', 'naval'], note: '对空、岸防' },
+  ranged: { beats: ['air', 'naval'], note: '含能自行跨海的飞行系、水系' },
   air: { beats: ['siege', 'naval'], note: '空袭' },
   naval: { beats: ['melee'], note: '陆军难以还手' },
-  siege: { beats: [], note: '只擅长破城，攻击宝可梦 ×0.8' },
-  scout: { beats: [], note: '侦察，不参与相克' },
+  siege: { beats: [], note: '只擅长破城，对宝可梦战斗力 −6' },
+  scout: { beats: [], note: '侦察，无主动克制' },
 };
 export const CLASS_NATIVE_TYPES: Record<UnitClass, readonly TypeId[]> = {
   melee: ['fighting', 'normal', 'dark'], ranged: ['fire', 'electric', 'psychic', 'ice'], fast: ['electric', 'dark', 'fire'],

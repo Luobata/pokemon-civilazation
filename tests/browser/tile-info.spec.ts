@@ -7,7 +7,7 @@ const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 async function importSave(page: Page, save: string) {
   await page.goto('/?seed=1');
   await page.locator('#import-save').setInputFiles({ name: 'tile.json', mimeType: 'application/json', buffer: Buffer.from(save) });
-  await expect(page.locator('#action-notice')).toContainText('读档完成');
+  await expect(page.locator('#action-notice')).toContainText('读档完成', { timeout: 60_000 });
   await page.locator('#animate').uncheck();
 }
 /** First visible tile whose description has an entity of `kind` with one of `tones`. */

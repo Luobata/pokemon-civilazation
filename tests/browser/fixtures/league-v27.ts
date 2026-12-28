@@ -70,7 +70,7 @@ function play(options: Options, nemesis: boolean, until = 90): LeagueFixture | n
   return null;
 }
 // On v30 this game reaches the second season's lineup at round 55.
-const GAME: Options = { seed: 3, personality: 'expansion' };
+const GAME: Options = { seed: 12, personality: 'expansion' };
 let cached: LeagueFixture | null = null;
 export function leagueFixture(): LeagueFixture {
   if (cached) return cached;

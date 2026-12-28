@@ -493,7 +493,8 @@ function battleToast(payload: Extract<VisibleEvent['payload'], { type: 'BattleRe
   if (attacker?.ownerId === me) return payload.target.kind === 'city' && payload.capturedCity && view.economy.cities.some(city => city.id === payload.target.id)
     ? strategic(toast('growth', '⚑', `攻占了${cityName(view, payload.target.id)}！`, '它现在是你的城市：为它选择生产。', { kind: 'city', cityId: payload.target.id }, '查看城市', decision({ kind: 'city-queued', cityId: payload.target.id })))
     : null;
-  const by = attacker === undefined ? '敌方单位' : attacker.ownerId === null ? '野生宝可梦' : civName(view, attacker.ownerId);
+  const attackerOwner = payload.capturedBy ?? attacker?.ownerId;
+  const by = attackerOwner === undefined ? '敌方单位' : attackerOwner === null ? '野生宝可梦' : civName(view, attackerOwner);
   if (payload.target.kind === 'city') {
     const cityId = payload.target.id, ownsNow = view.economy.cities.some(city => city.id === cityId);
     if (!ownsNow && !memory.ownCityIds?.has(cityId)) return null;

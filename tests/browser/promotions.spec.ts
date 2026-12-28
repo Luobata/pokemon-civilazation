@@ -1,4 +1,4 @@
-import { showDetails, stopAnimation } from './ui.ts';
+import { showDetails, stopAnimation, visibleMapPoint } from './ui.ts';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { PROMOTION_TRAITS, PROMOTION_TRAIT_IDS } from '../../src/content/promotions.ts';
@@ -7,7 +7,7 @@ import type { GameState } from '../../src/core/model.ts';
 import { freshPromotionFixture, promotionFixture } from './fixtures/promotions.ts';
 import { openScreen } from './ui.ts';
 
-// The late-game fixture runs both AIs through 82 rounds before Chromium replays the log.
+// The late-game fixture runs both AIs through 35 rounds before Chromium replays the log.
 test.setTimeout(120_000);
 const reports = process.env.E2E_SCREENSHOT_DIR ?? 'test-results/screenshots';
 
@@ -21,13 +21,13 @@ const liveState = (page: Page): Promise<GameState> => page.evaluate(async () => 
   const path = '/src/browser/main.ts'; return (await import(path)).developerAdapter.getState();
 });
 async function clickTile(page: Page, index: number) {
-  const point = await page.evaluate(async index => {
+  const point = await visibleMapPoint(page, () => page.evaluate(async index => {
     const mainPath = '/src/browser/main.ts', cameraPath = '/src/browser/camera.ts', hexPath = '/src/core/hex.ts';
     const { session, camera } = await import(mainPath), { tileToScreen } = await import(cameraPath), { indexToHex } = await import(hexPath);
     const rect = document.querySelector('#map')!.getBoundingClientRect(), map = session.getView().map;
     const screen = tileToScreen(indexToHex(index, map), camera, map, rect.width);
     return { x: rect.x + screen.x, y: rect.y + screen.y };
-  }, index);
+  }, index));
   await page.mouse.click(point.x, point.y);
 }
 

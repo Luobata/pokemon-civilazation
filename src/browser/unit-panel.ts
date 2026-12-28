@@ -3,7 +3,7 @@ import { captureNote } from './encounter-ui.ts';
 import { isEmbarked } from '../core/terrain.ts';
 import { strengthMarkup } from './strength-panel.ts';
 import { captureBlocker, evolutionState, foundingReason } from './unit-action-bar.ts';
-import { classModifierLabels, hasAffinity } from '../core/unit-classes.ts';
+import { classModifierLabels, counterTarget, hasAffinity } from '../core/unit-classes.ts';
 import { CLASS_COUNTERS, CLASS_IDS, CLASS_NAMES } from '../content/unit-classes.ts';
 import { ROLE_POKEMON, BUILDER_RULES } from '../content/roles.ts';
 import { tradeDestinations } from '../core/city-network.ts';
@@ -72,8 +72,10 @@ function actionPointLabel(view: PlayerView, unit: MapUnit, content: Content): st
 /** v19: the unit's class, what it counters, what counters it, and type affinity. */
 function classNoteMarkup(unit: MapUnit, content: Content): string {
   if (unit.kind !== 'pokemon') return '';
-  const role = content.species[unit.speciesId].role, beatenBy = CLASS_IDS.filter(other => CLASS_COUNTERS[other].beats.includes(role));
-  return `<p class="unit-note" id="class-note">兵种「${CLASS_NAMES[role]}」：${CLASS_COUNTERS[role].beats.length ? `克制${CLASS_COUNTERS[role].beats.map(other => CLASS_NAMES[other]).join('、')}（战斗力 +5）` : CLASS_COUNTERS[role].note}${beatenBy.length ? `；怕${beatenBy.map(other => CLASS_NAMES[other]).join('、')}` : ''}${hasAffinity(unit, content) ? '；<b>属性契合</b>，战斗力 +3' : ''}</p>`;
+  const role = content.species[unit.speciesId].role, beatenBy = CLASS_IDS.filter(other => counterTarget(other, content.species[unit.speciesId]));
+  const note = role === 'ranged' ? `（${CLASS_COUNTERS[role].note}）` : '';
+  const retaliation = '；守方宝可梦存活且能打到你时会反击';
+  return `<p class="unit-note" id="class-note">兵种「${CLASS_NAMES[role]}」：${CLASS_COUNTERS[role].beats.length ? `克制${CLASS_COUNTERS[role].beats.map(other => CLASS_NAMES[other]).join('、')}${note}（战斗力 +5）` : CLASS_COUNTERS[role].note}${beatenBy.length ? `；怕${beatenBy.map(other => CLASS_NAMES[other]).join('、')}` : ''}${hasAffinity(unit, content) ? '；<b>属性契合</b>，战斗力 +3' : ''}${retaliation}</p>`;
 }
 export function renderUnitPanel(view: PlayerView, selected: number | null, mode: ActionMode,
   target: PendingTarget | null, ballId: BallId, busy: boolean, callbacks: Callbacks,

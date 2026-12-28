@@ -92,7 +92,10 @@ function search(seed: number, found: Found, need: keyof Found) {
       const spectatorOnly = battles.every(({ target }) =>
         (target.kind === 'unit' ? state.units[target.id] : state.cities[target.id])?.ownerId !== view.playerId);
       if (battles.length && spectatorOnly && !found.ai) found.ai = { save: getBeforeSave(), seed, round: view.round, battles: battles.map(battle => battle.positions) };
-      const capture = battles.find(battle => battle.capturedCity && battle.target.kind === 'city');
+      // A spectator can also see a third-party capture. This fixture needs our own loss and a playable next turn.
+      const capture = battles.find(battle => battle.capturedCity && battle.target.kind === 'city'
+        && state.cities[battle.target.id]?.ownerId === view.playerId && !driver.getState().outcome
+        && driver.getState().cities[battle.target.id]?.ownerId !== view.playerId);
       if (capture && !found.capture) {
         const cityId = capture.target.id;
         found.capture = { save: getBeforeSave(), seed, round: view.round, cityId, city: capture.positions[1], attacker: capture.positions[0],

@@ -7,7 +7,7 @@ import { spawnWild } from './wild.ts';
 import { isLeaderId } from '../content/leaders.ts';
 import { createMapUnit } from './unit.ts';
 import type { TechId } from '../content/economy.ts';
-import { assignNewWorkers, createCity } from './city.ts';
+import { assignNewWorkers, foundCity } from './city.ts';
 import { STARTER_IDS, contentFor } from '../content/units.ts';
 import type { Content, StarterId } from '../content/units.ts';
 import { generateWorldMap } from './map-v24.ts';
@@ -88,7 +88,7 @@ export function createGame(rawSetup: GameSetup, content?: Content): GameState {
     state.knowledge[player.id] = emptyKnowledge();
     const position = indexToHex(generated.starts[i].tileIndex, state.map);
     const cityId = state.nextEntityId++;
-    state.cities[cityId] = createCity(cityId, player.id, position, true, activeContent);
+    foundCity(state, cityId, player.id, position, true, activeContent);
     const settlerId = state.nextEntityId++;
     state.units[settlerId] = createMapUnit({ kind: 'logistics', role: 'settler' }, settlerId, player.id, position, activeContent, 0, 1);
   }

@@ -2,6 +2,7 @@ import { RULE_QUERIES } from '../../../src/ai/query.ts';
 import { planNext } from '../../../src/ai/plan.ts';
 import { rememberCityRejection } from '../../../src/ai/memory.ts';
 import type { RejectedCitySite } from '../../../src/ai/memory.ts';
+import { serializeSave } from '../../../src/app/save.ts';
 import { GameSession } from '../../../src/app/session.ts';
 import { contentFor } from '../../../src/content/units.ts';
 import { isNight } from '../../../src/content/era-abilities.ts';
@@ -33,8 +34,11 @@ const PREFERRED: Record<keyof Found, number> = { found: 1, form: 3, wonder: 4, n
 const FORMS = new Set(['MegaEvolve', 'Dynamax', 'PrimeZMove', 'Terastallize']);
 
 function search(seed: number, found: Found, need: keyof Found) {
-  const setup = setupFor(seed), content = contentFor(setup);
-  const driver = new GameSession(setup);
+  // Reproduce the original v30 wonder replay up to the era boundary. Loading it in
+  // the browser switches to current rules for the actual turn (including all attacks).
+  const setup = setupFor(seed), stock = contentFor(setup);
+  const content = need === 'wonder' ? { ...stock, legacyClassCounters: true } : stock;
+  const driver = new GameSession(setup, content);
   const memory: RejectedCitySite[] = [];
   while (!found[need]) {
     const state = driver.getState();
@@ -42,7 +46,9 @@ function search(seed: number, found: Found, need: keyof Found) {
     const view = driver.getView();
     const command = planNext(view, { ...RULE_QUERIES, content }, memory);
     const mine = state.activePlayerId === 0, action = command.action;
-    const save = mine ? driver.save() : null;
+    const save = !mine ? null : need === 'wonder'
+      ? serializeSave(state, { ...driver.exportLog(), legacyClassCommands: state.commandSeq })
+      : driver.save();
     if (save && !found.night && view.round === 2 && !isNight(2) && isNight(3) && view.expansion?.eraAbilities) found.night = { save, seed, round: view.round };
     if (save && action.type === 'FoundCity' && !found.found) {
       const unit = view.units.find(item => item.id === action.unitId)!;
@@ -61,7 +67,7 @@ function search(seed: number, found: Found, need: keyof Found) {
     if (save && action.type === 'EndTurn') {
       const queue = driver.presentationQueue.map(event => event.payload);
       const wonder = queue.find(payload => payload.type === 'LegendWonderCompleted' && payload.playerId === 0);
-      if (wonder && wonder.type === 'LegendWonderCompleted' && !found.wonder) {
+      if (wonder && wonder.type === 'LegendWonderCompleted' && need === 'wonder' && !found.wonder) {
         const cityId = driver.getView().expansion!.legends!.wonders.find(item => item.legendId === wonder.legendId)!.cityId!;
         found.wonder = { save, seed, round: view.round, cityId, city: driver.getState().cities[cityId].position };
       }
@@ -72,11 +78,12 @@ function search(seed: number, found: Found, need: keyof Found) {
   }
 }
 
-const found: Found = {};
+const found: Found = {}, historical: Found = {};
 function find<K extends keyof Found>(need: K): NonNullable<Found[K]> {
+  const cache = need === 'wonder' ? historical : found;
   const seeds = [PREFERRED[need], ...Array.from({ length: 10 }, (_, index) => index + 1).filter(seed => seed !== PREFERRED[need])];
-  for (const seed of seeds) { if (found[need]) break; search(seed, found, need); }
-  const fixture = found[need];
+  for (const seed of seeds) { if (cache[need]) break; search(seed, cache, need); }
+  const fixture = cache[need];
   if (!fixture) throw new Error(`No game reached the ${need} situation for player 0`);
   return fixture as NonNullable<Found[K]>;
 }

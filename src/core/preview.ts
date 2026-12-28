@@ -1,4 +1,5 @@
 import { encounterCaptureChance, isExhausted, viewFirstBallUsed } from './wild-encounters.ts';
+import { inCounterRange } from './combat-query.ts';
 import { wallBonus } from './opening.ts';
 import { viewResearchCaptureBonus } from './research-tasks.ts';
 import { cityCounterTerrain, cityStrikeTerrain, isEmbarked, unitStrikeTerrain } from './terrain.ts';
@@ -65,7 +66,7 @@ export function previewAttack(view: PlayerView, unitId: number, target: CombatTa
     };
     const home = (identity: UnitIdentity, biome: typeof to) => homeDefenseMultiplier(true, identity, biome, content);
     const era = viewCombatContext(view);
-    canCounter = defendingUnit.kind === 'pokemon' && distance <= content.species[defendingUnit.speciesId].range;
+    canCounter = inCounterRange(defendingUnit, distance, content);
     strength = unitStrengthBreakdown(unit, defendingUnit, from, to, techs.includes('typeResearch'), content, strikeFactors({
       leader: attackMultiplier, enraged: unit.enraged, flank,
       misty: mistyWaterMultiplier(mapView, unit.ownerId, unit, content), home: home(defendingUnit, to),

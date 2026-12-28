@@ -7,6 +7,7 @@ import type {
   OwnerRoomResponse,
   RoomCreateRequest,
   RoomCreateResponse,
+  RoomSnapshot,
   SaveListResponse,
   SaveResponse,
   StateResponse,
@@ -23,7 +24,12 @@ export type NetworkClientOptions = {
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
+export type ClientState = StateResponse & { epochChanged: boolean };
+
 export class NetworkError extends Error {
+  /** A 409 refresh consumes its events here. A failed refresh leaves the cursor alone. */
+  refreshedState?: ClientState;
+
   constructor(readonly status: number, readonly code: string, reason: string) {
     super(reason);
   }
@@ -83,6 +89,16 @@ export class NetworkClient {
   seatId: number | null;
   seatToken: string | null;
   ownerToken: string | null;
+  private cursor?: { roomEpoch: number; seq: number };
+  private pending: Promise<void> = Promise.resolve();
+
+  // A poll cannot race a command acknowledgement or an owner load. Never
+  // rebase a queued player action onto a newer snapshot or retry it.
+  private serial<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.pending.then(operation);
+    this.pending = result.then(() => undefined, () => undefined);
+    return result;
+  }
 
   constructor(options: NetworkClientOptions) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl ?? '');
@@ -96,29 +112,59 @@ export class NetworkClient {
     return request<RoomCreateResponse>(`${normalizeBaseUrl(baseUrl)}/api/rooms`, { method: 'POST', body: JSON.stringify(body) });
   }
 
-  async join(seatId: number, joinToken: string, name: string): Promise<JoinResponse> {
-    const result = await request<JoinResponse>(`${this.roomUrl}/join`, {
-      method: 'POST',
-      body: JSON.stringify({ seatId, joinToken, name }),
+  join(seatId: number, joinToken: string, name: string): Promise<JoinResponse> {
+    return this.serial(async () => {
+      const result = await request<JoinResponse>(`${this.roomUrl}/join`, {
+        method: 'POST',
+        body: JSON.stringify({ seatId, joinToken, name }),
+      });
+      this.roomId = result.roomId;
+      this.seatId = result.seatId;
+      this.seatToken = result.seatToken;
+      this.cursor = { roomEpoch: result.roomEpoch, seq: result.view.commandSeq };
+      return result;
     });
-    this.roomId = result.roomId;
-    this.seatId = result.seatId;
-    this.seatToken = result.seatToken;
-    return result;
   }
 
-  async getState(): Promise<StateResponse> {
-    return request<StateResponse>(`${this.roomUrl}/state`, { headers: this.seatHeaders() });
+  private async readState(snapshotOnly = false): Promise<ClientState> {
+    const cursor = this.cursor;
+    const query = cursor && !snapshotOnly ? `?seq=${cursor.seq}&epoch=${cursor.roomEpoch}` : '';
+    const state = await request<StateResponse>(`${this.roomUrl}/state${query}`, { headers: this.seatHeaders() });
+    const epochChanged = cursor !== undefined && cursor.roomEpoch !== state.roomEpoch;
+    this.cursor = { roomEpoch: state.roomEpoch, seq: state.seq };
+    return { ...state, epochChanged };
   }
 
-  async sendCommand(action: Command['action'], expectedSeq: number): Promise<CommandAccepted> {
-    const response = await request<CommandResponse>(`${this.roomUrl}/commands`, {
-      method: 'POST',
-      headers: this.seatHeaders(),
-      body: JSON.stringify({ expectedSeq, action }),
+  getState(): Promise<ClientState>;
+  /** Explicitly discard history and re-anchor, also usable as a join snapshot. */
+  getState(options: { snapshotOnly: true }): Promise<RoomSnapshot>;
+  getState(options?: { snapshotOnly: true }): Promise<ClientState> {
+    return this.serial(() => this.readState(options?.snapshotOnly));
+  }
+
+  poll(): Promise<ClientState> {
+    return this.getState();
+  }
+
+  sendCommand(action: Command['action'], expectedSeq: number): Promise<CommandAccepted> {
+    const expectedEpoch = this.cursor?.roomEpoch;
+    return this.serial(async () => {
+      try {
+        const response = await request<CommandResponse>(`${this.roomUrl}/commands`, {
+          method: 'POST',
+          headers: this.seatHeaders(),
+          body: JSON.stringify({ expectedSeq, expectedEpoch, action }),
+        });
+        if (!response.ok) throw new NetworkError(409, response.code, response.reason);
+        this.cursor = { roomEpoch: response.roomEpoch, seq: response.seq };
+        return response;
+      } catch (error) {
+        if (error instanceof NetworkError && error.status === 409) {
+          error.refreshedState = await this.readState().catch(() => undefined);
+        }
+        throw error;
+      }
     });
-    if (!response.ok) throw new NetworkError(409, response.code, response.reason);
-    return response;
   }
 
   async exportSave(): Promise<unknown> {
@@ -137,8 +183,14 @@ export class NetworkClient {
     return request<SaveListResponse>(`${this.roomUrl}/owner/saves`, { headers: this.ownerHeaders() });
   }
 
-  async load(slot = 'slot-1'): Promise<LoadResponse> {
-    return request<LoadResponse>(`${this.roomUrl}/owner/load`, { method: 'POST', headers: this.ownerHeaders(), body: JSON.stringify({ slot }) });
+  load(slot = 'slot-1'): Promise<LoadResponse & { epochChanged: true; eventsTruncated: true }> {
+    return this.serial(async () => {
+      const result = await request<LoadResponse>(`${this.roomUrl}/owner/load`, {
+        method: 'POST', headers: this.ownerHeaders(), body: JSON.stringify({ slot }),
+      });
+      this.cursor = { roomEpoch: result.roomEpoch, seq: result.seq };
+      return { ...result, epochChanged: true, eventsTruncated: true };
+    });
   }
 
   private get roomUrl(): string {
